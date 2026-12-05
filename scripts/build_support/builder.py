@@ -241,8 +241,8 @@ def run_tests(environment: dict[str, str], configurations: list[str], jobs: int,
 
 
 def ccache_properties(environment: dict[str, str]) -> list[str]:
-    """AYUGRAM_CCACHE 指向 ccache.exe 时，让 MSBuild 经 ccache 调用编译器。"""
-    ccache = environment.get("AYUGRAM_CCACHE")
+    """ASTRAGRAM_CCACHE 指向 ccache.exe 时，让 MSBuild 经 ccache 调用编译器。"""
+    ccache = environment.get("ASTRAGRAM_CCACHE")
     if not ccache:
         return []
     # ccache 以 cl.exe 的名字运行时，会到 PATH 里找真正的编译器来调用。

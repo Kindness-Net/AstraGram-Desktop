@@ -77,7 +77,7 @@ def main() -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Fetch and build the AyuGram third party libraries into build/tmp",
+        description="Fetch and build the AstraGram third party libraries into build/tmp",
         formatter_class=MultilineHelpFormatter,
     )
     parser.add_argument(

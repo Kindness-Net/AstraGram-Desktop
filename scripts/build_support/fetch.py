@@ -8,7 +8,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-_USER_AGENT = "AyuGramDesktop-build"
+_USER_AGENT = "AstraGramDesktop-build"
 
 
 def download(url: str, target: Path) -> None:

@@ -8,9 +8,9 @@ from build_support.paths import TARGET_CMAKE_ARCH, TARGET_VCVARS_ARCH
 VSWHERE = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
 
 # 本地与 CI 使用 VS 2026 的 v145 工具集，覆盖值须满足最低安全版本。
-TOOLSET_VERSION = os.environ.get("AYUGRAM_TOOLSET_VERSION", "14.52")
-CMAKE_TOOLSET = os.environ.get("AYUGRAM_CMAKE_TOOLSET", "v145")
-CMAKE_GENERATOR = os.environ.get("AYUGRAM_CMAKE_GENERATOR", "Visual Studio 18 2026")
+TOOLSET_VERSION = os.environ.get("ASTRAGRAM_TOOLSET_VERSION", "14.52")
+CMAKE_TOOLSET = os.environ.get("ASTRAGRAM_CMAKE_TOOLSET", "v145")
+CMAKE_GENERATOR = os.environ.get("ASTRAGRAM_CMAKE_GENERATOR", "Visual Studio 18 2026")
 
 # 此版本已修复早期 14.52 的 ARM64 FFmpeg 编译错误。
 _MINIMUM_TOOLSET = (14, 52, 37025)
