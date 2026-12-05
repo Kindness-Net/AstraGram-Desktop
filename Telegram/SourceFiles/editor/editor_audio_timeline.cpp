@@ -263,7 +263,7 @@ void AudioTimeline::paintTextLine(
 	p.setClipRect(x, centerY - height(), width, height() * 2);
 	Ui::PaintMediaIcon(p,
 		QRectF(x, centerY - icon / 2., icon, icon),
-		st::photoEditorAudioDiscIcon, st::videoTimelineFg->c);
+		st::audioDiscIcon, st::videoTimelineFg->c);
 	x += icon + st::photoEditorAudioTimelineIconSkip;
 	p.setPen(st::videoTimelineFg);
 	if (!_performer.isEmpty()) {
