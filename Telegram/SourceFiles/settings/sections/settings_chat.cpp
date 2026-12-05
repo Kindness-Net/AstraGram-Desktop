@@ -1563,6 +1563,10 @@ void SetupMessages(
 		Core::App().settings().sendSubmitWay());
 	const auto addSend = [&](SendByType value, const QString &text) {
 		const auto look = CardCheckboxLook(inner);
+		auto padding = look.padding;
+		padding.setRight(std::max(
+			padding.right(),
+			st::settingsButtonRightSkip + st::stickersRemove.width));
 		return inner->add(
 			object_ptr<Ui::Radioenum<SendByType>>(
 				inner,
@@ -1570,7 +1574,7 @@ void SetupMessages(
 				value,
 				text,
 				look.st),
-			look.padding);
+			padding);
 	};
 	const auto sendEnter = addSend(
 		SendByType::Enter,

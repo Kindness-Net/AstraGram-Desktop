@@ -28,10 +28,12 @@ void SetupSilentSendToggle(
 		section,
 		st::stickersRemove,
 		silent);
+	bell->setObjectName(u"settings.send.silent"_q);
 	rpl::combine(
 		first->geometryValue(),
-		second->geometryValue()
-	) | rpl::on_next([=](QRect top, QRect bottom) {
+		second->geometryValue(),
+		section->widthValue()
+	) | rpl::on_next([=](QRect top, QRect bottom, int width) {
 		bell->moveToRight(
 			st::settingsButtonRightSkip,
 			rect::center(top.united(bottom)).y() - bell->height() / 2);
