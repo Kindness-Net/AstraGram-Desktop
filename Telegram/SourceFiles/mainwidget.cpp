@@ -490,7 +490,6 @@ MainWidget::MainWidget(
 MainWidget::~MainWidget() {
 	// ~HistoryWidget may stop a voice, don't handle that in a dying window.
 	lifetime().destroy();
-	_player.destroy();
 	if (_controller->activeChatCurrent()) {
 		session().api().saveCurrentDraftToCloud();
 	}
