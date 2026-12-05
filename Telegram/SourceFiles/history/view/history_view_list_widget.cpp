@@ -6901,9 +6901,9 @@ void ListWidget::replyNextMessage(FullMsgId fullId, bool next) {
 		}
 	};
 	const auto replyFirst = [&] {
-		if (next) {
+		if (next || _items.empty()) {
 			reply(nullptr);
-		} || _items.empty() else if (!_items.empty()) {
+		} else {
 			reply(_items.back().get());
 		}
 	};
