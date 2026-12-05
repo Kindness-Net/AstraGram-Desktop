@@ -42,8 +42,8 @@ LoaderMtproto::LoaderMtproto(
 		if (bytes.size() == _size && !bytes.startsWith("partial:")) {
 			_cachedFile = std::move(bytes);
 		}
-		while (const auto offset = _requested.take()) {
-			load(*offset);
+		while (const auto entry = _requested.take()) {
+			load(entry->value);
 		}
 	});
 	// 小文件缓存与流媒体分块分开保存，先复用已有的完整文件。
