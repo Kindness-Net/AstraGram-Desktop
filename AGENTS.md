@@ -110,7 +110,7 @@ AstraGram 是 Telegram Desktop 的 fork，前身为 AyuGram Desktop，在上游�
 |---|---|
 | 查看准备入口帮助 | `python scripts/prebuild.py --help` |
 | 列出依赖阶段 | `python scripts/prebuild.py --list` |
-| 准备依赖 | `python scripts/prebuild.py`；指定阶段用 `--stage <名称>`，可重复；仅首次构建或依赖输入变化时执行 |
+| 准备依赖 | `python scripts/prebuild.py`；指定阶段用 `--stage <名称>`，可重复；仅首次构建或依赖输入变化时执行，`--jobs N` 统一限制依赖构建并发 |
 | 全量代码行数检查 | `python scripts/prebuild.py --check-code-style`；离线只读，包含未跟踪和被忽略的自有源码，排除第三方与生成物；超限返回非零 |
 | 指定改动的代码检查 | `python scripts/prebuild.py --check-code-style <仓库相对文件或目录> ...`；用于本次代码修改与提交前验证 |
 | 查看构建入口帮助 | `python scripts/build.py --help` |

@@ -184,6 +184,7 @@ def configure(environment: dict[str, str], api_id: str, api_hash: str, pdb: bool
         f"-DQSB_EXECUTABLE={(LIBRARIES_ARCH_DIR / f'Qt-{qt_version(TARGET)}' / 'bin/qsb.exe').as_posix()}",
         f"-DASTRAGRAM_RUST_TOOLCHAIN_ROOT={(THIRD_PARTY_DIR / 'rust').as_posix()}",
         f"-DTDESKTOP_CARGO={(THIRD_PARTY_DIR / 'rust/cargo/bin/cargo.exe').as_posix()}",
+        "-DCMAKE_AUTOGEN_PARALLEL=1",
     ]
 
     # 发布构建必需：官方构建才带 Updater 与更新检查，且该标记受版本控制，
