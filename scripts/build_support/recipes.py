@@ -196,7 +196,7 @@ move ossl_static.pdb out
         commands=r"""mkdir opus
 cd opus
 curl -fL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
-powershell -Command "if ((Get-FileHash opus.tar.gz -Algorithm SHA256).Hash -ne '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1') { exit 1 }"
+$FETCH sha256 opus.tar.gz 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
 tar -xzf opus.tar.gz --strip-components=1
 cmake -E rm opus.tar.gz
 SET "CFLAGS=/DUSE_WEIGHTS_FILE"
