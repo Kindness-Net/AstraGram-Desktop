@@ -233,6 +233,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QWindow>
 #include <QtCore/QMimeData>
 
+#include <initializer_list>
+#include <utility>
+
 // AyuGram includes
 #include "extras/extras_settings.h"
 #include "extras/ui/components/field_height_animation.h"
@@ -479,13 +482,13 @@ HistoryWidget::HistoryWidget(
 		}
 	});
 	_unblock->addClickHandler([=] { unblockUser(); });
-	for (const auto &[button, name] : {
-			std::pair{ _unblock.data(), u"chatAction.unblock"_q },
-			std::pair{ _botStart.data(), u"chatAction.start"_q },
-			std::pair{ _joinChannel.data(), u"chatAction.join"_q },
-			std::pair{ _muteUnmute.data(), u"chatAction.notify"_q },
-			std::pair{ _discuss.data(), u"chatAction.discuss"_q },
-			std::pair{ _reportMessages.data(), u"chatAction.report"_q } }) {
+	for (const auto &[button, name] : std::initializer_list<std::pair<QWidget*, QString>>{
+			{ _unblock.data(), u"chatAction.unblock"_q },
+			{ _botStart.data(), u"chatAction.start"_q },
+			{ _joinChannel.data(), u"chatAction.join"_q },
+			{ _muteUnmute.data(), u"chatAction.notify"_q },
+			{ _discuss.data(), u"chatAction.discuss"_q },
+			{ _reportMessages.data(), u"chatAction.report"_q } }) {
 		button->setObjectName(name);
 		Ui::ApplyChatControlSurface(button, st::historyComposeCapsuleRadius);
 	}
