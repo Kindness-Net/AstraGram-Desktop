@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_document.h"
 #include "data/data_session.h"
+#include "extras/features/window_material/window_material.h"
+#include "extras/ui/extras_userpic.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_sponsored.h"
@@ -41,16 +43,19 @@ NewsAd::NewsAd(
 	st::defaultTableSmallButton))
 , _text(0) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
+	ExtrasFeatures::WindowMaterial::watchSurface(this);
+#ifdef _DEBUG
+	setObjectName(u"news.ad"_q);
+#endif // _DEBUG
 	setAccessibleName(_ad.from.title);
 	setAcceptBoth();
 
 	const auto &from = _ad.from;
 	const auto owner = &_controller->session().data();
 	if (from.photoId) {
-		_userpic = Ui::MakePhotoThumbnail(
+		_userpic = Ui::MakePhotoThumbnailCenterCrop(
 			owner->photo(from.photoId),
-			FullMsgId(),
-			true);
+			FullMsgId());
 	} else {
 		_emptyUserpic = std::make_unique<Ui::EmptyUserpic>(
 			Ui::EmptyUserpic::UserpicColor(from.colorIndex),
@@ -179,7 +184,11 @@ void NewsAd::paintEvent(QPaintEvent *e) {
 
 	const auto clip = e->rect();
 	const auto over = isOver();
-	p.fillRect(clip, over ? st::dialogsBgOver : st::dialogsBg);
+	p.fillRect(clip, ExtrasFeatures::WindowMaterial::surfaceColor(
+		this, st::dialogsBg->c));
+	if (over) {
+		Ui::PaintNewsRowHighlight(p, this->size());
+	}
 	paintRipple(p, 0, 0);
 
 	const auto &padding = st::newsRowPadding;
@@ -206,7 +215,24 @@ void NewsAd::paintEvent(QPaintEvent *e) {
 			size,
 			width());
 	if (_userpic) {
-		p.drawImage(userpic.topLeft(), _userpic->image(size));
+		const auto image = _userpic->image(size);
+		const auto shape = ExtrasUserpic::PackedState();
+		if (_userpicCache.isNull() || _userpicSource != image.cacheKey()
+			|| _userpicShape != shape) {
+			_userpicSource = image.cacheKey();
+			_userpicShape = shape;
+			_userpicCache = QImage(image.size(), QImage::Format_ARGB32_Premultiplied);
+			_userpicCache.setDevicePixelRatio(image.devicePixelRatio());
+			_userpicCache.fill(Qt::transparent);
+			auto mask = Painter(&_userpicCache);
+			mask.setBrush(Qt::white);
+			mask.setPen(Qt::NoPen);
+			mask.setRenderHint(QPainter::Antialiasing);
+			ExtrasUserpic::PaintShape(mask, 0, 0, size);
+			mask.setCompositionMode(QPainter::CompositionMode_SourceIn);
+			mask.drawImage(QPoint(), image);
+		}
+		p.drawImage(userpic.topLeft(), _userpicCache);
 	} else {
 		p.translate(userpic.topLeft());
 		_emptyUserpic->paintCircle(p, 0, 0, size, size);
@@ -264,6 +290,10 @@ void NewsAd::paintEvent(QPaintEvent *e) {
 			_media->image(_metrics.thumb),
 			_preview.duration ? _preview.document : nullptr);
 	}
+}
+
+QImage NewsAd::prepareRippleMask() const {
+	return Ui::NewsRowRippleMask(size());
 }
 
 QPoint NewsAd::prepareRippleStartPosition() const {

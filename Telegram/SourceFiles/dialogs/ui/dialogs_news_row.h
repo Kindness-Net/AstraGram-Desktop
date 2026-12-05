@@ -119,6 +119,9 @@ struct NewsExpandedTextContext {
 	bool paused = false;
 };
 
+void PaintNewsRowHighlight(QPainter &p, QSize size);
+[[nodiscard]] QImage NewsRowRippleMask(QSize size);
+
 [[nodiscard]] TextWithEntities NewsPreviewText(TextWithEntities text);
 [[nodiscard]] TextWithEntities NewsExpandedText(
 	not_null<Data::Session*> owner,

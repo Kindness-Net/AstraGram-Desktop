@@ -42,6 +42,7 @@ public:
 protected:
 	int resizeGetHeight(int newWidth) override;
 	void paintEvent(QPaintEvent *e) override;
+	QImage prepareRippleMask() const override;
 	QPoint prepareRippleStartPosition() const override;
 
 private:
@@ -65,6 +66,9 @@ private:
 	Ui::Text::String _name;
 	Ui::Text::String _text;
 	QImage _lineCache;
+	QImage _userpicCache;
+	qint64 _userpicSource = 0;
+	uint8 _userpicShape = 0;
 	rpl::event_stream<> _removeRequests;
 	rpl::lifetime _loading;
 	Ui::NewsRowMetrics _metrics;

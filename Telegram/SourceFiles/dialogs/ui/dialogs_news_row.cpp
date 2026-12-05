@@ -1316,10 +1316,27 @@ TimeId NewsRow::timeChanges(TimeId now) const {
 	return _timeChanges;
 }
 
+void PaintNewsRowHighlight(QPainter &p, QSize size) {
+	const auto &st = st::defaultDialogRow;
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::dialogsBgOver);
+	p.drawRoundedRect(QRect(QPoint(), size).marginsRemoved(st.activeMargin),
+		st.activeRadius, st.activeRadius);
+}
+
+QImage NewsRowRippleMask(QSize size) {
+	return RippleAnimation::MaskByDrawer(size, false, [&](QPainter &p) {
+		const auto &st = st::defaultDialogRow;
+		p.drawRoundedRect(QRect(QPoint(), size).marginsRemoved(st.activeMargin),
+			st.activeRadius, st.activeRadius);
+	});
+}
+
 void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
-	p.fillRect(
-		QRect(0, 0, context.width, _height),
-		context.selected ? st::dialogsBgOver : st::dialogsBg);
+	if (context.selected) {
+		PaintNewsRowHighlight(p, QSize(context.width, _height));
+	}
 	if (_ripple) {
 		_ripple->paint(p, 0, 0, context.width);
 		if (_ripple->empty()) {
@@ -1374,7 +1391,7 @@ void NewsRow::addRipple(
 	} else if (!_ripple) {
 		_ripple = std::make_unique<RippleAnimation>(
 			st::dialogsRipple,
-			RippleAnimation::RectMask(size),
+			NewsRowRippleMask(size),
 			std::move(updateCallback));
 	}
 	_ripple->add(origin);

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_news_hidden_card.h"
 
+#include "extras/features/window_material/window_material.h"
+
 #include "data/data_changes.h"
 #include "data/data_peer.h"
 #include "lang/lang_keys.h"
@@ -204,6 +206,10 @@ NewsHiddenCard::NewsHiddenCard(QWidget *parent, not_null<PeerData*> peer)
 , _fromChannel(Ui::CreateChild<Option>(this, peer.get()))
 , _likeThis(Ui::CreateChild<Option>(this, nullptr)) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
+	ExtrasFeatures::WindowMaterial::watchSurface(this);
+#ifdef _DEBUG
+	setObjectName(u"news.hidden"_q);
+#endif // _DEBUG
 	setCursor(style::cur_default);
 
 	_undo->setClickedCallback([=] {
@@ -275,7 +281,8 @@ int NewsHiddenCard::resizeGetHeight(int newWidth) {
 
 void NewsHiddenCard::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
-	p.fillRect(e->rect(), st::dialogsBg);
+	p.fillRect(e->rect(), ExtrasFeatures::WindowMaterial::surfaceColor(
+		this, st::dialogsBg->c));
 
 	const auto card = CardRect(width());
 	{

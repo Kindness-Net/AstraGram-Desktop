@@ -26,6 +26,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_news_hidden_card.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_quick_action.h"
+#include "extras/extras_settings.h"
+#include "extras/features/window_material/window_material.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_read_metrics_tracker.h"
@@ -156,6 +158,11 @@ NewsList::NewsList(
 , _topSkip(topSkip)
 , _timeTimer([=] { update(); }) {
 	setMouseTracking(true);
+	ExtrasFeatures::WindowMaterial::watchSurface(this);
+#ifdef _DEBUG
+	setObjectName(type == Api::NewsFeedType::Added
+		? u"news.added"_q : u"news.forYou"_q);
+#endif // _DEBUG
 
 	Lang::Updated(
 	) | rpl::on_next([=] {
@@ -197,6 +204,14 @@ void NewsList::start() {
 	_feed->pages(
 	) | rpl::on_next([=](const Api::NewsFeedPage &page) {
 		applyPage(page);
+	}, _dataLifetime);
+	ExtrasSettings::getInstance().disableAdsChanges(
+	) | rpl::on_next([=](bool disabled) {
+		if (disabled) {
+			mutate([&] { _ads = nullptr; });
+		} else {
+			requestAds();
+		}
 	}, _dataLifetime);
 	subscribeToUpdates();
 	if (_type == Api::NewsFeedType::ForYou && !_query.isEmpty()) {
@@ -1775,16 +1790,8 @@ void NewsList::paintEvent(QPaintEvent *e) {
 
 	const auto clip = e->rect();
 	const auto till = clip.y() + clip.height();
-	const auto bottom = rowsBottom();
-	if (till > bottom) {
-		const auto from = std::max(clip.y(), bottom);
-		p.fillRect(clip.x(), from, clip.width(), till - from, st::dialogsBg);
-	}
-	const auto reserved = std::min(_topSkip, bottom);
-	if (clip.y() < reserved) {
-		const auto area = QRect(0, 0, width(), reserved);
-		p.fillRect(clip.intersected(area), st::dialogsBg);
-	}
+	p.fillRect(clip, ExtrasFeatures::WindowMaterial::surfaceColor(
+		this, st::dialogsBg->c));
 	const auto contentBottom = height() - _interestsBottomPadding;
 	auto context = Ui::NewsRowPaintContext{
 		.lineCache = &_lineCache,

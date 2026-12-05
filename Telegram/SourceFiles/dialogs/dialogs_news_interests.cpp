@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_news_interests.h"
 
+#include "extras/features/window_material/window_material.h"
+
 #include "apiwrap.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_session.h"
@@ -306,6 +308,10 @@ NewsInterestsBlock::NewsInterestsBlock(
 		_chosen = std::move(chosen);
 	})) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
+	ExtrasFeatures::WindowMaterial::watchSurface(this);
+#ifdef _DEBUG
+	setObjectName(u"news.interests"_q);
+#endif // _DEBUG
 	setCursor(style::cur_default);
 
 	tr::lng_news_interests_heading(
@@ -366,7 +372,8 @@ int NewsInterestsBlock::resizeGetHeight(int newWidth) {
 
 void NewsInterestsBlock::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
-	p.fillRect(e->rect(), st::dialogsBg);
+	p.fillRect(e->rect(), ExtrasFeatures::WindowMaterial::surfaceColor(
+		this, st::dialogsBg->c));
 
 	const auto &padding = st::newsRowPadding;
 	const auto &font = st::newsInterestsHeadingFont;

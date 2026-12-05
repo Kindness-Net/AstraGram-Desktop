@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_screenshot_protection.h"
 #include "core/core_settings.h"
 #include "dialogs/ui/dialogs_pill.h"
+#include "extras/features/window_material/window_material.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_news_list.h"
 #include "info/profile/tabs/info_profile_tabs_strip.h"
@@ -23,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
-#include "ui/controls/button_context_menu.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/panel_animation.h"
 #include "ui/layers/generic_box.h"
@@ -226,6 +226,15 @@ NewsSection::TopBar::TopBar(QWidget *parent)
 , _menuToggle(this, st::topBarMenuToggle)
 , _expanded(Core::App().settings().readPref<bool>(kPostsExpandedPref)) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
+	using namespace ExtrasFeatures::WindowMaterial;
+	watchSurface(this);
+	watchIconButton(_back.data(), st::windowFgOver);
+	watchIconButton(_expand.data(), st::windowFgOver);
+	watchIconButton(_menuToggle.data(), st::windowFgOver);
+#ifdef _DEBUG
+	_expand->setObjectName(u"news.expand"_q);
+	_menuToggle->setObjectName(u"news.menu"_q);
+#endif // _DEBUG
 
 	_back->setClickedCallback([=] {
 		InvokeQueued(_back.data(), [=] {
@@ -349,7 +358,8 @@ void NewsSection::TopBar::resizeEvent(QResizeEvent *e) {
 
 void NewsSection::TopBar::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
-	p.fillRect(e->rect(), st::topBarBg);
+	p.fillRect(e->rect(), ExtrasFeatures::WindowMaterial::surfaceColor(
+		this, st::topBarBg->c));
 
 	const auto shift = searchTop() + height();
 	if (shift >= height()) {
@@ -421,14 +431,9 @@ void NewsSection::TopBar::showMenu() {
 	_menu->setDestroyedCallback(crl::guard(this, [=, menu = _menu.get()] {
 		if (_menu == menu) {
 			_menuToggle->setForceRippled(false);
-			Ui::SendSynteticMouseEvent(
-				_menuToggle.data(),
-				QEvent::MouseMove,
-				Qt::NoButton);
 		}
 	}));
 	_menuToggle->setForceRippled(true);
-	Ui::KeepHoveredWhileShown(_menuToggle.data(), _menu.get());
 	_menu->addAction(
 		tr::lng_dlg_filter(tr::now),
 		[=] { toggleSearch(true); },
@@ -470,6 +475,14 @@ NewsSection::NewsSection(
 	Info::Profile::TabsStrip::WidthMode::Equal)
 , _searchTimer([=] { sendSearch(); }) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
+	ExtrasFeatures::WindowMaterial::changes(this) | rpl::on_next([=] {
+		_body->finishAnimating();
+		_stripBand->update();
+	}, lifetime());
+#ifdef _DEBUG
+	setObjectName(u"simulation.news"_q);
+	_strip->setObjectName(u"news.tabs"_q);
+#endif // _DEBUG
 
 	_stripBand->paintOn([=](QPainter &p) {
 		const auto &margin = st::infoProfileTabsStrip.margin;
@@ -478,7 +491,7 @@ NewsSection::NewsSection(
 			p,
 			_stripBand->width(),
 			margin.top() + island / 2,
-			st::dialogsBg->c);
+			ExtrasFeatures::WindowMaterial::surfaceColor(this, st::dialogsBg->c));
 	});
 
 	_topBar->backRequests(
@@ -615,7 +628,7 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 				p,
 				fade->width(),
 				fade->height(),
-				st::dialogsBg->c);
+				ExtrasFeatures::WindowMaterial::surfaceColor(this, st::dialogsBg->c));
 		});
 		fade->lower();
 		list->lower();
@@ -711,7 +724,9 @@ void NewsSection::showTab(int index) {
 	_active = index;
 	_strip->setActiveTab(QString::number(index));
 	_lists[index].list->start();
-	_body->showTab(index);
+	_body->showTab(index, ExtrasFeatures::WindowMaterial::isActive(this)
+		? anim::type::instant
+		: anim::type::normal);
 }
 
 void NewsSection::updateSearchQuery(const QString &query) {
@@ -806,7 +821,8 @@ void NewsSection::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	auto p = QPainter(this);
-	p.fillRect(e->rect(), st::dialogsBg);
+	p.fillRect(e->rect(), ExtrasFeatures::WindowMaterial::surfaceColor(
+		this, st::dialogsBg->c));
 }
 
 void NewsSection::keyPressEvent(QKeyEvent *e) {
