@@ -35,9 +35,10 @@ from artifact_provenance import (
 )
 
 
-ALLOWED_SOURCE_EVENTS = {"push"}
-# 正式版支持从 main 手动补发；测试版仍只接受真实推送，避免未集成分支直接发布。
-MANUAL_SOURCE_EVENTS = {"workflow_dispatch"}
+ALLOWED_SOURCE_EVENTS = {
+    "main": {"push", "workflow_dispatch"},
+    "beta": {"push"},
+}
 # 构建仓库指定共享工作流，来源运行必须属于对应通道的入口。
 SOURCE_WORKFLOW = ".github/workflows/build-release.yml"
 SOURCE_ENTRY_WORKFLOWS = {
@@ -262,10 +263,7 @@ def validate_source(
     for label, (actual, expected) in checks.items():
         if actual != expected:
             raise ProvenanceError(f"Source workflow {label} mismatch: expected {expected!r}, got {actual!r}")
-    allowed_events = set(ALLOWED_SOURCE_EVENTS)
-    if not requested.beta:
-        allowed_events |= MANUAL_SOURCE_EVENTS
-    if run.get("event") not in allowed_events:
+    if run.get("event") not in ALLOWED_SOURCE_EVENTS[branch]:
         raise ProvenanceError(f"Disallowed source workflow event: {run.get('event')!r}")
 
 
