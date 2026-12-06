@@ -515,38 +515,16 @@ void MainWindow::showTitleContextMenu(QPoint position) {
 		this,
 		st::windowTitlePopup);
 	_private->_titleMenu = menu;
-	const auto addToggle = [&](
-			QString label,
-			bool checked,
-			Fn<void()> callback,
-			const style::icon &icon) {
-		const auto action = menu->addAction(
-			base::make_unique_q<Ui::Menu::Toggle>(
-				menu->menu(),
-				st::windowTitleMenu,
-				label,
-				std::move(callback),
-				&icon,
-				&icon));
-		action->setCheckable(true);
-		action->setChecked(checked);
-	};
-	addToggle(
-		tr::lng_settings_title_chat_name(tr::now),
-		!Core::App().settings().windowTitleContent().hideChatName,
-		[] {
-			auto &settings = Core::App().settings();
-			auto content = settings.windowTitleContent();
-			content.hideChatName = !content.hideChatName;
-			settings.setWindowTitleContent(content);
-			Core::App().saveSettingsDelayed();
-		},
-		st::menuIconUserHide);
-	addToggle(
-		tr::lng_settings_title_chat_icon(tr::now),
-		WindowTitleChatIconShown(),
-		[] { SetWindowTitleChatIconShown(!WindowTitleChatIconShown()); },
-		st::menuIconProfile);
+	const auto action = menu->addAction(
+		base::make_unique_q<Ui::Menu::Toggle>(
+			menu->menu(),
+			st::windowTitleMenu,
+			tr::lng_settings_title_chat_icon(tr::now),
+			[] { SetWindowTitleChatIconShown(!WindowTitleChatIconShown()); },
+			&st::menuIconProfile,
+			&st::menuIconProfile));
+	action->setCheckable(true);
+	action->setChecked(WindowTitleChatIconShown());
 	menu->menu()->finishAnimating();
 	menu->popup(position);
 }
