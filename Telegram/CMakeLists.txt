@@ -483,6 +483,8 @@ set(extras_files
         extras/debug/simulation_media.h
         extras/debug/simulation_search.cpp
         extras/debug/simulation_search.h
+        extras/debug/simulation_voice.cpp
+        extras/debug/simulation_voice.h
         extras/debug/commands/settings_commands.cpp
         extras/debug/commands/settings_serialization_commands.cpp
         extras/debug/commands/settings_registry.h

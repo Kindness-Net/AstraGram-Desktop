@@ -40,6 +40,15 @@ public:
 	explicit Recognizer(not_null<Main::Session*> session);
 	~Recognizer();
 
+#ifdef _DEBUG
+	struct DebugInput {
+		std::vector<Unit> units;
+		QString language;
+	};
+	Recognizer(not_null<Main::Session*> session, DebugInput input);
+	void setDebugInput(DebugInput input);
+#endif
+
 	[[nodiscard]] static bool Allowed(not_null<Main::Session*> session);
 	[[nodiscard]] static bool Ready(not_null<Main::Session*> session);
 
@@ -149,6 +158,9 @@ private:
 	bool _locked = false;
 	bool _stopped = false;
 	bool _finished = false;
+#ifdef _DEBUG
+	bool _debugInput = false;
+#endif
 
 };
 

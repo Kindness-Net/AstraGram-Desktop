@@ -22,6 +22,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <condition_variable>
 #include <mutex>
 
+#ifdef _DEBUG
+#include "extras/debug/debug_login.h"
+#include "settings.h"
+#endif
+
 namespace Speech {
 namespace {
 
@@ -188,6 +193,28 @@ Recognizer::Recognizer(not_null<Main::Session*> session)
 	}
 }
 
+#ifdef _DEBUG
+Recognizer::Recognizer(not_null<Main::Session*> session, DebugInput input)
+: _session(session)
+, _shared(std::make_shared<Shared>())
+, _checkTimer([=] { tick(); })
+, _notify([=] { _updates.fire({}); })
+, _debugInput(true) {
+	Expects(cDebugProfile() && cDebugOffline()
+		&& ExtrasDebug::isSimulationSession(session));
+	setDebugInput(std::move(input));
+}
+
+void Recognizer::setDebugInput(DebugInput input) {
+	Expects(_debugInput);
+	_units = std::move(input.units);
+	_shown = std::move(input.language);
+	_state = State::Listening;
+	rebuild();
+	_updates.fire({});
+}
+#endif
+
 Recognizer::~Recognizer() {
 	{
 		const auto lock = std::lock_guard(_shared->mutex);
@@ -222,6 +249,12 @@ Fn<void(gsl::span<const int16>)> Recognizer::tap() const {
 }
 
 void Recognizer::lock() {
+#ifdef _DEBUG
+	if (_debugInput) {
+		_locked = true;
+		return;
+	}
+#endif
 	if (_locked || _stopped) {
 		return;
 	}
@@ -236,6 +269,13 @@ void Recognizer::lock() {
 }
 
 void Recognizer::stop() {
+#ifdef _DEBUG
+	if (_debugInput) {
+		_stopped = _finished = true;
+		_updates.fire({});
+		return;
+	}
+#endif
 	if (_stopped) {
 		return;
 	}
@@ -256,6 +296,14 @@ void Recognizer::stop() {
 }
 
 float64 Recognizer::resume() {
+#ifdef _DEBUG
+	if (_debugInput) {
+		_stopped = _finished = false;
+		_units.clear();
+		_text.clear();
+		return 0.;
+	}
+#endif
 	if (_locked && _stopped && _route) {
 		{
 			const auto lock = std::lock_guard(_shared->mutex);
@@ -277,6 +325,14 @@ float64 Recognizer::resume() {
 }
 
 void Recognizer::pick(const QString &base) {
+#ifdef _DEBUG
+	if (_debugInput) {
+		_automatic = false;
+		_shown = base;
+		_updates.fire({});
+		return;
+	}
+#endif
 	const auto &catalog = Core::App().speechCatalog();
 	const auto model = catalog.model(base);
 	if (!_locked || _stopped || !model) {
@@ -301,6 +357,14 @@ void Recognizer::pick(const QString &base) {
 }
 
 void Recognizer::detect() {
+#ifdef _DEBUG
+	if (_debugInput) {
+		_automatic = true;
+		_shown.clear();
+		_updates.fire({});
+		return;
+	}
+#endif
 	if (!_locked || _stopped || _automatic) {
 		return;
 	}
@@ -321,6 +385,11 @@ Recognizer::State Recognizer::state() const {
 }
 
 bool Recognizer::downloaded() const {
+#ifdef _DEBUG
+	if (_debugInput) {
+		return true;
+	}
+#endif
 	return _route && _context.downloaded(_route->key);
 }
 
@@ -341,6 +410,11 @@ bool Recognizer::automatic() const {
 }
 
 QString Recognizer::variant() const {
+#ifdef _DEBUG
+	if (_debugInput) {
+		return Core::App().speechCatalog().chooseVariant(_shown, PickedVariant(_shown));
+	}
+#endif
 	if (_route) {
 		const auto &bases = _route->bases;
 		const auto i = ranges::find(bases, _shown);

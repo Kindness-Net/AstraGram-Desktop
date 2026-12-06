@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_voice_record_bar.h"
+#ifdef _DEBUG
+#include "extras/debug/simulation_voice.h"
+#endif // _DEBUG
 
 #include "api/api_send_progress.h"
 #include "base/event_filter.h"
@@ -2572,6 +2575,7 @@ VoiceRecordBar::VoiceRecordBar(
 	VoiceRecordBarDescriptor &&descriptor)
 : RpWidget(parent)
 , _st(descriptor.stOverride ? *descriptor.stOverride : st::defaultRecordBar)
+, _customStyle(descriptor.stOverride != nullptr)
 , _outerContainer(descriptor.outerContainer)
 , _show(std::move(descriptor.show))
 , _send(std::move(descriptor.send))
@@ -2637,11 +2641,17 @@ void VoiceRecordBar::updateMessageGeometry() {
 }
 
 void VoiceRecordBar::updateLockGeometry() {
-	if (_capsule) {
-		return;
-	}
 	const auto parent = parentWidget();
 	const auto me = Ui::MapFrom(_outerContainer, parent, geometry());
+	if (_capsule) {
+		if (_liveText) {
+			_liveText->place(Ui::MapFrom(
+				_outerContainer,
+				this,
+				_capsule->geometry()), 0);
+		}
+		return;
+	}
 	const auto finalTop = me.y()
 		- st::historyRecordLockPosition.y()
 		- _lock->height();
@@ -2944,8 +2954,7 @@ void VoiceRecordBar::init() {
 }
 
 void VoiceRecordBar::initCapsule() {
-	_capsule = std::make_unique<ExtrasUi::VoiceRecordCapsule>(this, _send.get(),
-		ExtrasUi::VoiceRecordActions{
+	initCapsule(ExtrasUi::VoiceRecordActions{
 			.cancel = [=] { hideAnimated(); },
 			.pause = [=] {
 				if (_showAnimation.animating() || _showListenAnimation.animating()) return;
@@ -2962,10 +2971,22 @@ void VoiceRecordBar::initCapsule() {
 			},
 		});
 	_capsule->setOnceAllowed(_hasTTLFilter && _hasTTLFilter());
+}
+
+void VoiceRecordBar::initCapsule(ExtrasUi::VoiceRecordActions actions) {
+	_lock->setSuppressed(true);
+	_level->setSuppressed(true);
+	_cancel->hide();
+	_capsule = std::make_unique<ExtrasUi::VoiceRecordCapsule>(
+		this,
+		std::move(actions),
+		_customStyle ? &_st : nullptr);
 	const auto capsule = _capsule.get();
 	sizeValue() | rpl::on_next([=](QSize size) {
-		const auto margin = _st.radius ? 0 : st::historyComposeCapsuleMargin;
+		// 通用输入区已留外边距；独立录音条占据整栏，需自行内缩。
+		const auto margin = _customStyle ? 0 : st::historyComposeCapsuleMargin;
 		capsule->setGeometry(QRect(QPoint(), size).adjusted(margin, 0, -margin, 0));
+		updateLockGeometry();
 	}, capsule->lifetime());
 	orderControls();
 }
@@ -3088,9 +3109,13 @@ void VoiceRecordBar::setStartRecordingFilter(
 	_startRecordingFilter = std::move(callback);
 }
 
+bool VoiceRecordBar::recordForbidden(not_null<PeerData*> peer, bool round) {
+	return !!RecordError(peer, round);
+}
+
 bool VoiceRecordBar::recordForbidden(bool round) const {
 	const auto peer = currentPeer();
-	return peer && !!RecordError(peer, round);
+	return peer && recordForbidden(peer, round);
 }
 
 bool VoiceRecordBar::recordTextOnly() const {
@@ -3179,6 +3204,11 @@ void VoiceRecordBar::initLevelGeometry() {
 }
 
 void VoiceRecordBar::startRecordingAndLock(bool round) {
+#ifdef _DEBUG
+	if (ExtrasDebug::interceptVoiceRecording(&_show->session(), this)) {
+		return;
+	}
+#endif // _DEBUG
 	const auto was = _send->state();
 	{
 		auto sendState = was;
@@ -3434,6 +3464,10 @@ void VoiceRecordBar::lockRecognizer() {
 	if (_liveText) {
 		return;
 	}
+	initLiveText([=](QString text) { _sendTextRequests.fire(std::move(text)); });
+}
+
+void VoiceRecordBar::initLiveText(Fn<void(QString)> send) {
 	const auto settings = [=] {
 		_settingsBox = _show->show(Box(Settings::DictationBox, _show));
 	};
@@ -3444,7 +3478,8 @@ void VoiceRecordBar::lockRecognizer() {
 		_recognizer.get(),
 		_level.get(),
 		settings,
-		[=](QString text) { _sendTextRequests.fire(std::move(text)); });
+		std::move(send),
+		!_customStyle);
 	if (_ttlButton) {
 		// Hide the Play Once tooltip under the panel while it is shown.
 		static_cast<TTLButton*>(_ttlButton.get())->setTooltipCovered(
@@ -4135,14 +4170,14 @@ void VoiceRecordBar::orderControls() {
 	if (_capsule) {
 		raise();
 		_capsule->raise();
-		return;
+	} else {
+		stackUnder(_send.get());
+		_lock->raise();
+		_level->raise();
 	}
-	stackUnder(_send.get());
 	if (_liveText) {
 		_liveText->raise();
 	}
-	_lock->raise();
-	_level->raise();
 }
 
 void VoiceRecordBar::installListenStateFilter() {

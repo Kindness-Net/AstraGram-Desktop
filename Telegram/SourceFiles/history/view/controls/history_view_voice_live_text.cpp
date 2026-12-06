@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat_participant_status.h"
 #include "data/data_drafts.h"
 #include "data/data_session.h"
+#include "extras/ui/components/floating_surface.h"
 #include "history/history.h"
 #include "history/view/controls/history_view_voice_record_button.h"
 #include "info/channel_statistics/boosts/giveaway/boost_badge.h"
@@ -29,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "speech/speech_recognizer.h"
 #include "speech/speech_settings.h"
 #include "support/support_helper.h"
+#include "ui/abstract_button.h"
 #include "ui/effects/animation_value.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
@@ -223,12 +225,15 @@ VoiceLiveText::VoiceLiveText(
 	not_null<Speech::Recognizer*> recognizer,
 	not_null<VoiceRecordButton*> level,
 	Fn<void()> settings,
-	Fn<void(QString)> send)
+	Fn<void(QString)> send,
+	bool composeSurface)
 : RpWidget(parent)
 , _show(std::move(show))
 , _st(st)
 , _recognizer(recognizer)
 , _submit(std::move(send))
+, _composeSurface(composeSurface)
+, _collapse(Ui::CreateChild<Ui::AbstractButton>(this))
 , _settings(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
 	this,
 	object_ptr<Ui::IconButton>(this, st.live.settings),
@@ -270,6 +275,48 @@ VoiceLiveText::VoiceLiveText(
 , _shimmer(Ui::CreateChild<Ui::RpWidget>(_enhance->entity()))
 , _effects([=] { update(_textRect); })
 , _glow(kGlowRest) {
+	setObjectName(u"recording.transcript"_q);
+	if (_composeSurface) {
+		ExtrasUi::FloatingSurface::attach(this, {
+			.radius = st::historyComposeCapsuleRadius,
+			.background = ExtrasUi::chatSurfaceBackground,
+			.border = ExtrasUi::chatSurfaceBorder,
+			.borderWidth = st::lineWidth,
+			.maskInput = true,
+			.shapes = [=] {
+				auto result = std::vector<ExtrasUi::FloatingSurfaceShape>{
+					{ QRect(0, 0, width(), _settings->height()),
+						st::historyComposeCapsuleRadius },
+				};
+				if (!_collapsed) {
+					result.push_back({ fieldRect(), st::historyComposeCapsuleRadius });
+				}
+				return result;
+			},
+		});
+	}
+	_collapse->setObjectName(u"recording.transcript.toggle"_q);
+	_collapse->resize(st.live.settings.width, st.live.settings.height);
+	_collapse->setPointerCursor(true);
+	_collapse->setAccessibleName(tr::lng_context_archive_collapse(tr::now));
+	_collapse->setClickedCallback([=] { setExpanded(_collapsed); });
+	_collapse->paintOn([=](QPainter &p) {
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(_st.bg);
+		p.drawEllipse(_collapse->rect());
+		p.setPen(QPen(_st.cancel->c, st::lineWidth * 1.5,
+			Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		const auto center = QRectF(_collapse->rect()).center();
+		const auto half = _collapse->width() / 7.;
+		const auto direction = _collapsed ? -1. : 1.;
+		p.drawPolyline(QPolygonF{
+			center + QPointF(-half, -direction * half / 2),
+			center + QPointF(0, direction * half / 2),
+			center + QPointF(half, -direction * half / 2),
+		});
+	});
+	_collapse->show();
 	const auto circle = [=](not_null<Ui::RpWidget*> button) {
 		button->paintOn([=](QPainter &p) {
 			auto hq = PainterHighQualityEnabler(p);
@@ -280,9 +327,11 @@ VoiceLiveText::VoiceLiveText(
 	};
 	const auto gear = _settings->entity();
 	circle(gear);
+	gear->setObjectName(u"recording.transcript.settings"_q);
 	gear->setAccessibleName(tr::lng_settings_transcription(tr::now));
 	gear->setClickedCallback(std::move(settings));
 	_settings->toggle(true, anim::type::instant);
+	_language->entity()->setObjectName(u"recording.transcript.language"_q);
 	_language->entity()->setClickedCallback([=] {
 		showMenu();
 	});
@@ -290,12 +339,17 @@ VoiceLiveText::VoiceLiveText(
 		sendText();
 	};
 	_send->setDuration(kPillDuration);
-	_send->entity()->setAccessibleName(tr::lng_send_button(tr::now));
+	_send->entity()->setObjectName(u"recording.transcript.send"_q);
+	_send->entity()->setAccessibleName(tr::extras_VoiceSendText(tr::now));
 	_send->entity()->setClickedCallback(sendClicked);
 	_fieldSend->setDuration(kSendDuration);
-	_fieldSend->entity()->setAccessibleName(tr::lng_send_button(tr::now));
+	_fieldSend->entity()->setObjectName(u"recording.transcript.field-send"_q);
+	_fieldSend->entity()->setAccessibleName(tr::extras_VoiceSendText(tr::now));
+	_fieldSend->entity()->setToolTip(tr::extras_VoiceSendText(tr::now));
+	_fieldSend->entity()->setIconOverride(&st.live.send.icon, &st.live.send.iconOver);
 	_fieldSend->entity()->setClickedCallback(sendClicked);
 	const auto left = _enhance->entity();
+	left->setObjectName(u"recording.transcript.enhance"_q);
 	left->setClickedCallback([=] {
 		applyStyle(nullptr);
 	});
@@ -321,7 +375,7 @@ VoiceLiveText::VoiceLiveText(
 		paintShimmer(p);
 	});
 	rpl::combine(
-		tr::lng_send_button(),
+		tr::extras_VoiceSendText(),
 		tr::lng_dictation_enhance(),
 		tr::lng_dictation_enhancing()
 	) | rpl::on_next([=](QString send, QString enhance, QString enhancing) {
@@ -369,6 +423,27 @@ void VoiceLiveText::place(QRect bar, int trailing) {
 			updateGeometry();
 		}, 0., 1., kAppearDuration, anim::sineInOut);
 	}
+}
+
+void VoiceLiveText::setExpanded(bool expanded) {
+	if (_collapsed == !expanded) {
+		return;
+	}
+	settle();
+	_collapsed = !expanded;
+	_collapse->setAccessibleName((expanded
+		? tr::lng_context_archive_collapse
+		: tr::lng_context_archive_expand)(tr::now));
+	_collapse->update();
+	if (_field) {
+		_field->setVisible(expanded);
+	}
+	layout();
+	updateRow();
+}
+
+bool VoiceLiveText::expanded() const {
+	return !_collapsed;
 }
 
 void VoiceLiveText::pause() {
@@ -671,24 +746,29 @@ void VoiceLiveText::layout() {
 	const auto skip = st::historyRecordLiveSkip;
 	const auto line = st::historyTextStyle.font->height;
 	const auto padding = (_bar.height() - line) / 2;
-	const auto width = _bar.width() - _trailing - 2 * skip;
-	const auto inner = width
+	const auto width = std::max(_bar.width() - _trailing - 2 * skip, 1);
+	const auto inner = std::max(width
 		- skip
-		- (_paused ? _fieldSend->width() : skip);
+		- (_paused ? _fieldSend->width() : skip), 1);
 	if (inner != _textRect.width()) {
 		_effects.clear();
 		_rebuild.clear();
 	}
-	setRowText(
-		width - _settings->width() - st::historyRecordLiveButtonSkip);
+	setRowText(std::max(width - _settings->width() - _collapse->width()
+		- 2 * st::historyRecordLiveButtonSkip, 1));
 	updateShimmer();
 	_textHeight = _text.countHeight(inner);
+	const auto maximum = std::clamp(
+		_bar.y() - 3 * skip - _settings->height() - 2 * padding,
+		line,
+		kMaxLines * line);
 	if (_field) {
+		_field->setMaxHeight(maximum);
 		_field->resize(inner, _field->height());
 	}
 	const auto content = _field
 		? _field->height()
-		: std::clamp(_textHeight, line, kMaxLines * line);
+		: std::clamp(_textHeight, line, maximum);
 	const auto field = std::max(
 		content + 2 * padding,
 		_paused ? _fieldSend->height() : 0);
@@ -722,23 +802,24 @@ void VoiceLiveText::updateGeometry() {
 	const auto buttonSkip = st::historyRecordLiveButtonSkip;
 	const auto line = st::historyTextStyle.font->height;
 	const auto padding = (_bar.height() - line) / 2;
-	const auto width = _bar.width() - _trailing - 2 * skip;
+	const auto width = std::max(_bar.width() - _trailing - 2 * skip, 1);
 	const auto row = _settings->height();
 	const auto left = _settings->width() + buttonSkip;
-	const auto inner = width
+	const auto inner = std::max(width
 		- skip
-		- (_paused ? _fieldSend->width() : skip);
+		- (_paused ? _fieldSend->width() : skip), 1);
 	const auto field = currentExtent().height;
 	const auto top = row + skip;
 	const auto rise = anim::interpolate(skip, 0, _appearAnimation.value(1.));
 	_textRect = QRect(skip, top + padding, inner, field - 2 * padding);
-	resize(width, top + field);
+	resize(width, _collapsed ? row : top + field);
 	moveToRight(
 		parentWidget()->width() - rect::right(_bar) + _trailing + skip,
 		_bar.y() - skip - height() + rise);
 	const auto language = _language->entity()->width();
 	const auto enhance = _enhance->entity()->width();
 	_settings->moveToLeft(0, 0);
+	_collapse->moveToRight(0, 0);
 	_language->moveToLeft(left, 0);
 	_send->moveToLeft(left + language + buttonSkip, 0);
 	_enhance->moveToLeft(left, 0);
@@ -753,6 +834,9 @@ void VoiceLiveText::updateGeometry() {
 		send.y() + (send.height() - _loading->height()) / 2);
 	if (_field) {
 		_field->moveToLeft(_textRect.x(), _textRect.y());
+	}
+	if (const auto surface = ExtrasUi::FloatingSurface::find(this)) {
+		surface->refreshGeometry();
 	}
 	update();
 }
@@ -770,7 +854,7 @@ VoiceLiveText::Extent VoiceLiveText::currentExtent() const {
 
 QRect VoiceLiveText::fieldRect() const {
 	const auto top = _settings->height() + st::historyRecordLiveSkip;
-	return QRect(0, top, width(), height() - top);
+	return QRect(0, top, width(), std::max(height() - top, 0));
 }
 
 QRect VoiceLiveText::textWindow() const {
@@ -854,11 +938,11 @@ void VoiceLiveText::toggleRow(bool starting) {
 	toggle(_styles, enhance, instant);
 	toggle(
 		_fieldSend,
-		_paused && has && !loadingShown(),
+		!_collapsed && _paused && has && !loadingShown(),
 		((completionTime() < kCompleteDuration)
 			? anim::type::normal
 			: instant));
-	_loading->setVisible(loadingShown());
+	_loading->setVisible(!_collapsed && loadingShown());
 }
 
 void VoiceLiveText::animateRow(float64 paused) {
@@ -1119,6 +1203,7 @@ void VoiceLiveText::startEditing(QPoint point) {
 		nullptr,
 		_shown);
 	const auto field = _field.get();
+	field->setObjectName(u"recording.transcript.editor"_q);
 	field->setMinHeight(line);
 	field->setMaxHeight(kMaxLines * line);
 	field->setSubmitSettings(Core::App().settings().sendSubmitWay());
@@ -1328,9 +1413,14 @@ void VoiceLiveText::swapText(Fn<void()> apply) {
 }
 
 void VoiceLiveText::paintEvent(QPaintEvent *e) {
+	if (_collapsed) {
+		return;
+	}
 	auto p = QPainter(this);
 	const auto field = fieldRect();
-	const auto radius = _st.live.radius;
+	const auto radius = _composeSurface
+		? st::historyComposeCapsuleRadius
+		: _st.live.radius;
 	const auto appear = _appearAnimation.value(1.);
 	if (appear < 1.) {
 		const auto scale = kAppearScale + (1. - kAppearScale) * appear;
@@ -1342,7 +1432,7 @@ void VoiceLiveText::paintEvent(QPaintEvent *e) {
 		p.scale(scale, scale);
 		p.translate(-origin);
 	}
-	{
+	if (!_composeSurface) {
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(_st.bg);
@@ -1380,7 +1470,8 @@ void VoiceLiveText::paintEvent(QPaintEvent *e) {
 }
 
 void VoiceLiveText::mousePressEvent(QMouseEvent *e) {
-	if (_paused
+	if (!_collapsed
+		&& _paused
 		&& !_field
 		&& !_styling
 		&& !_shown.isEmpty()

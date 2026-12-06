@@ -9703,6 +9703,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "extras_AttachMenuElementsDescription" = "Choose which items appear in the attach menu. Record Message stays collapsed and expands on click; unavailable recording options are grayed out.";
 "extras_RecordMessage" = "Record Message";
 "extras_RecordVoiceMessage" = "Voice Message";
+"extras_VoiceSendText" = "Send Text";
 "extras_RecordVideoMessage" = "Video Message";
 "extras_DrawerElementsHeader" = "Drawer Elements (long press to drag and reorder)";
 "extras_TrayElementsHeader" = "Tray Elements";

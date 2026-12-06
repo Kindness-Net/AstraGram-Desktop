@@ -33,6 +33,7 @@ struct AiComposeTone;
 } // namespace Data
 
 namespace Ui {
+class AbstractButton;
 class IconButton;
 class InputField;
 class PopupMenu;
@@ -70,10 +71,13 @@ public:
 		not_null<Speech::Recognizer*> recognizer,
 		not_null<VoiceRecordButton*> level,
 		Fn<void()> settings,
-		Fn<void(QString)> send);
+		Fn<void(QString)> send,
+		bool composeSurface = false);
 	~VoiceLiveText();
 
 	void place(QRect bar, int trailing);
+	void setExpanded(bool expanded);
+	[[nodiscard]] bool expanded() const;
 	void pause();
 	void resume(float64 shift);
 	void setTrim(Trim trim, bool dragging);
@@ -137,6 +141,8 @@ private:
 	const style::RecordBar &_st;
 	const not_null<Speech::Recognizer*> _recognizer;
 	const Fn<void(QString)> _submit;
+	const bool _composeSurface = false;
+	const not_null<Ui::AbstractButton*> _collapse;
 	const not_null<Ui::FadeWrap<Ui::IconButton>*> _settings;
 	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _language;
 	const not_null<Ui::FadeWrap<Ui::RoundButton>*> _send;
@@ -183,6 +189,7 @@ private:
 	mtpRequestId _styleRequestId = 0;
 	int _trailing = 0;
 	int _textHeight = 0;
+	bool _collapsed = false;
 	bool _paused = false;
 	bool _styling = false;
 	bool _originalFixed = false;

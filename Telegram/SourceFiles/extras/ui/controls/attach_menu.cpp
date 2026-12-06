@@ -5,7 +5,11 @@
 #include "base/event_filter.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
-#include "data/data_chat_participant_status.h"
+#include "history/view/controls/history_view_voice_record_bar.h"
+#ifdef _DEBUG
+#include "data/data_peer.h"
+#include "extras/debug/simulation_voice.h"
+#endif // _DEBUG
 #include "lang/lang_keys.h"
 #include "media/audio/media_audio_capture.h"
 #include "platform/platform_specific.h"
@@ -190,6 +194,11 @@ RecordMenuOptions recordMenuOptions(
 		not_null<PeerData*> peer,
 		Webrtc::RecordAvailability availability) {
 	using Availability = Webrtc::RecordAvailability;
+#ifdef _DEBUG
+	if (ExtrasDebug::canSimulateVoiceRecording(&peer->session())) {
+		return { .shown = true, .voice = true };
+	}
+#endif // _DEBUG
 	if (!ExtrasSettings::getInstance().showRecordMessageInAttachMenu()) {
 		return {};
 	}
@@ -203,11 +212,11 @@ RecordMenuOptions recordMenuOptions(
 	return {
 		.shown = true,
 		.voice = audio
-			&& Data::CanSend(peer, ChatRestriction::SendVoiceMessages, false),
+			&& !HistoryView::Controls::VoiceRecordBar::recordForbidden(peer, false),
 		.round = audio
 			&& permissions.camera
 			&& (availability == Availability::VideoAndAudio)
-			&& Data::CanSend(peer, ChatRestriction::SendVideoMessages, false),
+			&& !HistoryView::Controls::VoiceRecordBar::recordForbidden(peer, true),
 	};
 }
 

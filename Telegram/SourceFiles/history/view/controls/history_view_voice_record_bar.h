@@ -20,8 +20,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 struct VoiceData;
 class PeerData;
 
+#ifdef _DEBUG
+namespace ExtrasDebug {
+class VoiceSimulation;
+} // namespace ExtrasDebug
+#endif
+
 namespace ExtrasUi {
 class VoiceRecordCapsule;
+struct VoiceRecordActions;
 }
 
 namespace style {
@@ -119,6 +126,9 @@ public:
 	void setTTLFilter(FilterCallback &&callback);
 	void setPauseInsteadSend(bool pauseInsteadSend);
 
+	[[nodiscard]] static bool recordForbidden(
+		not_null<PeerData*> peer,
+		bool round);
 	[[nodiscard]] bool recordForbidden(bool round) const;
 	[[nodiscard]] bool recordTextOnly() const;
 	[[nodiscard]] bool isRecording() const;
@@ -135,6 +145,9 @@ protected:
 	void paintEvent(QPaintEvent *e) override;
 
 private:
+#ifdef _DEBUG
+	friend class ExtrasDebug::VoiceSimulation;
+#endif
 	enum class StopType {
 		Cancel,
 		Send,
@@ -149,6 +162,8 @@ private:
 
 	void init();
 	void initCapsule();
+	void initCapsule(ExtrasUi::VoiceRecordActions actions);
+	void initLiveText(Fn<void(QString)> send);
 	void syncCapsule();
 	void confirmCapsule();
 	void initLockGeometry();
@@ -205,6 +220,7 @@ private:
 	[[nodiscard]] bool createVideoRecorder();
 
 	const style::RecordBar &_st;
+	const bool _customStyle = false;
 	const not_null<Ui::RpWidget*> _outerContainer;
 	const std::shared_ptr<ChatHelpers::Show> _show;
 	const std::shared_ptr<Ui::SendButton> _send;

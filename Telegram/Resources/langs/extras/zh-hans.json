@@ -493,6 +493,7 @@
   "AttachMenuElementsDescription": "选择附件菜单中显示的项目。“录制消息”折叠显示，点击展开；无法使用的录制选项会置灰显示。",
   "RecordMessage": "录制消息",
   "RecordVoiceMessage": "语音消息",
+  "VoiceSendText": "发送文字",
   "RecordVideoMessage": "视频消息",
   "DrawerElementsHeader": "主菜单项目（长按可以拖动排序）",
   "TrayElementsHeader": "系统托盘菜单项目",

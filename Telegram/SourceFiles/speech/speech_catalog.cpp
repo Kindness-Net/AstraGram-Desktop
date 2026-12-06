@@ -28,6 +28,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDateTime>
 #include <QtCore/QLocale>
 
+#ifdef _DEBUG
+#include "extras/debug/debug_login.h"
+#endif
+
 namespace Speech {
 namespace {
 
@@ -221,6 +225,11 @@ Store &Catalog::store() const {
 }
 
 bool Catalog::supported(not_null<Main::Session*> session) const {
+#ifdef _DEBUG
+	if (_debugList) {
+		return ExtrasDebug::isSimulationSession(session);
+	}
+#endif
 	if (!_source || _empty) {
 		return false;
 	}
@@ -267,8 +276,31 @@ rpl::producer<bool> Catalog::supportedValue(
 }
 
 const ModelList &Catalog::list() const {
+#ifdef _DEBUG
+	if (_debugList) {
+		return *_debugList;
+	}
+#endif
 	return _list;
 }
+
+#ifdef _DEBUG
+rpl::lifetime Catalog::overrideForDebug(
+		not_null<Main::Session*> session,
+		ModelList list) {
+	Expects(cDebugProfile() && cDebugOffline()
+		&& ExtrasDebug::isSimulationSession(session));
+	Expects(!_debugList);
+	_debugList = std::move(list);
+	_updates.fire({});
+	return rpl::lifetime([weak = base::make_weak(this)] {
+		if (const auto strong = weak.get()) {
+			strong->_debugList.reset();
+			strong->_updates.fire({});
+		}
+	});
+}
+#endif
 
 rpl::producer<> Catalog::updates() const {
 	return _updates.events();
@@ -307,11 +339,12 @@ std::optional<Entry> Catalog::languageIdentifier() const {
 }
 
 std::optional<Model> Catalog::model(const QString &base) const {
-	const auto i = _list.routes.find(BaseLanguage(base));
-	if (i == end(_list.routes)) {
+	const auto &models = list();
+	const auto i = models.routes.find(BaseLanguage(base));
+	if (i == end(models.routes)) {
 		return std::nullopt;
 	}
-	return _list.models[i->second];
+	return models.models[i->second];
 }
 
 std::vector<QString> Catalog::variants(const QString &base) const {
@@ -327,6 +360,11 @@ QString Catalog::chooseVariant(
 }
 
 void Catalog::refresh() {
+#ifdef _DEBUG
+	if (_debugList) {
+		return;
+	}
+#endif
 	if (_source && !_requestId && crl::now() >= _guardUntil) {
 		_explicit = true;
 		check();

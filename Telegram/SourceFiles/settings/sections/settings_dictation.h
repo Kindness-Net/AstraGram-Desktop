@@ -17,6 +17,7 @@ class GenericBox;
 
 namespace Settings {
 
+void DictationInfoBox(not_null<Ui::GenericBox*> box);
 void DictationBox(
 	not_null<Ui::GenericBox*> box,
 	std::shared_ptr<ChatHelpers::Show> show);

@@ -385,6 +385,7 @@
   "AttachMenuElementsDescription": "Choose which items appear in the attach menu. Record Message stays collapsed and expands on click; unavailable recording options are grayed out.",
   "RecordMessage": "Record Message",
   "RecordVoiceMessage": "Voice Message",
+  "VoiceSendText": "Send Text",
   "RecordVideoMessage": "Video Message",
   "DrawerElementsHeader": "Drawer Elements (long press to drag and reorder)",
   "TrayElementsHeader": "Tray Elements",

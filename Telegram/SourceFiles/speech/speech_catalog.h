@@ -43,6 +43,11 @@ public:
 	[[nodiscard]] rpl::producer<> updates() const;
 	[[nodiscard]] Main::Session *source() const;
 	[[nodiscard]] int64 fetchedAt() const;
+#ifdef _DEBUG
+	[[nodiscard]] rpl::lifetime overrideForDebug(
+		not_null<Main::Session*> session,
+		ModelList list);
+#endif
 
 	[[nodiscard]] std::optional<Entry> entry(const QString &key) const;
 	[[nodiscard]] std::optional<Entry> vad() const;
@@ -88,6 +93,9 @@ private:
 	Record _record;
 	std::vector<ListedEntry> _entries;
 	ModelList _list;
+#ifdef _DEBUG
+	std::optional<ModelList> _debugList;
+#endif
 	Main::Session *_source = nullptr;
 	std::optional<MTP::Sender> _api;
 	mtpRequestId _requestId = 0;

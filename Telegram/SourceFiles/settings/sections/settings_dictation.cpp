@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "speech/speech_settings.h"
 #include "speech/speech_store.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/boxes/dialog_layout.h"
 #include "ui/controls/feature_list.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h"
@@ -126,13 +127,11 @@ Ui::AccessibilityState LanguageButton::accessibilityState() const {
 		Core::App().settings().saveDelayedRequests());
 }
 
-void DictationInfoBox(not_null<Ui::GenericBox*> box) {
+void PrepareDictationInfoBox(not_null<Ui::GenericBox*> box) {
 	box->setWidth(st::boxWideWidth);
 	box->setStyle(st::stakeBox);
 	box->setNoContentMargin(true);
-	box->addTopButton(st::boxTitleClose, [=] {
-		box->closeBox();
-	});
+	box->addCloseButton(st::boxTitleClose);
 
 	box->addRow(MakeDictationHeader(box), style::margins());
 	box->addRow(
@@ -228,7 +227,7 @@ void AddLiveText(not_null<Ui::VerticalLayout*> content) {
 	const auto button = content->add(object_ptr<Ui::SettingsButton>(
 		content,
 		tr::lng_dictation_live_text(),
-		st::settingsButtonNoIcon));
+		Ui::DialogButtonStyle(content, st::settingsButtonNoIcon)));
 	button->toggleOn(ChoicesChanged() | rpl::map([] {
 		return Speech::LiveTextEnabled();
 	}) | rpl::distinct_until_changed())->toggledChanges(
@@ -236,7 +235,7 @@ void AddLiveText(not_null<Ui::VerticalLayout*> content) {
 		Speech::SetLiveTextEnabled(enabled);
 	}, button->lifetime());
 	Ui::AddSkip(content);
-	Ui::AddDividerText(content, tr::lng_dictation_live_text_about());
+	Ui::AddDialogText(content, tr::lng_dictation_live_text_about());
 }
 
 void PaintProgress(QPainter &p, QRect outer, float64 progress) {
@@ -353,10 +352,11 @@ void AddSize(not_null<Ui::SettingsButton*> button, int64 size) {
 		st::settingsUpdateState);
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
 	label->show();
-	button->widthValue() | rpl::on_next([=] {
+	button->sizeValue() | rpl::on_next([=] {
+		const auto &st = button->st();
 		label->moveToLeft(
-			st::settingsUpdateStatePosition.x(),
-			st::settingsUpdateStatePosition.y());
+			st.padding.left(),
+			st.padding.top() + st.style.font->height);
 	}, label->lifetime());
 }
 
@@ -372,10 +372,14 @@ void AddLanguageRow(
 	const auto downloaded = store->downloaded(key);
 	const auto update = downloaded && store->updateAvailable(key);
 	const auto variants = (catalog.variants(base).size() > 1);
+	const auto rowStyle = container->lifetime().make_state<style::SettingsButton>(
+		Ui::DialogButtonStyle(container, st::settingsUpdateToggle));
+	rowStyle->height = rowStyle->style.font->height
+		+ st::settingsUpdateState.style.font->height;
 	const auto button = container->add(object_ptr<LanguageButton>(
 		container,
 		NameValue(base, variants),
-		st::settingsUpdateToggle,
+		*rowStyle,
 		downloaded));
 	AddSize(button, model.document.size);
 	const auto indicator = CreateIndicator(button, &button->state());
@@ -456,7 +460,7 @@ void AddAutoDetect(
 	const auto button = content->add(object_ptr<LanguageButton>(
 		content,
 		tr::lng_dictation_auto_detect(),
-		st::settingsButtonNoIcon,
+		Ui::DialogButtonStyle(content, st::settingsButtonNoIcon),
 		true));
 	const auto indicator = CreateIndicator(button, &button->state());
 	languages->value() | rpl::on_next([=](
@@ -528,7 +532,7 @@ void AddDeleteAll(
 	const auto button = inner->add(object_ptr<Ui::SettingsButton>(
 		inner,
 		tr::lng_dictation_delete_all(),
-		st::settingsAttentionButton));
+		Ui::DialogButtonStyle(inner, st::settingsAttentionButton)));
 	button->setClickedCallback([=] {
 		show->show(Ui::MakeConfirmBox({
 			.text = tr::lng_dictation_delete_sure(),
@@ -602,10 +606,14 @@ void AddVoiceMethod(
 
 	Ui::AddSkip(content, st::settingsSendTypeSkip);
 	Ui::AddSkip(content);
-	Ui::AddDividerText(content, tr::lng_dictation_voice_about());
+	Ui::AddDialogText(content, tr::lng_dictation_voice_about());
 }
 
 } // namespace
+
+void DictationInfoBox(not_null<Ui::GenericBox*> box) {
+	PrepareDictationInfoBox(box);
+}
 
 void DictationBox(
 		not_null<Ui::GenericBox*> box,
