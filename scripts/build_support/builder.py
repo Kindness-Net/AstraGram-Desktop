@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import shutil
 import subprocess
@@ -30,7 +32,12 @@ from build_support.processes import run
 from build_support.recipes import qt_version
 from build_support.style_regen import regenerate_styles
 from build_support.timer import timed_step
-from build_support.toolchain import CMAKE_GENERATOR, CMAKE_TOOLSET, msvc_environment
+from build_support.toolchain import (
+    CMAKE_GENERATOR,
+    CMAKE_TOOLSET,
+    lld_link_executable,
+    msvc_environment,
+)
 from build_support.version import parse_version, read_current_version
 
 _CONFIGURATIONS = {"dev": "Debug", "release": "Release"}
@@ -117,7 +124,7 @@ def build(configurations: list[str], api_id: str, api_hash: str, reconfigure: bo
             print(f"  removed {CMAKE_OUT_DIR}", flush=True)
 
     with timed_step("Configure CMake"):
-        configure(environment, api_id, api_hash, pdb, tests)
+        configure(environment, api_id, api_hash, pdb, tests, configurations)
 
     if tests:
         run_tests(environment, configurations, jobs, tests)
@@ -162,8 +169,20 @@ def cmake_executable(environment: dict[str, str]) -> str:
     return found
 
 
-def configure(environment: dict[str, str], api_id: str, api_hash: str, pdb: bool, tests: list[str] | None = None) -> None:
+def _is_visual_studio_generator() -> bool:
+    return CMAKE_GENERATOR.startswith("Visual Studio")
+
+
+def configure(
+    environment: dict[str, str],
+    api_id: str,
+    api_hash: str,
+    pdb: bool,
+    tests: list[str] | None = None,
+    configurations: list[str] | None = None,
+) -> None:
     CMAKE_OUT_DIR.mkdir(parents=True, exist_ok=True)
+    is_vs = _is_visual_studio_generator()
     command = [
         cmake_executable(environment),
         "-B",
@@ -172,10 +191,32 @@ def configure(environment: dict[str, str], api_id: str, api_hash: str, pdb: bool
         str(ROOT),
         "-G",
         CMAKE_GENERATOR,
-        "-A",
-        TARGET_CMAKE_ARCH,
-        "-T",
-        CMAKE_TOOLSET,
+    ]
+    if is_vs:
+        command.extend(["-A", TARGET_CMAKE_ARCH, "-T", CMAKE_TOOLSET])
+    else:
+        selected = [_CONFIGURATIONS[c] for c in (configurations or ["release"])]
+        command.extend([
+            f"-DCMAKE_CONFIGURATION_TYPES={';'.join(selected)}",
+            "-DCMAKE_C_COMPILER=cl.exe",
+            "-DCMAKE_CXX_COMPILER=cl.exe",
+        ])
+        ccache = environment.get("ASTRAGRAM_CCACHE")
+        if ccache:
+            ccache_posix = Path(ccache).as_posix()
+            environment.setdefault("CCACHE_SLOPPINESS", "pch_defines,time_macros,include_file_mtime,include_file_ctime")
+            environment.setdefault("CCACHE_DEPEND", "1")
+            command.extend([
+                f"-DCMAKE_C_COMPILER_LAUNCHER={ccache_posix}",
+                f"-DCMAKE_CXX_COMPILER_LAUNCHER={ccache_posix}",
+            ])
+        if environment.get("ASTRAGRAM_USE_LLD") == "1":
+            lld = lld_link_executable(environment)
+            if lld is not None:
+                command.append(f"-DCMAKE_LINKER={lld.as_posix()}")
+                print(f"  linker {lld}", flush=True)
+
+    command.extend([
         f"-DTDESKTOP_API_ID={api_id}",
         f"-DTDESKTOP_API_HASH={api_hash}",
         f"-D{LIBS_LOC_OPTION}={LIBRARIES_ARCH_DIR.as_posix()}",
@@ -185,7 +226,11 @@ def configure(environment: dict[str, str], api_id: str, api_hash: str, pdb: bool
         f"-DASTRAGRAM_RUST_TOOLCHAIN_ROOT={(THIRD_PARTY_DIR / 'rust').as_posix()}",
         f"-DTDESKTOP_CARGO={(THIRD_PARTY_DIR / 'rust/cargo/bin/cargo.exe').as_posix()}",
         "-DCMAKE_AUTOGEN_PARALLEL=1",
-    ]
+    ])
+
+    prebuilt_rust = environment.get("ASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST")
+    if prebuilt_rust and Path(prebuilt_rust).is_file():
+        command.append(f"-DASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST={Path(prebuilt_rust).as_posix()}")
 
     # 发布构建必需：官方构建才带 Updater 与更新检查，且该标记受版本控制，
     # 不依赖本地标记文件。
@@ -208,10 +253,12 @@ def configure(environment: dict[str, str], api_id: str, api_hash: str, pdb: bool
 
 
 def compile_target(environment: dict[str, str], cmake_config: str, jobs: int, target: str = "Telegram") -> None:
-    for project in recover_failed_compilations(
-        CMAKE_OUT_DIR, cmake_config, BUILD_DIR / "build-recovery"
-    ):
-        print(f"  Retry incomplete compiler records: {project}", flush=True)
+    is_vs = _is_visual_studio_generator()
+    if is_vs:
+        for project in recover_failed_compilations(
+            CMAKE_OUT_DIR, cmake_config, BUILD_DIR / "build-recovery"
+        ):
+            print(f"  Retry incomplete compiler records: {project}", flush=True)
     command = [
         cmake_executable(environment),
         "--build",
@@ -221,9 +268,15 @@ def compile_target(environment: dict[str, str], cmake_config: str, jobs: int, ta
         "--target",
         target,
     ]
-    # 项目串行、源文件并行，避免两级并发相乘突破指定上限。
-    command.extend(["--parallel", "1", "--", f"/p:CL_MPCount={jobs}"])
-    command.extend(ccache_properties(environment))
+    if is_vs:
+        # 项目串行、源文件并行，避免两级并发相乘突破指定上限。
+        command.extend(["--parallel", "1", "--", f"/p:CL_MPCount={jobs}"])
+        command.extend(ccache_properties(environment))
+    else:
+        if environment.get("ASTRAGRAM_CCACHE"):
+            environment.setdefault("CCACHE_SLOPPINESS", "pch_defines,time_macros,include_file_mtime,include_file_ctime")
+            environment.setdefault("CCACHE_DEPEND", "1")
+        command.extend(["--parallel", str(jobs)])
     run(command, ROOT, environment, f"Build {cmake_config}")
 
 
@@ -250,8 +303,8 @@ def ccache_properties(environment: dict[str, str]) -> list[str]:
     shim = BUILD_DIR / "ccache-cl" / "cl.exe"
     shim.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ccache, shim)
-    # 放宽预编译头的宏定义与时间宏检查，否则用到预编译头的源文件一律不缓存。
-    environment.setdefault("CCACHE_SLOPPINESS", "pch_defines,time_macros")
+    # 放宽预编译头的宏定义、时间宏与头文件时间戳检查，避免跨 runner 失效。
+    environment.setdefault("CCACHE_SLOPPINESS", "pch_defines,time_macros,include_file_mtime,include_file_ctime")
     # 未命中时直接编译并由 /showIncludes 记录依赖，省掉一遍预处理。
     environment.setdefault("CCACHE_DEPEND", "1")
     print(f"  ccache {ccache}", flush=True)

@@ -116,6 +116,8 @@ def _codegen_environment(environment: dict[str, str]) -> dict[str, str]:
 
 def regenerate_styles(environment: dict[str, str], cmake_config: str) -> str:
     """仅更新内容变化的样式产物；生成成功后才刷新时间戳。"""
+    if not _VCXPROJ.is_file():
+        return "non-MSBuild generator, leaving style generation to CMake"
     if not _TIMESTAMP.is_file() or not _GEN_STYLES.is_dir():
         return "generated styles not present yet, leaving to CMake"
 
