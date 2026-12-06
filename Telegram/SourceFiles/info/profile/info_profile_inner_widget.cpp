@@ -290,7 +290,7 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 		stack.addPlainSeparator();
 		stack.add(Section{
 			.widget = std::move(tabsHost),
-			.shown = raw->heightValue() | rpl::map(_1 > 0),
+			.shown = raw->heightValue() | rpl::map(rpl::mappers::_1 > 0),
 		});
 	};
 	if (_topic || _sublist || _savedMessages) {
