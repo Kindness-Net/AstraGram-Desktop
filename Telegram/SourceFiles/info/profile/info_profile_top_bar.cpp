@@ -3443,7 +3443,7 @@ void TopBar::fillTopBarMenu(
 	}
 	// 已经做成按钮的操作不在菜单里重复出现。
 	const auto filtered = Ui::Menu::MenuCallback([=](
-			Ui::Menu::MenuCallback::Args &&args) -> QAction* {
+			Ui::Menu::MenuCallback::Args &&args) -> Ui::Menu::ItemBase* {
 		if (args.icon && _actionMenuIcons.contains(args.icon)) {
 			return nullptr;
 		}
