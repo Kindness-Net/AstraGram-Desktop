@@ -1,12 +1,11 @@
 name: Build-release
 
-# 正式版直接触发，测试版由 Build-beta 调用同一套构建和发布步骤。
+# 正式版检查版本变更或手动补发，测试版由 Build-beta 调用。
 on:
   push:
     branches:
       - main
-    paths:
-      - 'Telegram/build/version'
+  workflow_dispatch:
   workflow_call:
     secrets:
       REMOTE_BUILD_TOKEN:
