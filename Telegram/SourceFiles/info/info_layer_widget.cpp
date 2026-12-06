@@ -392,8 +392,9 @@ QRect LayerWidget::countGeometry(int newWidth) {
 	const auto &parentSize = parentWidget()->size();
 	const auto windowWidth = parentSize.width();
 	const auto windowHeight = parentSize.height();
-	const auto maxHeight = MaxVisibleSize(parentSize).height();
 	const auto newLeft = (windowWidth - newWidth) / 2;
+	// 内容不足时收缩居中，长内容滚动不能占用上下各 10% 的留白。
+	const auto maxHeight = MaxVisibleSize(parentSize).height();
 	const auto panelHeight = std::min(
 		_contentWrapHeight + st::boxRadius,
 		maxHeight);
