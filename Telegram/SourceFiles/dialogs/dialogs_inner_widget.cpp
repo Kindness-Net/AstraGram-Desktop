@@ -372,11 +372,6 @@ InnerWidget::InnerWidget(
 	+ st::defaultDialogRow.padding.left())
 , _childListShown(std::move(childListShown))
 , _freezeTimer([=] { unfreezeShownListShifted(); update(); })
-, _rowsShift([=] { update(); }, [=](not_null<const Row*> row) {
-	auto result = std::make_unique<Row>(row->key(), 0, 0);
-	result->recountHeight(_narrowRatio, _filterId);
-	return result;
-})
 , _listViews(std::make_unique<ListViews>(
 	[=] { return listViewRows(); },
 	[=](FullMsgId id, TimeId start, crl::time duration) {
@@ -386,7 +381,12 @@ InnerWidget::InnerWidget(
 			.action = Api::FeedAction::ListView,
 			.tag = { .surface = Api::EventSurface::ChatList },
 		}, start, duration);
-	})) {
+	}))
+, _rowsShift([=] { update(); }, [=](not_null<const Row*> row) {
+	auto result = std::make_unique<Row>(row->key(), 0, 0);
+	result->recountHeight(_narrowRatio, _filterId);
+	return result;
+}) {
 	setAttribute(Qt::WA_OpaquePaintEvent, true);
 #ifdef _DEBUG
 	setObjectName(u"dialogsList"_q);
