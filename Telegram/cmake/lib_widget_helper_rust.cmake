@@ -53,6 +53,7 @@ else()
     set(widget_helper_rust_platform)
 endif()
 
+set(ASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST "" CACHE FILEPATH "Optional prebuilt twidget_helper_ffi static library.")
 set(widget_helper_rust_prebuilt "")
 if (ASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST AND EXISTS "${ASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST}")
     set(widget_helper_rust_prebuilt "${ASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST}")
