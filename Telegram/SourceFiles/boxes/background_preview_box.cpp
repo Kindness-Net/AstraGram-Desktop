@@ -1070,16 +1070,10 @@ void BackgroundPreviewBox::checkBlurAnimationStart() {
 }
 
 void BackgroundPreviewBox::updateServiceBg(const std::vector<QColor> &bg) {
-	const auto count = int(bg.size());
-	if (!count) {
+	if (bg.empty()) {
 		return;
 	}
-	auto red = 0LL, green = 0LL, blue = 0LL;
-	for (const auto &color : bg) {
-		red += color.red();
-		green += color.green();
-		blue += color.blue();
-	}
+	const auto average = Ui::CountAverageColor(bg);
 
 	_serviceBgLifetime = _paletteServiceBg.value(
 	) | rpl::on_next([=](QColor color) {
@@ -1090,13 +1084,12 @@ void BackgroundPreviewBox::updateServiceBg(const std::vector<QColor> &bg) {
 		if (embedded) {
 			const auto colors = Window::Theme::EmbeddedServiceColors(
 				_paper,
-				_chatStyle->dark());
+				_chatStyle->dark(),
+				average);
 			_serviceBg = colors.bg;
 			_chatStyle->applyServiceColors(colors);
 		} else {
-			_serviceBg = Ui::ThemeAdjustedColor(
-				color,
-				QColor(red / count, green / count, blue / count));
+			_serviceBg = Ui::ThemeAdjustedColor(color, average);
 			_chatStyle->applyAdjustedServiceBg(*_serviceBg);
 		}
 		recreateBlurCheckbox();

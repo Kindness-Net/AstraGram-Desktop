@@ -47,10 +47,11 @@ struct ParsedTheme;
 enum class EmbeddedType;
 
 [[nodiscard]] bool IsEmbeddedTheme(const QString &path);
-// 内置主题在中性灰背景上用浅淡服务样式，其余壁纸用实底胶囊。
+// 内置背景使用浅淡服务样式，自定义壁纸按主色调染色。
 [[nodiscard]] Ui::ServiceColors EmbeddedServiceColors(
 	const Data::WallPaper &paper,
-	bool dark);
+	bool dark,
+	QColor background);
 
 struct Object {
 	QString pathRelative;
@@ -240,7 +241,7 @@ private:
 	void setPaper(const Data::WallPaper &paper);
 
 	[[nodiscard]] bool adjustPaletteRequired();
-	void applyEmbeddedServiceColors();
+	void applyEmbeddedServiceColors(const QImage &prepared);
 	void applyDefaultThemeAccentColorizer();
 	void adjustPaletteUsingPaper(const QImage &prepared);
 	void adjustPaletteUsingBackground(const QImage &image);

@@ -947,11 +947,18 @@ bool ChatBackground::embeddedServicePalette() const {
 	return !object.cloud.id && IsEmbeddedTheme(object.pathAbsolute);
 }
 
-void ChatBackground::applyEmbeddedServiceColors() {
+void ChatBackground::applyEmbeddedServiceColors(const QImage &prepared) {
 	const auto dark = Ui::IsDarkPalette(*style::main_palette::get());
+	const auto &background = _paper.backgroundColors();
+	const auto average = ((prepared.isNull() || _paper.isPattern())
+			&& !background.empty())
+		? Ui::CountAverageColor(background)
+		: !prepared.isNull()
+		? Ui::CountAverageColor(prepared)
+		: QColor(0, 0, 0);
 	const auto colors = ExtrasSettings::getInstance().disableChatBackground()
 		? Ui::FlatServiceColors(dark)
-		: EmbeddedServiceColors(_paper, dark);
+		: EmbeddedServiceColors(_paper, dark, average);
 	const auto set = [](const style::color &color, const QColor &value) {
 		color.set(value.red(), value.green(), value.blue(), value.alpha());
 	};
@@ -1021,7 +1028,7 @@ void ChatBackground::adjustPaletteUsingColors(
 
 void ChatBackground::adjustPaletteUsingPaper(const QImage &prepared) {
 	if (embeddedServicePalette()) {
-		applyEmbeddedServiceColors();
+		applyEmbeddedServiceColors(prepared);
 		return;
 	}
 	if (!adjustPaletteRequired()) {
@@ -1469,16 +1476,28 @@ bool IsEmbeddedTheme(const QString &path) {
 
 Ui::ServiceColors EmbeddedServiceColors(
 		const Data::WallPaper &paper,
-		bool dark) {
-	// 内置背景与主题明暗匹配；浅色默认壁纸用于深色主题时仍需实底。
+		bool dark,
+		QColor background) {
 	const auto matchingBackground = Data::IsThemeWallPaper(paper)
 		|| Data::details::IsTestingThemeWallPaper(paper)
 		|| (!dark
 			&& (Data::IsDefaultWallPaper(paper)
 				|| Data::details::IsTestingDefaultWallPaper(paper)));
-	return matchingBackground
-		? Ui::FlatServiceColors(dark)
-		: Ui::CapsuleServiceColors(dark);
+	if (matchingBackground) {
+		return Ui::FlatServiceColors(dark);
+	}
+	// 沿用原生服务底色的明度和透明度，只从壁纸提取色相与饱和度。
+	const auto bg = dark
+		? QColor(33, 48, 64, 213)
+		: QColor(120, 150, 179, 204);
+	const auto bgSelected = dark
+		? QColor(46, 122, 180)
+		: QColor(100, 133, 163, 221);
+	return {
+		.fg = QColor(255, 255, 255),
+		.bg = Ui::ThemeAdjustedColor(bg, background),
+		.bgSelected = Ui::ThemeAdjustedColor(bgSelected, background),
+	};
 }
 
 std::optional<EmbeddedType> CurrentEmbeddedType() {
