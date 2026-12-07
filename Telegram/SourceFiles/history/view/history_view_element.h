@@ -119,6 +119,7 @@ class Element;
 class ElementDelegate {
 public:
 	virtual Context elementContext() = 0;
+	[[nodiscard]] virtual const style::TextStyle &elementTextStyle();
 	virtual bool elementUnderCursor(not_null<const Element*> view) = 0;
 	virtual bool elementContentUnderCursor(not_null<const Element*> view);
 	virtual SelectionModeResult elementInSelectionMode(

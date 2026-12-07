@@ -539,6 +539,10 @@ TextSelection ApplyModificationsFrom(
 	return { uint16(from), uint16(to) };
 }
 
+const style::TextStyle &ElementDelegate::elementTextStyle() {
+	return st::messageTextStyle;
+}
+
 Api::ReadMetricTag ElementDelegate::elementReadMetricTag(
 		not_null<HistoryItem*> item) {
 	return { .surface = ChatReadSurface(item->history()->peer) };
@@ -2459,13 +2463,14 @@ void Element::setTextWithLinks(
 	} else {
 		const auto item = data();
 		const auto &options = Ui::ItemTextOptions(item);
+		const auto &style = _delegate->elementTextStyle();
 		clearSpecialOnlyEmoji();
-		_text.setMarkedText(st::messageTextStyle, text, options, context);
+		_text.setMarkedText(style, text, options, context);
 		if (!item->_text.empty() && _text.isEmpty()){
 			// If server has allowed some text that we've trim-ed entirely,
 			// just replace it with something so that UI won't look buggy.
 			_text.setMarkedText(
-				st::messageTextStyle,
+				style,
 				{ u":-("_q },
 				Ui::ItemTextOptions(item));
 		}

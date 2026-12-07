@@ -25,20 +25,35 @@ class MessagePreview::PreviewDelegate final
 	: public HistoryView::SimpleElementDelegate {
 public:
 	using HistoryView::SimpleElementDelegate::SimpleElementDelegate;
+
+	void setFontSize(int size) {
+		_textStyle.font = style::font(
+			style::ConvertScale(size),
+			st::messageTextStyle.font->flags(),
+			st::messageTextStyle.font->family());
+	}
+
 private:
 	HistoryView::Context elementContext() override {
 		return HistoryView::Context::ContactPreview;
 	}
+
+	const style::TextStyle &elementTextStyle() override {
+		return _textStyle;
+	}
+
+	style::TextStyle _textStyle = st::messageTextStyle;
 };
 
 struct MessagePreview::State {
+	std::unique_ptr<Ui::ChatStyle> style;
+	std::unique_ptr<PreviewDelegate> delegate;
 	AdminLog::OwnedItem reply;
 	AdminLog::OwnedItem item;
-	std::unique_ptr<PreviewDelegate> delegate;
-	std::unique_ptr<Ui::ChatStyle> style;
 	Ui::Animations::Simple heightAnimation;
 	int currentHeight = 0;
 	int bubbleRadius = Ui::kBubbleRadiusSliderMax;
+	int fontSize = ExtrasUiSettings::kDefaultMessageFontSize;
 };
 
 MessagePreview::MessagePreview(
@@ -52,6 +67,8 @@ MessagePreview::MessagePreview(
 	_state->delegate = std::make_unique<PreviewDelegate>(
 		controller,
 		crl::guard(this, [=] { update(); }));
+	_state->fontSize = ExtrasSettings::getInstance().messageFontSize();
+	_state->delegate->setFontSize(_state->fontSize);
 	_state->style = std::make_unique<Ui::ChatStyle>(
 		controller->session().colorIndicesValue());
 	_state->style->apply(controller->defaultChatTheme().get());
@@ -113,6 +130,11 @@ MessagePreview::MessagePreview(
 	ExtrasSettings::getInstance().messageBubbleRadiusChanges(
 	) | rpl::on_next([=](int radius) {
 		setBubbleRadius(radius);
+	}, lifetime());
+
+	ExtrasSettings::getInstance().messageFontSizeValue(
+	) | rpl::on_next([=](int size) {
+		setFontSize(size);
 	}, lifetime());
 
 	rpl::merge(
@@ -190,6 +212,19 @@ void MessagePreview::setBubbleRadius(int radius) {
 		return;
 	}
 	_state->bubbleRadius = radius;
+	update();
+}
+
+void MessagePreview::setFontSize(int size) {
+	if (_state->fontSize == size) {
+		return;
+	}
+	_state->fontSize = size;
+	_state->delegate->setFontSize(size);
+	_state->item.refreshView(_state->delegate.get());
+	if (width() > 0) {
+		updateWidgetSize(width(), true);
+	}
 	update();
 }
 

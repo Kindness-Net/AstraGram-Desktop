@@ -230,7 +230,6 @@ void BuildMarks(
 	const auto controller = builder.controller();
 
 	builder.addSubsectionTitle(tr::lng_settings_messages());
-	buildMessageFontSize(builder);
 
 	builder.add([=](const WidgetContext &ctx) -> SectionBuilder::WidgetToAdd {
 		auto preview = object_ptr<MessagePreview>(ctx.container, controller);
@@ -238,6 +237,11 @@ void BuildMarks(
 		return {
 			.widget = std::move(preview),
 		};
+	});
+	buildMessageFontSize(builder, [=](int size) {
+		if (previewState->widget) {
+			previewState->widget->setFontSize(size);
+		}
 	});
 
 	extras.addSettingToggle({
