@@ -516,7 +516,7 @@ void MainWindow::forceIconRefresh() {
 	auto palette = refresher->palette();
 	palette.setColor(
 		QPalette::Window,
-		st::windowBg->c);
+		(isActiveWindow() ? st::titleBgActive : st::titleBg)->c);
 	refresher->setPalette(palette);
 	refresher->show();
 	refresher->raise();

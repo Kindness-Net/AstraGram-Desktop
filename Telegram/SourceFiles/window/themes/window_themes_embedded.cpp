@@ -373,8 +373,8 @@ void ApplyHoverPalette(style::palette &palette) {
 		{ "dialogsBgOver", over(palette.dialogsBg()) },
 		{ "historyComposeButtonBgOver", over(palette.historyComposeButtonBg()) },
 		{ "historyToDownBgOver", over(palette.historyToDownBg()) },
-		{ "titleButtonBgOver", over(palette.windowBg()) },
-		{ "titleButtonBgActiveOver", over(palette.windowBg()) },
+		{ "titleButtonBgOver", over(palette.titleBg()) },
+		{ "titleButtonBgActiveOver", over(palette.titleBgActive()) },
 	};
 	for (const auto &[name, color] : colors) {
 		palette.setColor(QLatin1String(name), color);
