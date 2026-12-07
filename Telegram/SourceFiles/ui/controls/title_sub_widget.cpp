@@ -88,17 +88,14 @@ not_null<RpWidget*> CreateTitleSubWidget(
 		const auto fill = [&](QRect area, const style::icon &icon) {
 			if (!area.intersects(clip)) {
 				return;
-			} else if (active) {
-				icon.fill(p, area);
-			} else {
-				icon.fill(p, area, st::titleBg->c);
 			}
+			icon.fill(p, area, st::windowBg->c);
 		};
 		fill(leftArea, left);
 		fill(rightArea, right);
 		const auto middle = middleArea.intersected(clip);
 		if (!middle.isEmpty()) {
-			p.fillRect(middle, active ? st::titleBgActive : st::titleBg);
+			p.fillRect(middle, st::windowBg);
 			p.setPen(active ? st::titleFgActive : st::titleFg);
 			const auto top = (height - state->st.font->height) / 2;
 			state->text.draw(p, left.width(), top, width);

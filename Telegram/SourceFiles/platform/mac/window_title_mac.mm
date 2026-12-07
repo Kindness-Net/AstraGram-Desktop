@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "core/application.h"
 #include "styles/style_window.h"
+#include "styles/style_widgets.h"
 #include "styles/style_media_view.h"
 #include "window/window_controller.h"
 
@@ -50,8 +51,10 @@ QImage PreviewWindowSystemButton(QColor inner, QColor border) {
 void PreviewWindowTitle(Painter &p, const style::palette &palette, QRect body, int titleHeight, int outerWidth) {
 	auto titleRect = QRect(body.x(), body.y() - titleHeight, body.width(), titleHeight);
 	p.fillRect(titleRect, QColor(0, 0, 0));
-	p.fillRect(titleRect, st::titleBgActive[palette]);
-	p.fillRect(titleRect.x(), titleRect.y() + titleRect.height() - st::lineWidth, titleRect.width(), st::lineWidth, st::titleShadow[palette]);
+	p.fillRect(titleRect, st::windowBg[palette]);
+	if (st::defaultWindowTitle.shadow) {
+		p.fillRect(titleRect.x(), titleRect.y() + titleRect.height() - st::lineWidth, titleRect.width(), st::lineWidth, st::titleShadow[palette]);
+	}
 
 	QFont font;
 	const auto families = QStringList{

@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/widgets/rp_window.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/vertical_layout_reorder.h"
@@ -178,7 +179,7 @@ void FiltersMenu::setup() {
 		}
 		auto p = QPainter(overlay);
 		p.fillRect(_outer.width() - st::lineWidth, 0, st::lineWidth,
-			_outer.height(), ShellBackgroundColor(&_outer));
+			_outer.height(), Ui::WindowShellBackground());
 	}, overlay->lifetime());
 	overlay->show();
 
