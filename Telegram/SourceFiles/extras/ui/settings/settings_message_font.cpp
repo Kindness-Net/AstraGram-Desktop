@@ -105,10 +105,10 @@ void setupFontSizeBox(
 		}
 	};
 	box->addButton(tr::lng_settings_save(), [=] { save(*selected); });
-	box->addButton(tr::extras_BoxActionReset(), [=] {
+	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+	box->addLeftButton(tr::extras_BoxActionReset(), [=] {
 		save(kDefaultMessageFontSize);
 	});
-	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 }
 
 } // namespace
