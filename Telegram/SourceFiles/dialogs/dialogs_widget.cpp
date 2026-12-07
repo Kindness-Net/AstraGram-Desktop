@@ -779,12 +779,16 @@ Widget::Widget(
 	setupTouchChatPreview();
 
 	const auto overscrollBg = [=] {
-		return anim::color(
-			st::dialogsBg,
-			st::dialogsBgOver,
-			_childListShown.current());
+		return ExtrasFeatures::WindowMaterial::surfaceColor(
+			_scroll.data(),
+			anim::color(
+				st::dialogsBg,
+				st::dialogsBgOver,
+				_childListShown.current()));
 	};
-	_scroll->setOverscrollBg(overscrollBg());
+	ExtrasFeatures::WindowMaterial::changes(_scroll.data()) | rpl::on_next([=] {
+		_scroll->setOverscrollBg(overscrollBg());
+	}, _scroll->lifetime());
 	style::PaletteChanged(
 	) | rpl::on_next([=] {
 		_scroll->setOverscrollBg(overscrollBg());
