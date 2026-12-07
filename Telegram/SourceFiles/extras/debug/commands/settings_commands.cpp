@@ -102,6 +102,9 @@ Result settingsSchema(const QStringList &args) {
 			item["writable"] = option->second.first;
 			item["restartRequired"] = option->second.second;
 		}
+		if (key == u"messageFontSize"_q) {
+			item["restartRequired"] = true;
+		}
 		list.push_back(std::move(item));
 	}
 	return Result::Ok(Compact(list));
@@ -177,6 +180,7 @@ Result setSetting(const QString &key, const QString &raw) {
 	// 写入前校验范围，避免订阅者收到越界状态。
 	const auto ranges = std::map<QString, std::pair<double, double>>{
 		{u"messageBubbleRadius"_q, {0, Ui::kBubbleRadiusSliderMax}},
+		{u"messageFontSize"_q, {ExtrasUiSettings::kMinMessageFontSize, ExtrasUiSettings::kMaxMessageFontSize}},
 		{u"wideMultiplier"_q, {0.5, 4.0}},
 		{u"messageStickerScale"_q, {0.5, 1.6}},
 		{u"messageLocateStyle"_q, {0, 1}},

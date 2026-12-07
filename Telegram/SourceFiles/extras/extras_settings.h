@@ -2,6 +2,7 @@
 
 #include "extras/libs/json.hpp"
 #include "extras/libs/json_ext.hpp"
+#include "extras/extras_ui_settings.h"
 #include "rpl/lifetime.h"
 #include "rpl/producer.h"
 #include "rpl/variable.h"
@@ -19,7 +20,7 @@ enum class WindowMaterial {
 	Off = 0,
 	Mica = 1,
 	Acrylic = 2,
-	Blur = 3,
+	LiquidGlass = 3,
 };
 
 enum class MessageLocateStyle {
@@ -328,6 +329,7 @@ public:
 	[[nodiscard]] int messageLocatePinSize() const { return _messageLocatePinSize.current(); }
 	[[nodiscard]] int messageLocateBounce() const { return _messageLocateBounce.current(); }
 	[[nodiscard]] bool disableOpenLinkWarning() const { return _disableOpenLinkWarning.current(); }
+	[[nodiscard]] int messageFontSize() const { return _messageFontSize.current(); }
 	[[nodiscard]] double wideMultiplier() const { return _wideMultiplier.current(); }
 	[[nodiscard]] double messageStickerScale() const { return _messageStickerScale.current(); }
 	[[nodiscard]] bool stickerTimestampOnHover() const { return _stickerTimestampOnHover.current(); }
@@ -453,6 +455,7 @@ public:
 	void setMessageLocatePinSize(int val);
 	void setMessageLocateBounce(int val);
 	void setDisableOpenLinkWarning(bool val);
+	void setMessageFontSize(int val);
 	void setWideMultiplier(double val);
 	void setMessageStickerScale(double val);
 	void setStickerTimestampOnHover(bool val);
@@ -590,6 +593,7 @@ public:
 	[[nodiscard]] rpl::producer<int> messageBubbleRadiusChanges() const { return _messageBubbleRadius.changes(); }
 	[[nodiscard]] rpl::producer<bool> disableOpenLinkWarningValue() const { return _disableOpenLinkWarning.value(); }
 	[[nodiscard]] rpl::producer<bool> disableOpenLinkWarningChanges() const { return _disableOpenLinkWarning.changes(); }
+	[[nodiscard]] rpl::producer<int> messageFontSizeValue() const { return _messageFontSize.value(); }
 	[[nodiscard]] rpl::producer<double> wideMultiplierValue() const { return _wideMultiplier.value(); }
 	[[nodiscard]] rpl::producer<double> wideMultiplierChanges() const { return _wideMultiplier.changes(); }
 	[[nodiscard]] rpl::producer<double> messageStickerScaleValue() const { return _messageStickerScale.value(); }
@@ -783,6 +787,7 @@ private:
 	rpl::variable<int> _messageLocatePinSize = 20;
 	rpl::variable<int> _messageLocateBounce = 6;
 	rpl::variable<bool> _disableOpenLinkWarning = false;
+	rpl::variable<int> _messageFontSize = ExtrasUiSettings::kDefaultMessageFontSize;
 	rpl::variable<double> _wideMultiplier = 1.0;
 	rpl::variable<double> _messageStickerScale = 1.0;
 	rpl::variable<bool> _stickerTimestampOnHover = false;

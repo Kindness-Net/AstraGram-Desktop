@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/dropdown_menu.h"
+#include "ui/widgets/rp_window.h"
 #include "ui/widgets/shadow.h"
 #include "ui/focus_persister.h"
 #include "ui/resize_area.h"
@@ -2864,7 +2865,7 @@ void MainWidget::paintEvent(QPaintEvent *e) {
 	}
 	auto p = QPainter(this);
 	p.fillRect(e->rect(), ExtrasFeatures::WindowMaterial::surfaceColor(
-		this, Window::ShellBackgroundColor(this)));
+		this, Ui::WindowShellBackground()));
 }
 
 std::vector<QRect> MainWidget::cardRects() const {

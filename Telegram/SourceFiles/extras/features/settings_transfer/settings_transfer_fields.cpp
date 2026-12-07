@@ -201,6 +201,10 @@ Fields customFields() {
 		&S::messageBubbleRadius, &S::setMessageBubbleRadius, Ui::kBubbleRadiusSliderMin, Ui::kBubbleRadiusSliderMax, true);
 	addField(fields, "disableOpenLinkWarning", settings,
 		&S::disableOpenLinkWarning, &S::setDisableOpenLinkWarning);
+	addField(fields, "messageFontSize", settings,
+		&S::messageFontSize, &S::setMessageFontSize,
+		ExtrasUiSettings::kMinMessageFontSize,
+		ExtrasUiSettings::kMaxMessageFontSize, true);
 	addField(fields, "wideMultiplier", settings,
 		&S::wideMultiplier, &S::setWideMultiplier, 0.5, 4.0, true);
 	addField(fields, "messageStickerScale", settings,

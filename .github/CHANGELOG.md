@@ -1,31 +1,17 @@
-- Adapted to official Telegram Desktop 7.5.1
-- Matched the new desktop icons to MingCute, so they blend with the existing interface
-- Added dictation in settings with on-device speech processing, so you can speak a voice message and send it as text
-- Added voice message recording to the attach menu, so you can start recording without opening a chat-specific action
-- Aligned the recording capsule with the composer, so the recording bar, waveform and action buttons keep their spacing and alignment at every window width
-- Integrated News with AstraGram window styles, so News lists, hidden cards and interest selection follow the window appearance
-- Centered advertisement photos in News cards, so avatars no longer stretch at certain preview sizes
-- Restored wallet Gram staking history and detail rows, so deposits and withdrawals display correctly in the split wallet view
-- Restored the reply navigation fallback, so opening a reply still scrolls to the original message when the reply preview is empty
-- Fixed equal-width tab highlighting, so the active tab keeps its highlight state after re-layout
-- Fixed an issue with cached media streaming that previously failed to resume a request from its current offset
-- Fixed missing icons in 7.5.1 styles, so several list and menu icons render again
-- Improved the Post Story menu icon, with a visible gap between the solid arc and the segmented ring
-- Restored the unofficial-client security warning on bot profiles when Telegram flags a risk
+- Added an independent message text size slider with a live bubble preview in chat settings, so you can adjust message text without resizing the rest of the interface
+- Added native Liquid Glass window backgrounds on macOS 26 and later
+- Aligned the default title bar colors with the window content on Windows, macOS, and Linux
+- Fixed an issue with custom wallpapers in built-in themes that previously made inline bot buttons and date labels too dark
+- Restored the paper-plane badges for supporters, developers, and official channels
+- Fixed an issue with translucent window materials that previously showed opaque blocks when scrolling past the chat list edges
+- Fixed an issue with the media viewer menu that previously made translation icons hard to see in light themes
 
 ---
 
-- 适配了官方 Telegram Desktop 7.5.1
-- 将新增的桌面图标统一为 MingCute 风格，与原有界面保持一致
-- 新增了设置中的听写功能，处理过程在本地完成，现在可以说出语音消息并以文字发送
-- 新增了附件菜单中的语音消息录制入口，无需进入聊天专属操作即可开始录音
-- 调整了录音胶囊与输入框的对齐，现在录音面板、波形和操作按钮在任意窗口宽度下都保持一致的间距与对齐
-- 将新闻整合进 AstraGram 窗口样式，现在新闻列表、隐藏卡片和兴趣选择都跟随窗口外观
-- 修正了新闻卡片中的广告图片，现在头像不会在特定预览尺寸下被拉伸
-- 恢复了钱包 Gram 质押的历史与详情行，现在存款与提现能在拆分钱包视图中正确显示
-- 恢复了引用跳转的兜底逻辑，现在引用预览为空时仍会滚动到原消息
-- 修复了等宽标签页的高亮状态，现在重新布局后当前标签页仍保持高亮
-- 修复了缓存媒体流的问题，该问题曾导致请求无法从当前偏移量续传
-- 修复了 7.5.1 样式中缺失的图标，现在部分列表与菜单图标重新显示
-- 改善了「发布动态」菜单图标，在实线与分段圆环之间留出清晰间距
-- 恢复了机器人资料页的非官方客户端安全提示，当 Telegram 标记风险时会显示该提示
+- 新增了独立的消息字号滑动条，可在聊天设置的气泡上即时预览字号，不影响其他界面字号
+- 在 macOS 26 及以上版本新增了原生 Liquid Glass 窗口背景
+- 统一了 Windows、macOS 和 Linux 上默认标题栏与窗口内容区的底色
+- 修复了内置主题使用自定义壁纸时，机器人内联按钮和日期条底色过暗的问题
+- 恢复了捐赠用户、开发组和官方频道的纸飞机徽章
+- 修复了启用半透明窗体材质时，聊天列表越界滚动会显示不透明色块的问题
+- 修复了媒体查看器菜单中的翻译图标在浅色主题下难以辨认的问题

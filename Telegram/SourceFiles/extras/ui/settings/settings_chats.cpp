@@ -8,6 +8,7 @@
 #include "extras/ui/settings/extras_builder.h"
 #include "extras/ui/settings/settings_extras_utils.h"
 #include "extras/ui/settings/settings_main.h"
+#include "extras/ui/settings/settings_message_font.h"
 #include "chat_helpers/emoji_sets_manager.h"
 #include "lang/lang_keys.h"
 #include "settings/settings_builder.h"
@@ -236,6 +237,11 @@ void BuildMarks(
 		return {
 			.widget = std::move(preview),
 		};
+	});
+	buildMessageFontSize(builder, [=](int size) {
+		if (previewState->widget) {
+			previewState->widget->setFontSize(size);
+		}
 	});
 
 	extras.addSettingToggle({

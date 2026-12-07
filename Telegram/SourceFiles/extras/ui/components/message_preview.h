@@ -13,6 +13,7 @@ public:
 		not_null<Window::SessionController*> controller);
 
 	void setBubbleRadius(int radius);
+	void setFontSize(int size);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;

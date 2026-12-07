@@ -107,6 +107,7 @@ void addExtrasSettings(SettingsMap &entries) {
 	addSetting(entries, u"messageLocatePinSize"_q, [&] { return settings.messageLocatePinSize(); }, settings, &ExtrasSettings::setMessageLocatePinSize);
 	addSetting(entries, u"messageLocateBounce"_q, [&] { return settings.messageLocateBounce(); }, settings, &ExtrasSettings::setMessageLocateBounce);
 	addSetting(entries, u"disableOpenLinkWarning"_q, [&] { return settings.disableOpenLinkWarning(); }, settings, &ExtrasSettings::setDisableOpenLinkWarning);
+	addSetting(entries, u"messageFontSize"_q, [&] { return settings.messageFontSize(); }, settings, &ExtrasSettings::setMessageFontSize);
 	addSetting(entries, u"wideMultiplier"_q, [&] { return settings.wideMultiplier(); }, settings, &ExtrasSettings::setWideMultiplier);
 	addSetting(entries, u"messageStickerScale"_q, [&] { return settings.messageStickerScale(); }, settings, &ExtrasSettings::setMessageStickerScale);
 	addSetting(entries, u"stickerTimestampOnHover"_q, [&] { return settings.stickerTimestampOnHover(); }, settings, &ExtrasSettings::setStickerTimestampOnHover);
