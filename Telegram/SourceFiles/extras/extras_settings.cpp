@@ -853,7 +853,7 @@ void ExtrasSettings::setIncreaseWebviewWidth(bool val) {
 }
 
 void ExtrasSettings::setWindowMaterial(WindowMaterial val) {
-	if (val < WindowMaterial::Off || val > WindowMaterial::Blur) {
+	if (val < WindowMaterial::Off || val > WindowMaterial::LiquidGlass) {
 		val = WindowMaterial::Off;
 	}
 	if (_windowMaterial.current() == val) {
@@ -1673,7 +1673,7 @@ void from_json(const nlohmann::json &j, ExtrasSettings &s) {
 	s._windowMaterial = (material != j.end()
 		&& material->is_number_integer()
 		&& *material >= 0
-		&& *material <= static_cast<int>(WindowMaterial::Blur))
+		&& *material <= static_cast<int>(WindowMaterial::LiquidGlass))
 		? static_cast<WindowMaterial>(material->get<int>())
 		: WindowMaterial::Off;
 	s._removeMessageTail = j.value("removeMessageTail", defaults._removeMessageTail.current());
