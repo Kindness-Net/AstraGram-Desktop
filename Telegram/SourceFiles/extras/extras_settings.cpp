@@ -20,6 +20,7 @@
 
 #include <QApplication>
 #include <crl/crl_on_main.h>
+#include <algorithm>
 #include <fstream>
 
 using json = nlohmann::json;
@@ -598,6 +599,11 @@ void ExtrasSettings::validate() {
 		Ui::kBubbleRadiusSliderMin,
 		Ui::kBubbleRadiusSliderMax,
 		defaults._messageBubbleRadius);
+	validateRange(
+		_messageFontSize,
+		ExtrasUiSettings::kMinMessageFontSize,
+		ExtrasUiSettings::kMaxMessageFontSize,
+		defaults._messageFontSize);
 	validateRange(_wideMultiplier, 0.5, 4.0, defaults._wideMultiplier);
 	validateEnum(_messageLocateStyle, defaults._messageLocateStyle, 1);
 	validateRange(_messageLocateDuration, 800, 4000, defaults._messageLocateDuration);
@@ -804,6 +810,17 @@ void ExtrasSettings::setMessageLocatePinSize(int val) {
 void ExtrasSettings::setMessageLocateBounce(int val) {
 	if (_messageLocateBounce.current() == val) return;
 	_messageLocateBounce = val;
+	save();
+}
+
+void ExtrasSettings::setMessageFontSize(int val) {
+	val = std::clamp(val,
+		ExtrasUiSettings::kMinMessageFontSize,
+		ExtrasUiSettings::kMaxMessageFontSize);
+	if (_messageFontSize.current() == val) {
+		return;
+	}
+	_messageFontSize = val;
 	save();
 }
 
@@ -1495,6 +1512,7 @@ void to_json(nlohmann::json &j, const ExtrasSettings &s) {
 		{"messageLocatePinSize", s._messageLocatePinSize.current()},
 		{"messageLocateBounce", s._messageLocateBounce.current()},
 		{"disableOpenLinkWarning", s._disableOpenLinkWarning.current()},
+		{"messageFontSize", s._messageFontSize.current()},
 		{"wideMultiplier", s._wideMultiplier.current()},
 		{"messageStickerScale", s._messageStickerScale.current()},
 		{"stickerTimestampOnHover", s._stickerTimestampOnHover.current()},
@@ -1656,6 +1674,7 @@ void from_json(const nlohmann::json &j, ExtrasSettings &s) {
 	s._messageLocatePinSize = j.value("messageLocatePinSize", defaults._messageLocatePinSize.current());
 	s._messageLocateBounce = j.value("messageLocateBounce", defaults._messageLocateBounce.current());
 	s._disableOpenLinkWarning = j.value("disableOpenLinkWarning", defaults._disableOpenLinkWarning.current());
+	s._messageFontSize = j.value("messageFontSize", defaults._messageFontSize.current());
 	s._wideMultiplier = j.value("wideMultiplier", defaults._wideMultiplier.current());
 	s._messageStickerScale = j.value("messageStickerScale", defaults._messageStickerScale.current());
 	s._stickerTimestampOnHover = j.value("stickerTimestampOnHover", defaults._stickerTimestampOnHover.current());

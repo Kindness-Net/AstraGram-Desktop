@@ -65,6 +65,8 @@ settings.keys session.autoDownload
 
 半径、倍率、音量等数值超出支持范围会返回错误；部分字体、窗口和渲染配置需重开页面或重启应用。
 `core.configScale` 保存界面缩放，重启后生效；`core.autoUpdate` 控制应用更新器。
+`messageFontSize` 为 11 至 24，默认 13；聊天设置入口 `extras/messageFontSize`，预览弹窗 `messageFont/settings`。
+拖动只更新预览，保存后重启应用消息正文、引用、媒体说明和富文本字号；不改变侧栏与输入框的界面字号。
 `core.soundOverrides` 接受六种提示音路径的完整对象，可先查询当前值再修改。
 语言、主题文件、密码、账号安全及服务器动态选项经 `page.list/open` 与控件命令操作，保留原生确认流程。
 已跳转到定制设置的实验选项使用对应定制键，不保留重复入口。

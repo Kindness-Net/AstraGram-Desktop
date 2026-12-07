@@ -16,6 +16,8 @@
 #include "ui/text/text_entity.h"
 #include "window/window_controller.h"
 #include "styles/style_basic.h"
+#include "styles/style_chat.h"
+#include "styles/style_iv.h"
 
 #include <QFileInfo>
 #include <QGlyphRun>
@@ -158,6 +160,17 @@ Result glyphCoverage(const QStringList &args) {
 	}
 	const auto missing = ranges.find(QString());
 	return Result::Ok(Compact(Json{
+		{"styles", {
+			{"interfaceSize", st::normalFont->size()},
+			{"interfaceFamily", st::normalFont->f.family()},
+			{"messageSize", st::messageTextStyle.font->size()},
+			{"messageFamily", st::messageTextStyle.font->f.family()},
+			{"richMessageSize", st::messageMarkdown.body.font->size()},
+			{"richCodeSize", st::messageMarkdown.code.font->size()},
+			{"richCodeLineHeight", st::messageMarkdown.code.lineHeight},
+			{"richTableSize", st::messageMarkdown.table.bodyStyle.font->size()},
+			{"scale", style::Scale()},
+		}},
 		{"total", total},
 		{"families", families},
 		{"missing", (missing != end(ranges)) ? serialize(missing->second) : Json::array()},

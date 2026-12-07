@@ -248,6 +248,8 @@ set(extras_files
         extras/ui/settings/settings_other.h
         extras/ui/settings/settings_window_material.cpp
         extras/ui/settings/settings_window_material.h
+        extras/ui/settings/settings_message_font.cpp
+        extras/ui/settings/settings_message_font.h
         extras/ui/settings/settings_message_locate.cpp
         extras/ui/settings/settings_message_locate.h
         extras/ui/components/message_locate_preview.cpp

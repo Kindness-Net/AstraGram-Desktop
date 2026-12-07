@@ -94,6 +94,7 @@ void initUiSettings() {
 	const auto &settings = ExtrasSettings::getInstance();
 
 	ExtrasUiSettings::setMonoFont(settings.monoFont());
+	ExtrasUiSettings::setMessageFontSize(settings.messageFontSize());
 	ExtrasUiSettings::setWideMultiplier(settings.wideMultiplier());
 	ExtrasUiSettings::setMaterialSwitches(true);
 	ExtrasUiSettings::setAvatarCorners(settings.avatarCorners());

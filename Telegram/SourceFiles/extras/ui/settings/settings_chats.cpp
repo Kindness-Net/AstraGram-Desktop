@@ -8,6 +8,7 @@
 #include "extras/ui/settings/extras_builder.h"
 #include "extras/ui/settings/settings_extras_utils.h"
 #include "extras/ui/settings/settings_main.h"
+#include "extras/ui/settings/settings_message_font.h"
 #include "chat_helpers/emoji_sets_manager.h"
 #include "lang/lang_keys.h"
 #include "settings/settings_builder.h"
@@ -229,6 +230,7 @@ void BuildMarks(
 	const auto controller = builder.controller();
 
 	builder.addSubsectionTitle(tr::lng_settings_messages());
+	buildMessageFontSize(builder);
 
 	builder.add([=](const WidgetContext &ctx) -> SectionBuilder::WidgetToAdd {
 		auto preview = object_ptr<MessagePreview>(ctx.container, controller);
