@@ -461,8 +461,9 @@ QColor cardColor(const QWidget *widget, QColor opaque) {
 	if (!isActive(widget)) {
 		return opaque;
 	}
-	if (widget->window()->property(kModeProperty).toInt()
-		== int(::WindowMaterial::Acrylic)) {
+	const auto mode = widget->window()->property(kModeProperty).toInt();
+	if (mode == int(::WindowMaterial::Acrylic)
+		|| mode == int(::WindowMaterial::LiquidGlass)) {
 		// 输入表面使用两成中性色，保留原生材质的背景色。
 		return Window::Theme::IsNightMode()
 			? QColor(0, 0, 0, 51)

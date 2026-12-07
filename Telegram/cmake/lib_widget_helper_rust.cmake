@@ -53,63 +53,79 @@ else()
     set(widget_helper_rust_platform)
 endif()
 
-set(widget_helper_rust_toolchain)
-get_filename_component(widget_helper_cargo_bin ${TDESKTOP_CARGO} REALPATH)
-get_filename_component(widget_helper_cargo_bin ${widget_helper_cargo_bin} DIRECTORY)
-get_filename_component(widget_helper_prepared_bin ${widget_helper_rust_toolchain_loc}/cargo/bin REALPATH)
-if (widget_helper_cargo_bin STREQUAL widget_helper_prepared_bin)
-    get_filename_component(widget_helper_rustup_home ${widget_helper_rust_toolchain_loc}/rustup REALPATH)
-    get_filename_component(widget_helper_cargo_home ${widget_helper_rust_toolchain_loc}/cargo REALPATH)
-    set(widget_helper_rust_toolchain
-        -DHELPER_RUSTUP_HOME=${widget_helper_rustup_home}
-        -DHELPER_CARGO_HOME=${widget_helper_cargo_home})
+set(ASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST "" CACHE FILEPATH "Optional prebuilt twidget_helper_ffi static library.")
+set(widget_helper_rust_prebuilt "")
+if (ASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST AND EXISTS "${ASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST}")
+    set(widget_helper_rust_prebuilt "${ASTRAGRAM_PREBUILT_WIDGET_HELPER_RUST}")
+    message(STATUS "Using prebuilt widget helper Rust library: ${widget_helper_rust_prebuilt}")
 endif()
 
-set(widget_helper_rust_lto)
-if (DESKTOP_APP_SPECIAL_TARGET AND DESKTOP_APP_ENABLE_LTO)
-    set(widget_helper_rust_lto -DHELPER_LTO=ON)
+if (widget_helper_rust_prebuilt)
+    add_library(lib_widget_helper_rust_static STATIC IMPORTED GLOBAL)
+    set_target_properties(lib_widget_helper_rust_static PROPERTIES IMPORTED_LOCATION "${widget_helper_rust_prebuilt}")
+    add_library(lib_widget_helper_rust INTERFACE)
+    add_library(tdesktop::lib_widget_helper_rust ALIAS lib_widget_helper_rust)
+    target_link_libraries(lib_widget_helper_rust INTERFACE lib_widget_helper_rust_static)
+    target_include_directories(lib_widget_helper_rust INTERFACE ${widget_helper_rust_loc}/crates/helper_ffi/include)
+else()
+    set(widget_helper_rust_toolchain)
+    get_filename_component(widget_helper_cargo_bin ${TDESKTOP_CARGO} REALPATH)
+    get_filename_component(widget_helper_cargo_bin ${widget_helper_cargo_bin} DIRECTORY)
+    get_filename_component(widget_helper_prepared_bin ${widget_helper_rust_toolchain_loc}/cargo/bin REALPATH)
+    if (widget_helper_cargo_bin STREQUAL widget_helper_prepared_bin)
+        get_filename_component(widget_helper_rustup_home ${widget_helper_rust_toolchain_loc}/rustup REALPATH)
+        get_filename_component(widget_helper_cargo_home ${widget_helper_rust_toolchain_loc}/cargo REALPATH)
+        set(widget_helper_rust_toolchain
+            -DHELPER_RUSTUP_HOME=${widget_helper_rustup_home}
+            -DHELPER_CARGO_HOME=${widget_helper_cargo_home})
+    endif()
+
+    set(widget_helper_rust_lto)
+    if (DESKTOP_APP_SPECIAL_TARGET AND DESKTOP_APP_ENABLE_LTO)
+        set(widget_helper_rust_lto -DHELPER_LTO=ON)
+    endif()
+
+    set(widget_helper_rust_stamp ${widget_helper_rust_out}/build.stamp)
+    set(widget_helper_rust_script ${CMAKE_CURRENT_LIST_DIR}/build_widget_helper_rust.cmake)
+    file(GLOB_RECURSE widget_helper_rust_manifests CONFIGURE_DEPENDS
+        "${widget_helper_rust_loc}/Cargo.toml"
+        "${third_party_loc}/widget-sandbox/packages/rust/Cargo.toml"
+        "${third_party_loc}/nova-safe/Cargo.toml"
+    )
+    add_custom_command(
+        OUTPUT ${widget_helper_rust_stamp}
+        COMMAND
+            ${CMAKE_COMMAND}
+            -DHELPER_ROOT=${widget_helper_rust_loc}
+            -DHELPER_OUT=${widget_helper_rust_out}
+            -DHELPER_CARGO=${TDESKTOP_CARGO}
+            ${widget_helper_rust_platform}
+            ${widget_helper_rust_toolchain}
+            ${widget_helper_rust_lto}
+            -P ${widget_helper_rust_script}
+        COMMAND ${CMAKE_COMMAND} -E touch ${widget_helper_rust_stamp}
+        DEPENDS
+            ${widget_helper_rust_script}
+            ${TDESKTOP_CARGO}
+            ${widget_helper_rust_loc}/Cargo.lock
+            ${widget_helper_rust_manifests}
+        DEPFILE ${widget_helper_rust_out}/build.d
+        BYPRODUCTS
+            ${widget_helper_rust_library}
+        COMMENT "Building the widget helper's Rust serving"
+        VERBATIM
+    )
+    add_custom_target(widget_helper_rust_build DEPENDS ${widget_helper_rust_stamp})
+    set_target_properties(widget_helper_rust_build PROPERTIES FOLDER "(external)")
+
+    add_library(lib_widget_helper_rust_static STATIC IMPORTED GLOBAL)
+    set_target_properties(lib_widget_helper_rust_static PROPERTIES IMPORTED_LOCATION ${widget_helper_rust_library})
+    add_library(lib_widget_helper_rust INTERFACE)
+    add_library(tdesktop::lib_widget_helper_rust ALIAS lib_widget_helper_rust)
+    target_link_libraries(lib_widget_helper_rust INTERFACE lib_widget_helper_rust_static)
+    target_include_directories(lib_widget_helper_rust INTERFACE ${widget_helper_rust_loc}/crates/helper_ffi/include)
+    add_dependencies(lib_widget_helper_rust widget_helper_rust_build)
 endif()
-
-set(widget_helper_rust_stamp ${widget_helper_rust_out}/build.stamp)
-set(widget_helper_rust_script ${CMAKE_CURRENT_LIST_DIR}/build_widget_helper_rust.cmake)
-file(GLOB_RECURSE widget_helper_rust_manifests CONFIGURE_DEPENDS
-    "${widget_helper_rust_loc}/Cargo.toml"
-    "${third_party_loc}/widget-sandbox/packages/rust/Cargo.toml"
-    "${third_party_loc}/nova-safe/Cargo.toml"
-)
-add_custom_command(
-    OUTPUT ${widget_helper_rust_stamp}
-    COMMAND
-        ${CMAKE_COMMAND}
-        -DHELPER_ROOT=${widget_helper_rust_loc}
-        -DHELPER_OUT=${widget_helper_rust_out}
-        -DHELPER_CARGO=${TDESKTOP_CARGO}
-        ${widget_helper_rust_platform}
-        ${widget_helper_rust_toolchain}
-        ${widget_helper_rust_lto}
-        -P ${widget_helper_rust_script}
-    COMMAND ${CMAKE_COMMAND} -E touch ${widget_helper_rust_stamp}
-    DEPENDS
-        ${widget_helper_rust_script}
-        ${TDESKTOP_CARGO}
-        ${widget_helper_rust_loc}/Cargo.lock
-        ${widget_helper_rust_manifests}
-    DEPFILE ${widget_helper_rust_out}/build.d
-    BYPRODUCTS
-        ${widget_helper_rust_library}
-    COMMENT "Building the widget helper's Rust serving"
-    VERBATIM
-)
-add_custom_target(widget_helper_rust_build DEPENDS ${widget_helper_rust_stamp})
-set_target_properties(widget_helper_rust_build PROPERTIES FOLDER "(external)")
-
-add_library(lib_widget_helper_rust_static STATIC IMPORTED GLOBAL)
-set_target_properties(lib_widget_helper_rust_static PROPERTIES IMPORTED_LOCATION ${widget_helper_rust_library})
-add_library(lib_widget_helper_rust INTERFACE)
-add_library(tdesktop::lib_widget_helper_rust ALIAS lib_widget_helper_rust)
-target_link_libraries(lib_widget_helper_rust INTERFACE lib_widget_helper_rust_static)
-target_include_directories(lib_widget_helper_rust INTERFACE ${widget_helper_rust_loc}/crates/helper_ffi/include)
-add_dependencies(lib_widget_helper_rust widget_helper_rust_build)
 
 if (WIN32)
     # What cargo rustc -- --print native-static-libs lists, its advisory /defaultlib:libcmt aside: the helper's CRT serves the archive.

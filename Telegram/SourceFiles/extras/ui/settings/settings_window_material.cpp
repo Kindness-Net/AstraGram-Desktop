@@ -27,7 +27,7 @@ QString windowMaterialLabel(WindowMaterial material) {
 	case WindowMaterial::Off: return tr::extras_WindowMaterialOff(tr::now);
 	case WindowMaterial::Mica: return tr::extras_WindowMaterialMica(tr::now);
 	case WindowMaterial::Acrylic: return tr::extras_WindowMaterialAcrylic(tr::now);
-	case WindowMaterial::Blur: return tr::extras_WindowMaterialBlur(tr::now);
+	case WindowMaterial::LiquidGlass: return tr::extras_WindowMaterialLiquidGlass(tr::now);
 	}
 	Unexpected("Invalid window material");
 }

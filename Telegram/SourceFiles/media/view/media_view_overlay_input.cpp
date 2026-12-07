@@ -287,7 +287,7 @@ void OverlayWidget::fillContextMenuActions(
 					? tr::lng_context_translate_selected(tr::now)
 					: tr::lng_context_translate(tr::now),
 				[=] { translateRecognition(spans); },
-				&st::mediaMenuIconTranslate);
+				&st::menuIconTranslate);
 		}
 		if (_translation->active()) {
 			addAction(
@@ -296,7 +296,7 @@ void OverlayWidget::fillContextMenuActions(
 					_translation->clear();
 					update();
 				},
-				&st::mediaMenuIconTranslate);
+				&st::menuIconTranslate);
 		}
 	}
 	const auto hasRecognitionSelection = activeRecognition().hasSelection();

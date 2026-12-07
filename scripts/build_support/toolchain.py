@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import re
 import subprocess
@@ -20,6 +22,7 @@ _MINIMUM_TOOLSET = (14, 52, 37025)
 _ENVIRONMENT_LEAKS = ("MSYSTEM", "MSYS_NO_PATHCONV", "EXEPATH", "ORIGINAL_PATH", "PYTHONUTF8")
 
 _CMAKE_SUBPATH = Path("Common7") / "IDE" / "CommonExtensions" / "Microsoft" / "CMake" / "CMake" / "bin"
+_NINJA_SUBPATH = Path("Common7") / "IDE" / "CommonExtensions" / "Microsoft" / "CMake" / "Ninja"
 
 
 def vs_installation() -> Path:
@@ -103,7 +106,18 @@ def _finalize(environment: dict[str, str]) -> dict[str, str]:
     # VS 配套的那份版本与工具链同步，必须排在最前
     if (cmake_bin / "cmake.exe").is_file():
         environment["PATH"] = f"{cmake_bin}{os.pathsep}" + environment.get("PATH", "")
+    ninja_bin = vs_installation() / _NINJA_SUBPATH
+    if (ninja_bin / "ninja.exe").is_file():
+        environment["PATH"] = f"{ninja_bin}{os.pathsep}" + environment.get("PATH", "")
     return environment
+
+
+def lld_link_executable(environment: dict[str, str]) -> Path | None:
+    """查找 VS 随附的 lld-link.exe，用于 Ninja Release 多线程链接加速。"""
+    host_arch = environment.get("VSCMD_ARG_HOST_ARCH", "x64").lower()
+    folder = "ARM64" if host_arch == "arm64" else "x64"
+    candidate = vs_installation() / "VC" / "Tools" / "Llvm" / folder / "bin" / "lld-link.exe"
+    return candidate if candidate.is_file() else None
 
 
 def describe_toolset(environment: dict[str, str]) -> str:

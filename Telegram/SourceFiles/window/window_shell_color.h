@@ -8,8 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "styles/palette.h"
-#include "styles/style_widgets.h"
-#include "ui/widgets/rp_window.h"
 
 #include <QtWidgets/QWidget>
 
@@ -17,12 +15,7 @@ namespace Window {
 
 [[nodiscard]] inline QColor ShellBackgroundColor(
 		[[maybe_unused]] const QWidget *widget) {
-#ifdef Q_OS_MAC
-	const auto &title = st::defaultWindowTitle;
-	return (widget->window()->isActiveWindow() ? title.bgActive : title.bg)->c;
-#else
-	return Ui::WindowShellBackground();
-#endif
+	return st::windowBg->c;
 }
 
 } // namespace Window
