@@ -11,6 +11,6 @@
 
 ## 焦点与观察
 
-[PC 焦点模式](runtime.md#pc-焦点模式) 统一定义 `--no-focus`、`--focus-mode` 和实例模式继承。`window.activation` 是内部 Qt 焦点模拟，不代表系统前台变化。
+[PC 焦点模式](runtime.md#pc-焦点模式) 统一定义 `--no-focus`、`--focus-mode` 和实例模式继承。`window.activation` 是内部 Qt 焦点模拟，系统前台留在原窗口。
 
 窗口尺寸、菜单层级或状态修改按本次任务核对；系统焦点、真实鼠标命中和系统材质需要对应的实际证据。视觉检查选择 [截图模式](screenshot.md)，维护显示实现时再阅读 [Windows](focus/windows.md) 与 [Qt](focus/qt.md) 的项目接入说明。

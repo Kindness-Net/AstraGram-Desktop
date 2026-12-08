@@ -163,7 +163,7 @@ def process_executable(pid: int) -> Path | None:
 
 
 def running_executable(expected: Path, *, deadline: float | None = None) -> bool:
-    # 端点尚未就绪时也不能重复启动同一个 Debug 产物。
+    # 端点就绪前也按可执行路径识别已启动实例。
     if sys.platform == "win32":
         name = expected.name.replace("'", "''")
         command = [
@@ -424,7 +424,7 @@ class Connection:
 
     def terminate(self) -> None:
         if self._process is not None:
-            # 查询句柄仍持有进程对象，PID 不会被重用。
+            # 持有查询句柄，确保终止请求仍指向已核对的进程。
             handle = _winapi.OpenProcess(0x00000001, False, self.pid)
             try:
                 _winapi.TerminateProcess(handle, 1)
