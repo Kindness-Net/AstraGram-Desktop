@@ -412,6 +412,32 @@ def register_commands(sub) -> None:
     command.add_argument("value", nargs="?", choices=["true", "false"])
 
     sub.add_parser("ghost.status", help="查询当前账号独立保存的隐身模式状态")
+    command = sub.add_parser(
+        "ghost.feed-events",
+        help="查询信息流事件队列；变更动作仅限独立离线模拟配置",
+        description="逐步调用正式信息流事件接口，返回内存、持久队列与持有编号；省略动作时只读查询。",
+    )
+    command.add_argument(
+        "action", nargs="?", default="state",
+        choices=("state", "add", "timed", "finish", "hold", "hold-rating", "release", "drop", "flush"),
+        help="查询、加入媒体事件、开始或结束计时、持有媒体或点赞事件、释放、丢弃、最终发送检查",
+    )
+    command.add_argument("hold_id", nargs="?", type=int, help="release 或 drop 使用返回的 holdId，支持完整 uint64 范围")
+    command = sub.add_parser(
+        "ghost.news-read", help="查询动态流已读位置；read 仅限独立离线模拟配置",
+    )
+    command.add_argument("action", nargs="?", default="state", choices=("state", "read"))
+    command.add_argument("message_id", nargs="?", type=int, help="模拟频道消息编号，默认 1")
+    command.add_argument("date", nargs="?", type=int, help="Unix 秒，默认当前时间")
+    command = sub.add_parser(
+        "ghost.read-metrics",
+        help="查询阅读统计队列；变更动作仅限独立离线模拟配置",
+        description="调用正式阅读统计接口，返回待发样本、在途请求和定时器状态；省略动作时只读查询。",
+    )
+    command.add_argument(
+        "action", nargs="?", default="state", choices=("state", "add", "flush"),
+        help="查询、加入模拟频道阅读样本、触发 tracker 结算与最终发送检查",
+    )
 
     sub.add_parser("storage.stats", help="读保存开关与数据库文件大小")
 
@@ -574,6 +600,22 @@ def server_args(args: argparse.Namespace) -> list[str]:
         return _optional(args.mode)
     if command == "anim.speed":
         return [] if args.speed is None else [str(args.speed)]
+    if command == "ghost.feed-events":
+        needs_id = args.action in ("release", "drop")
+        if needs_id != (args.hold_id is not None):
+            raise ValueError("release and drop require a hold id; other actions do not accept one.")
+        if args.hold_id is not None and not 0 < args.hold_id < (1 << 64):
+            raise ValueError("Hold id must be a positive unsigned 64-bit integer.")
+        return [args.action, *([] if args.hold_id is None else [str(args.hold_id)])]
+    if command == "ghost.news-read":
+        values = [value for value in (args.message_id, args.date) if value is not None]
+        if args.action == "state" and values:
+            raise ValueError("state does not accept a message id or date.")
+        if any(not 0 < value < (1 << 31) for value in values):
+            raise ValueError("Message id and date must be between 1 and 2147483647.")
+        return [args.action, *map(str, values)]
+    if command == "ghost.read-metrics":
+        return [args.action]
     if command == "settings.account":
         if (args.key is None) != (args.value is None):
             raise ValueError("Provide both the setting key and value.")

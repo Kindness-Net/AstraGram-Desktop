@@ -107,6 +107,17 @@ public:
 	void revokePending();
 	void notifyExistingPostsLoaded(HistoryItemsList items);
 
+#ifdef _DEBUG
+	struct DebugState {
+		bool pending = false;
+		bool sending = false;
+		bool retry = false;
+		Data::MessagePosition readTill;
+		Data::MessagePosition issuedTill;
+	};
+	[[nodiscard]] DebugState debugState() const;
+#endif // _DEBUG
+
 private:
 	struct Read {
 		Data::MessagePosition till;
@@ -146,6 +157,7 @@ private:
 	crl::time _retryDelay = 0;
 	rpl::event_stream<Data::MessagePosition> _readTillChanges;
 	rpl::event_stream<HistoryItemsList> _existingPostsLoaded;
+	rpl::lifetime _lifetime;
 
 };
 

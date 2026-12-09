@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "dialogs/dialogs_news_section.h"
+#include "extras/extras_settings.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_app_config.h"
@@ -477,6 +478,21 @@ NewsReadMark::NewsReadMark(not_null<ApiWrap*> api)
 : _session(&api->session())
 , _api(&api->instance())
 , _retryTimer([=] { send(); }) {
+	ExtrasSettings::ghost(_session).sendReadMessagesChanges(
+	) | rpl::on_next([=](bool enabled) {
+		if (enabled) {
+			return;
+		}
+		const auto was = readTill();
+		if (_requestId) {
+			_api.request(base::take(_requestId)).cancel();
+		}
+		_sent = Read();
+		dropPending();
+		if (was != readTill()) {
+			_readTillChanges.fire_copy(readTill());
+		}
+	}, _lifetime);
 }
 
 Data::MessagePosition NewsReadMark::issuedTill() const {
@@ -515,7 +531,8 @@ void NewsReadMark::apply(const MTPDupdateReadFeed &data) {
 void NewsReadMark::read(
 		Data::MessagePosition till,
 		const base::flat_set<PeerId> &channels) {
-	if (!till.fullId.peer
+	if (!ExtrasSettings::ghost(_session).sendReadMessages()
+		|| !till.fullId.peer
 		|| !IsServerMsgId(till.fullId.msg)
 		|| till.date <= 0
 		|| !NewsFeedBefore(issuedTill(), till)) {
@@ -556,6 +573,10 @@ void NewsReadMark::applyMark(Data::MessagePosition mark) {
 }
 
 void NewsReadMark::send() {
+	if (!ExtrasSettings::ghost(_session).sendReadMessages()) {
+		dropPending();
+		return;
+	}
 	if (_requestId) {
 		return;
 	} else if (!NewsFeedBefore(_mark, _pending.till)) {
@@ -821,5 +842,17 @@ std::optional<Recommendation> NewsVisit::lookup(FullMsgId id) const {
 rpl::producer<> NewsVisit::changes() const {
 	return _changes.events();
 }
+
+#ifdef _DEBUG
+NewsReadMark::DebugState NewsReadMark::debugState() const {
+	return {
+		.pending = bool(_pending.till),
+		.sending = (_requestId != 0),
+		.retry = _retryTimer.isActive(),
+		.readTill = readTill(),
+		.issuedTill = issuedTill(),
+	};
+}
+#endif // _DEBUG
 
 } // namespace Api

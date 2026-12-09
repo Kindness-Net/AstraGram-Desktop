@@ -77,7 +77,23 @@ public:
 
 	[[nodiscard]] bool isQuitPrevent();
 
+#ifdef _DEBUG
+	struct DebugState {
+		int pending = 0;
+		int ratings = 0;
+		int held = 0;
+		int timed = 0;
+		int savedPending = 0;
+		int savedRatings = 0;
+		int savedHeld = 0;
+		bool sending = false;
+	};
+	[[nodiscard]] DebugState debugState() const;
+#endif // _DEBUG
+
 private:
+	[[nodiscard]] bool canReport(FeedAction action) const;
+	void discardPassiveEvents();
 	uint64 hold(const FeedEvent &event, TimeId eventTime);
 	[[nodiscard]] bool repeated(const FeedEvent &event);
 	void push(MTPInputFeedEvent &&event);
@@ -112,6 +128,7 @@ private:
 	base::flat_map<uint64, MTPInputFeedEvent> _held;
 	base::flat_set<FullMsgId> _listViews;
 	base::flat_map<uint64, rpl::lifetime> _timed;
+	rpl::lifetime _lifetime;
 
 };
 
