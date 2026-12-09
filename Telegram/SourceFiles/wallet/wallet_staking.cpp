@@ -218,7 +218,7 @@ void StakingPendingBox(
 			}),
 			tr::marked));
 
-	box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+	box->addCloseButton(st::boxTitleClose, [=] { box->closeBox(); });
 	box->addButton(tr::lng_box_ok(), [=] { box->closeBox(); });
 	CloseWhenStale(box, std::move(info), [=](
 			const std::optional<StakingInfo> &now) {
@@ -352,7 +352,7 @@ void YourStakeBox(
 			tr::marked));
 	box->addSkip(st::walletDetailsAmountBottomSkip);
 
-	box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+	box->addCloseButton(st::boxTitleClose, [=] { box->closeBox(); });
 	if (unstake) {
 		const auto edge = st::walletStakeActionsBox.buttonPadding.right();
 		const auto row = box->width() - 2 * edge;
@@ -492,6 +492,11 @@ StakingCountdown::StakingCountdown(not_null<Main::Session*> session)
 , _address(_wallet->address()) {
 	const auto config = &session->appConfig();
 	config->value() | rpl::map([=] {
+#ifdef _DEBUG
+		if (_wallet->debugStakingInfo()) {
+			return true;
+		}
+#endif // _DEBUG
 		return config->get<bool>(u"wallet_staking"_q, false);
 	}) | rpl::distinct_until_changed() | rpl::on_next([=](bool enabled) {
 		_enabled = enabled;

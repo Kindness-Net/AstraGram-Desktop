@@ -317,7 +317,6 @@ class BalanceInk;
 
 class Card;
 
-
 class SendingHistoryRow;
 
 struct SendingRow;

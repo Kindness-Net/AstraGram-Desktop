@@ -800,21 +800,37 @@ const HandlerMap &simulationHandlers() {
 		{ u"simulation.emoji-packs"_q, &simulationEmojiPacks },
 		{ u"simulation.wallet"_q, [](const QStringList &args) {
 			const auto mode = args.isEmpty() ? u"keep"_q : args.front();
-			if (args.size() > 1 || (mode != u"keep"_q && mode != u"missing"_q
+			const auto staking = (mode == u"stake"_q || mode == u"staked"_q);
+			if (args.size() > 1 || (!staking && mode != u"keep"_q && mode != u"missing"_q
 				&& mode != u"ready"_q && mode != u"collectibles"_q
 				&& mode != u"layout"_q && mode != u"onchain"_q
 				&& mode != u"close"_q)) {
-				return Result::Err(u"usage: simulation.wallet [keep|missing|ready|collectibles|layout|onchain|close]"_q);
+				return Result::Err(u"usage: simulation.wallet [keep|missing|ready|collectibles|layout|onchain|stake|staked|close]"_q);
 			}
 			const auto session = ActiveSession();
-			if (!cDebugProfile() || !session || !isSimulationSession(session)) {
-				return Result::Err(u"an isolated simulation profile is required"_q);
-			}
-			if (mode == u"close"_q) {
-				Wallet::CloseWallet(session);
-				return Result::Ok();
+			if (!cDebugProfile() || !session || !isSimulationSession(session)
+				|| (staking && !cDebugOffline())) {
+				return Result::Err(u"an isolated simulation profile is required (offline for staking)"_q);
 			}
 			auto &wallet = session->wallet();
+			if (staking || wallet.debugStakingInfo() || mode == u"close"_q) {
+				Wallet::CloseWallet(session);
+			}
+			if (staking || wallet.debugStakingInfo()) {
+				const auto staked = (mode == u"staked"_q);
+				wallet.debugSetStakingInfo(staking
+					? std::make_optional(Wallet::StakingInfo{
+						.stakedNano = staked ? 84'000'000'000 : 0,
+						.availableNano = staked ? 20'000'000'000 : 0,
+						.pendingNano = staked ? 8'000'000'000 : 0,
+						.yearlyNano = staked ? 3'948'000'000 : 0,
+						.apr = .047,
+						.roundClosesAt = TimeId(base::unixtime::now() + 3600),
+					}) : std::nullopt);
+			}
+			if (mode == u"close"_q) {
+				return Result::Ok();
+			}
 			wallet.ensureLoaded();
 			if (mode != u"keep"_q) {
 				wallet.applyUpdate(MTP_updateWalletState(

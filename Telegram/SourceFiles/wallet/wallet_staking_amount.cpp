@@ -517,7 +517,7 @@ void StakingAmountBox(
 	box->setTitle(stake
 		? tr::lng_wallet_staking_stake_title()
 		: tr::lng_wallet_staking_unstake_title());
-	box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+	box->addCloseButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 	const auto inner = box->verticalLayout();
 	if (stake) {
@@ -571,6 +571,9 @@ void StakingAmountBox(
 			}),
 			.equivalentShown = rpl::single(true),
 		});
+#ifdef _DEBUG
+	amountField->setObjectName(u"staking.amount"_q);
+#endif // _DEBUG
 	amountField->changes() | rpl::on_next([=] {
 		state->amount = Ui::ParseTonAmountString(
 			amountField->getLastText(),
@@ -685,6 +688,9 @@ void StakingAmountBox(
 		press->press(amount, all);
 	};
 	const auto button = box->addButton(rpl::single(QString()), submit).data();
+#ifdef _DEBUG
+	button->setObjectName(u"staking.submit"_q);
+#endif // _DEBUG
 	button->setText(rpl::combine(
 		state->amount.value(),
 		state->busy.value()

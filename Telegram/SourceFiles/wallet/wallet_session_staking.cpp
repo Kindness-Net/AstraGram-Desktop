@@ -11,6 +11,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_session.h"
 #include "wallet/wallet_session_served.h"
 
+#ifdef _DEBUG
+#include "extras/debug/debug_login.h"
+#include "settings.h"
+#endif // _DEBUG
+
 #include <limits>
 
 namespace Wallet {
@@ -93,6 +98,12 @@ void ReadStakingAction(
 void Session::requestStakingInfo(
 		Fn<void(std::optional<StakingInfo>)> done) {
 	cancelStakingInfoRequest();
+#ifdef _DEBUG
+	if (_debugStakingInfo) {
+		done(_debugStakingInfo);
+		return;
+	}
+#endif // _DEBUG
 	const auto generation = _networkGeneration;
 	_stakingInfoRequestId = _stateApi.request(
 		MTPwallet_GetStakingInfo()
@@ -119,6 +130,13 @@ rpl::lifetime Session::requestStakingTransfer(
 		bool all,
 		Fn<void(ServedOperation)> done,
 		Fn<void(const MTP::Error &)> fail) {
+#ifdef _DEBUG
+	if (_debugStakingInfo) {
+		fail(MTP::Error::Local(u"DEBUG_STAKING_PREVIEW"_q,
+			u"Transactions are disabled in the staking preview."_q));
+		return {};
+	}
+#endif // _DEBUG
 	using StakeFlag = MTPwallet_Stake::Flag;
 	using UnstakeFlag = MTPwallet_Unstake::Flag;
 	const auto method = (kind == StakingKind::Stake)
@@ -158,5 +176,18 @@ rpl::lifetime Session::requestStakingTransfer(
 		_stateApi.request(requestId).cancel();
 	}));
 }
+
+#ifdef _DEBUG
+void Session::debugSetStakingInfo(std::optional<StakingInfo> info) {
+	Expects(cDebugProfile() && cDebugOffline()
+		&& ExtrasDebug::isSimulationSession(_session));
+	cancelStakingInfoRequest();
+	_debugStakingInfo = std::move(info);
+}
+
+const std::optional<StakingInfo> &Session::debugStakingInfo() const {
+	return _debugStakingInfo;
+}
+#endif // _DEBUG
 
 } // namespace Wallet
