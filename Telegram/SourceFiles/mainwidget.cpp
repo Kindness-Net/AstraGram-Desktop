@@ -75,9 +75,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "media/audio/media_audio.h"
-#include "media/player/media_player_dropdown.h"
 #include "media/player/media_player_instance.h"
-#include "media/player/media_player_panel.h"
 #include "mtproto/mtproto_dc_options.h"
 #include "settings/sections/settings_premium.h"
 #include "storage/storage_account.h"
@@ -488,7 +486,7 @@ MainWidget::MainWidget(
 }
 
 MainWidget::~MainWidget() {
-	// ~HistoryWidget may stop a voice, don't handle that in a dying window.
+	// HistoryWidget 析构可能停止语音，先解除当前窗口的播放订阅。
 	lifetime().destroy();
 	if (_controller->activeChatCurrent()) {
 		session().api().saveCurrentDraftToCloud();

@@ -360,7 +360,6 @@ void SponsoredMessages::setLocalForDebug(not_null<History*> history) {
 				.buttonText = u"查看"_q,
 			},
 			.textWithEntities = { u"用于检查顶部广告条的布局与换行。"_q },
-			.history = history,
 			.link = u"https://example.invalid/extras-layout"_q,
 		},
 	});

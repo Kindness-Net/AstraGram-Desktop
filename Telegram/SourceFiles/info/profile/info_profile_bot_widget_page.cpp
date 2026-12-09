@@ -11,8 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "data/data_changes.h"
 #include "data/data_chat_participant_status.h"
+#include "extras/ui/components/profile_attachments.h"
 #include "info/profile/info_profile_badge.h"
-#include "info/profile/info_profile_inner_widget.h"
 #include "info/profile/info_profile_status_label.h"
 #include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_widget.h"
@@ -331,6 +331,11 @@ BotWidgetPage::BotWidgetPage(
 , _warning(Ui::CreateChild<Ui::VerticalLayout>(this))
 , _chromeTop(LookupChromeStyle(controller->wrap()).bar.height)
 , _wallet(descriptor.context.wallet) {
+#ifdef _DEBUG
+	setObjectName(u"botProfileWidget"_q);
+	_body->setObjectName(u"botProfileWidget.body"_q);
+	_warning->setObjectName(u"botProfileWidget.warning"_q);
+#endif // _DEBUG
 	setScrollTopSkip(0);
 	setupRuntime(descriptor);
 	setupBody();
@@ -454,7 +459,7 @@ void BotWidgetPage::setupChrome() {
 }
 
 void BotWidgetPage::setupWarning() {
-	AddUnofficialSecurityRiskWarning(_warning, _bot);
+	Extras::Profile::setupSecurityWarning(_warning, _bot);
 	_bot->session().changes().peerFlagsValue(
 		_bot,
 		Data::PeerUpdate::Flag::FullInfo

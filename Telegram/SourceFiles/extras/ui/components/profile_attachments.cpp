@@ -413,7 +413,11 @@ void setupChannel(
 	wrap->finishAnimating();
 }
 
-void setupWarning(not_null<Ui::VerticalLayout*> layout, not_null<UserData*> user) {
+} // namespace
+
+void setupSecurityWarning(
+		not_null<Ui::VerticalLayout*> layout,
+		not_null<UserData*> user) {
 	const auto card = layout->add(object_ptr<AttachmentCard>(layout, true));
 	card->setObjectName(u"profile.attachments.warning"_q);
 	const auto wrap = addWrap(card->content());
@@ -432,6 +436,8 @@ void setupWarning(not_null<Ui::VerticalLayout*> layout, not_null<UserData*> user
 	) | rpl::map([=] { return user->unofficialSecurityRisk(); }));
 	wrap->finishAnimating();
 }
+
+namespace {
 
 void setupCommunity(
 		not_null<Ui::VerticalLayout*> layout,
@@ -536,7 +542,7 @@ void setupAttachments(
 	}
 	if (const auto user = peer->asUser()) {
 		setupChannel(group->content(), controller, user, std::move(hasMusic));
-		setupWarning(layout, user);
+		setupSecurityWarning(layout, user);
 	}
 	setupCommunity(layout, controller, peer);
 }
