@@ -60,6 +60,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_controller.h" // ...TogglePinnedToast.
 #include "media/stories/media_stories_share.h" // PrepareShareBox.
 #include "media/stories/media_stories_stealth.h"
+#include "menu/menu_item_download_files.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/delete_message_context_action.h"
@@ -1569,6 +1570,9 @@ void ListWidget::showContextMenu(
 		}
 	}
 
+	const auto saveAsSelection = (_selected.size() > 1)
+		&& (overSelected == SelectionState::OverSelectedItems
+			|| isSelectedItem(_selected.find(item)));
 	const auto canDeleteAll = [&] {
 		return ranges::none_of(_selected, [](auto &&item) {
 			return !item.second.canDelete;
@@ -1666,7 +1670,7 @@ void ListWidget::showContextMenu(
 					std::move(handler),
 					&st::menuIconShowInFolder);
 			}
-			if (_provider->allowSaveFileAs(item, document)) {
+			if (!saveAsSelection && _provider->allowSaveFileAs(item, document)) {
 				HistoryView::AddSaveDocumentAction(
 					Ui::Menu::CreateAddActionCallback(_contextMenu),
 					item,
@@ -1684,6 +1688,26 @@ void ListWidget::showContextMenu(
 				},
 				&st::menuIconCopy);
 		}
+	}
+	if (saveAsSelection && document && _provider->allowSaveFileAs(item, document)) {
+		auto ids = [&] {
+			auto result = std::vector<FullMsgId>();
+			result.reserve(_selected.size());
+			for (const auto &[selected, state] : _selected) {
+				const auto media = selected->media();
+				const auto document = media ? media->document() : nullptr;
+				if (!document || !_provider->allowSaveFileAs(selected, document)) {
+					return std::vector<FullMsgId>();
+				}
+				result.push_back(selected->fullId());
+			}
+			return result;
+		}();
+		Menu::AddSaveSelectedFilesAction(
+			_contextMenu.get(),
+			_controller->parentController(),
+			std::move(ids),
+			crl::guard(this, [=] { clearSelected(); }));
 	}
 	if (overSelected == SelectionState::OverSelectedItems) {
 		if (canToggleStoryPinAll()) {
