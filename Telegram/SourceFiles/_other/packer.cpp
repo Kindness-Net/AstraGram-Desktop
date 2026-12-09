@@ -672,7 +672,8 @@ int main(int argc, char *argv[]) {
 	const uchar *_src = (const uchar*)(result.constData());
 	size_t _srcLen = result.size();
 	uchar *_outProps = (uchar*)(compressed.data());
-	int res = LzmaCompress(_dest, _destLen, _src, _srcLen, _outProps, &outPropsSize, 9, 64 * 1024 * 1024, 4, 0, 2, 273, 2);
+	// 预设 6 兼顾压缩率与打包速度，压缩格式与既有 Updater 解压完全兼容。
+	int res = LzmaCompress(_dest, _destLen, _src, _srcLen, _outProps, &outPropsSize, 6, 32 * 1024 * 1024, 3, 0, 2, 64, 2);
 	if (res != SZ_OK) {
 		cout << "Error in compression: " << res << "\n";
 		return -1;
@@ -712,8 +713,22 @@ int main(int argc, char *argv[]) {
 
 	lzma_stream stream = LZMA_STREAM_INIT;
 
-	int preset = 9 | LZMA_PRESET_EXTREME;
-	lzma_ret ret = lzma_easy_encoder(&stream, preset, LZMA_CHECK_CRC64);
+	lzma_mt mt = {};
+	mt.flags = 0;
+	mt.block_size = 0;
+	mt.timeout = 0;
+	// 优先使用多线程 XZ 预设 6，保持标准 .xz 格式并大幅缩短打包耗时。
+	mt.preset = 6;
+	mt.filters = nullptr;
+	mt.check = LZMA_CHECK_CRC64;
+	mt.threads = lzma_cputhreads();
+	if (mt.threads == 0) {
+		mt.threads = 1;
+	}
+	lzma_ret ret = lzma_stream_encoder_mt(&stream, &mt);
+	if (ret == LZMA_UNSUPPORTED_CHECK || ret == LZMA_OPTIONS_ERROR) {
+		ret = lzma_easy_encoder(&stream, mt.preset, LZMA_CHECK_CRC64);
+	}
 	if (ret != LZMA_OK) {
 		const char *msg;
 		switch (ret) {

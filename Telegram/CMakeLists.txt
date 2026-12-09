@@ -1126,6 +1126,7 @@ PRIVATE
     core/update_verify.h
     core/utils.cpp
     core/utils.h
+    core/version.cpp
     core/version.h
     core/websocket_client.cpp
     core/websocket_client.h

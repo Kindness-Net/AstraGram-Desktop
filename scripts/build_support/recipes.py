@@ -4,6 +4,8 @@
 其中 $VAR 由 dependency_env 提供，^ 为 cmd 续行符，均须原样保留。
 """
 
+from __future__ import annotations
+
 from build_support import recipes_arm64
 from build_support.recipe import Stage
 from build_support.recipes_rust import RUST_STAGES
@@ -743,13 +745,73 @@ def stages_for(target: str) -> list[Stage]:
     return result
 
 
+def _release_only_commands(name: str, commands: str) -> str:
+    """CI 仅编译 Release 时跳过重型依赖的 Debug 构建步骤，保持本地默认不变。"""
+    if name in {"zlib", "mozjpeg"}:
+        return commands
+    if name == f"qt_{QT_VERSION}":
+        updated = commands.replace("SET CONFIGURATIONS=-debug-and-release", "SET CONFIGURATIONS=-release")
+        updated = updated.replace("-force-debug-info ^\n", "")
+        return "\n".join(
+            line for line in updated.splitlines()
+            if line.strip() not in {"cmake --build . --config Debug", "cmake --install . --config Debug"}
+        ) + "\n"
+    if name == "openssl3":
+        lines: list[str] = []
+        skipping = False
+        for line in commands.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("perl Configure ") and "debug-" in stripped:
+                skipping = True
+                continue
+            if skipping:
+                if stripped.startswith("perl Configure "):
+                    skipping = False
+                    lines.append(line)
+                continue
+            lines.append(line)
+        return "\n".join(lines) + "\n"
+    if name == "tde2e":
+        lines = []
+        skipping = False
+        for line in commands.splitlines():
+            stripped = line.strip()
+            if stripped == "mkdir Debug":
+                skipping = True
+                continue
+            if skipping:
+                if stripped == "mkdir Release":
+                    skipping = False
+                    lines.append(line)
+                continue
+            lines.append(line)
+        return "\n".join(lines) + "\n"
+    debug_markers = (
+        "--config Debug",
+        "Configuration=Debug",
+        "CFG=debug-static",
+        "builddir-debug",
+        "out/Debug",
+    )
+    return "\n".join(
+        line for line in commands.splitlines()
+        if not any(marker in line for marker in debug_markers)
+    ) + "\n"
+
+
 def resolved_stages(target: str) -> list[Stage]:
-    """填入运行时版本后的阶段清单。"""
+    """填入运行时版本后的阶段清单；CI 开启 ASTRAGRAM_CI_RELEASE_ONLY=1 时跳过 Debug 依赖构建。"""
+    import os
     import sys
     from dataclasses import replace
 
     version = "0." + ".".join(str(part) for part in sys.version_info[:3])
-    return [
-        replace(stage, version=version) if stage.version == PYTHON_VERSION_PLACEHOLDER else stage
-        for stage in stages_for(target)
-    ]
+    release_only = os.environ.get("ASTRAGRAM_CI_RELEASE_ONLY") == "1"
+    stages = []
+    for stage in stages_for(target):
+        if stage.version == PYTHON_VERSION_PLACEHOLDER:
+            stage = replace(stage, version=version)
+        if release_only:
+            stage = replace(stage, commands=_release_only_commands(stage.name, stage.commands))
+        stages.append(stage)
+    return stages

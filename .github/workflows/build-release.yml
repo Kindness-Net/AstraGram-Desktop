@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   workflow_call:
     secrets:
-      REMOTE_BUILD_TOKEN:
+      REMOTE_BUILD_APP_PRIVATE_KEY:
         required: true
 
 permissions:
@@ -84,7 +84,8 @@ jobs:
       - name: Dispatch and wait for Windows x64.
         id: remote
         env:
-          REMOTE_BUILD_TOKEN: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          REMOTE_BUILD_APP_ID: ${{ vars.REMOTE_BUILD_APP_ID }}
+          REMOTE_BUILD_APP_PRIVATE_KEY: ${{ secrets.REMOTE_BUILD_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           exec python3 .github/scripts/remote_build.py \
@@ -103,18 +104,20 @@ jobs:
       - name: Cancel Windows x64 remote build.
         if: ${{ cancelled() && steps.remote.outputs.run_id != '' }}
         env:
-          REMOTE_BUILD_TOKEN: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          REMOTE_BUILD_APP_ID: ${{ vars.REMOTE_BUILD_APP_ID }}
+          REMOTE_BUILD_APP_PRIVATE_KEY: ${{ secrets.REMOTE_BUILD_APP_PRIVATE_KEY }}
           REMOTE_RUN_ID: ${{ steps.remote.outputs.run_id }}
         run: |
           set -euo pipefail
           PYTHONPATH=.github/scripts python3 - <<'PY'
           import os
 
-          from remote_build import GitHubApi, cancel_remote_run
+          from remote_build import cancel_remote_run, create_github_api
 
+          repo = "Kindness-Net/AstraGram-Desktop-Windows-Build"
           cancel_remote_run(
-              GitHubApi(os.environ["REMOTE_BUILD_TOKEN"]),
-              "Kindness-Net/AstraGram-Desktop-Windows-Build",
+              create_github_api(repo),
+              repo,
               int(os.environ["REMOTE_RUN_ID"]),
           )
           PY
@@ -140,7 +143,8 @@ jobs:
       - name: Dispatch and wait for Windows ARM64.
         id: remote
         env:
-          REMOTE_BUILD_TOKEN: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          REMOTE_BUILD_APP_ID: ${{ vars.REMOTE_BUILD_APP_ID }}
+          REMOTE_BUILD_APP_PRIVATE_KEY: ${{ secrets.REMOTE_BUILD_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           exec python3 .github/scripts/remote_build.py \
@@ -159,18 +163,20 @@ jobs:
       - name: Cancel Windows ARM64 remote build.
         if: ${{ cancelled() && steps.remote.outputs.run_id != '' }}
         env:
-          REMOTE_BUILD_TOKEN: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          REMOTE_BUILD_APP_ID: ${{ vars.REMOTE_BUILD_APP_ID }}
+          REMOTE_BUILD_APP_PRIVATE_KEY: ${{ secrets.REMOTE_BUILD_APP_PRIVATE_KEY }}
           REMOTE_RUN_ID: ${{ steps.remote.outputs.run_id }}
         run: |
           set -euo pipefail
           PYTHONPATH=.github/scripts python3 - <<'PY'
           import os
 
-          from remote_build import GitHubApi, cancel_remote_run
+          from remote_build import cancel_remote_run, create_github_api
 
+          repo = "Kindness-Net/AstraGram-Desktop-Windows-ARM64-Build"
           cancel_remote_run(
-              GitHubApi(os.environ["REMOTE_BUILD_TOKEN"]),
-              "Kindness-Net/AstraGram-Desktop-Windows-ARM64-Build",
+              create_github_api(repo),
+              repo,
               int(os.environ["REMOTE_RUN_ID"]),
           )
           PY
@@ -195,7 +201,8 @@ jobs:
       - name: Dispatch and wait for Linux.
         id: remote
         env:
-          REMOTE_BUILD_TOKEN: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          REMOTE_BUILD_APP_ID: ${{ vars.REMOTE_BUILD_APP_ID }}
+          REMOTE_BUILD_APP_PRIVATE_KEY: ${{ secrets.REMOTE_BUILD_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           exec python3 .github/scripts/remote_build.py \
@@ -214,18 +221,20 @@ jobs:
       - name: Cancel Linux remote build.
         if: ${{ cancelled() && steps.remote.outputs.run_id != '' }}
         env:
-          REMOTE_BUILD_TOKEN: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          REMOTE_BUILD_APP_ID: ${{ vars.REMOTE_BUILD_APP_ID }}
+          REMOTE_BUILD_APP_PRIVATE_KEY: ${{ secrets.REMOTE_BUILD_APP_PRIVATE_KEY }}
           REMOTE_RUN_ID: ${{ steps.remote.outputs.run_id }}
         run: |
           set -euo pipefail
           PYTHONPATH=.github/scripts python3 - <<'PY'
           import os
 
-          from remote_build import GitHubApi, cancel_remote_run
+          from remote_build import cancel_remote_run, create_github_api
 
+          repo = "Kindness-Net/AstraGram-Desktop-Linux-Build"
           cancel_remote_run(
-              GitHubApi(os.environ["REMOTE_BUILD_TOKEN"]),
-              "Kindness-Net/AstraGram-Desktop-Linux-Build",
+              create_github_api(repo),
+              repo,
               int(os.environ["REMOTE_RUN_ID"]),
           )
           PY
@@ -250,7 +259,8 @@ jobs:
       - name: Dispatch and wait for macOS.
         id: remote
         env:
-          REMOTE_BUILD_TOKEN: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          REMOTE_BUILD_APP_ID: ${{ vars.REMOTE_BUILD_APP_ID }}
+          REMOTE_BUILD_APP_PRIVATE_KEY: ${{ secrets.REMOTE_BUILD_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           exec python3 .github/scripts/remote_build.py \
@@ -269,18 +279,20 @@ jobs:
       - name: Cancel macOS remote build.
         if: ${{ cancelled() && steps.remote.outputs.run_id != '' }}
         env:
-          REMOTE_BUILD_TOKEN: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          REMOTE_BUILD_APP_ID: ${{ vars.REMOTE_BUILD_APP_ID }}
+          REMOTE_BUILD_APP_PRIVATE_KEY: ${{ secrets.REMOTE_BUILD_APP_PRIVATE_KEY }}
           REMOTE_RUN_ID: ${{ steps.remote.outputs.run_id }}
         run: |
           set -euo pipefail
           PYTHONPATH=.github/scripts python3 - <<'PY'
           import os
 
-          from remote_build import GitHubApi, cancel_remote_run
+          from remote_build import cancel_remote_run, create_github_api
 
+          repo = "Kindness-Net/AstraGram-Desktop-macOS-Build"
           cancel_remote_run(
-              GitHubApi(os.environ["REMOTE_BUILD_TOKEN"]),
-              "Kindness-Net/AstraGram-Desktop-macOS-Build",
+              create_github_api(repo),
+              repo,
               int(os.environ["REMOTE_RUN_ID"]),
           )
           PY
@@ -302,6 +314,21 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
+      - name: Mint GitHub App token for artifact downloads.
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.REMOTE_BUILD_APP_ID }}
+          private-key: ${{ secrets.REMOTE_BUILD_APP_PRIVATE_KEY }}
+          owner: Kindness-Net
+          repositories: |
+            AstraGram-Desktop-Windows-Build
+            AstraGram-Desktop-Windows-ARM64-Build
+            AstraGram-Desktop-Linux-Build
+            AstraGram-Desktop-macOS-Build
+          permission-actions: read
+          permission-contents: read
+
       # 远程运行结束才有 attempt；失败的运行可能只上传了部分架构，下载失败不中断发布。
       - name: Download Windows x64 artifacts.
         if: needs.windows-x64.outputs.run_attempt != ''
@@ -310,7 +337,7 @@ jobs:
         with:
           repository: Kindness-Net/AstraGram-Desktop-Windows-Build
           run-id: ${{ needs.windows-x64.outputs.run_id }}
-          github-token: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
           pattern: AstraGram-*
           merge-multiple: true
           path: artifacts/windows
@@ -322,7 +349,7 @@ jobs:
         with:
           repository: Kindness-Net/AstraGram-Desktop-Windows-ARM64-Build
           run-id: ${{ needs.windows-arm64.outputs.run_id }}
-          github-token: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
           pattern: AstraGram-*
           merge-multiple: true
           path: artifacts/windows-arm64
@@ -334,7 +361,7 @@ jobs:
         with:
           repository: Kindness-Net/AstraGram-Desktop-Linux-Build
           run-id: ${{ needs.linux.outputs.run_id }}
-          github-token: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
           pattern: AstraGram-*
           merge-multiple: true
           path: artifacts/linux
@@ -346,7 +373,7 @@ jobs:
         with:
           repository: Kindness-Net/AstraGram-Desktop-macOS-Build
           run-id: ${{ needs.macos.outputs.run_id }}
-          github-token: ${{ secrets.REMOTE_BUILD_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
           pattern: AstraGram-*
           merge-multiple: true
           path: artifacts/macos

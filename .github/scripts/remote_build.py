@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
 import re
 import signal
+import subprocess
 import sys
+import tempfile
 import time
 from typing import Callable, Mapping
 from urllib.error import HTTPError, URLError
@@ -61,18 +64,190 @@ class RemoteBuildFailed(RemoteBuildError):
         self.details = details
 
 
+class GitHubAppTokenProvider:
+    """使用 GitHub App 私钥按目标仓库签发并自动续签最小权限安装令牌。"""
+
+    def __init__(
+        self,
+        app_id: str,
+        private_key_pem: str,
+        repository: str,
+        *,
+        permissions: Mapping[str, str] | None = None,
+        timeout_seconds: float = 30,
+        refresh_interval_seconds: float = 2700,
+        monotonic: Callable[[], float] = time.monotonic,
+        wall_time: Callable[[], float] = time.time,
+    ) -> None:
+        if not app_id or not app_id.strip().isdigit():
+            raise ValueError("REMOTE_BUILD_APP_ID must be a numeric GitHub App ID")
+        if "PRIVATE KEY" not in private_key_pem:
+            raise ValueError("REMOTE_BUILD_APP_PRIVATE_KEY must contain a PEM private key")
+        self._app_id = app_id.strip()
+        self._private_key_pem = private_key_pem
+        self._owner, self._repo_name = _split_repository(repository)
+        self._permissions = dict(
+            permissions or {"actions": "write", "contents": "read"}
+        )
+        self._timeout_seconds = timeout_seconds
+        self._refresh_interval_seconds = refresh_interval_seconds
+        self._monotonic = monotonic
+        self._wall_time = wall_time
+        self._installation_id: int | None = None
+        self._token = ""
+        self._refresh_after = 0.0
+
+    def __call__(self) -> str:
+        if self._token and self._monotonic() < self._refresh_after:
+            return self._token
+        self._token = self._mint_installation_token()
+        self._refresh_after = self._monotonic() + self._refresh_interval_seconds
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::add-mask::{self._token}", flush=True)
+        return self._token
+
+    def _build_jwt(self) -> str:
+        def b64url(raw: bytes) -> str:
+            return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+        now = int(self._wall_time())
+        header = b64url(
+            json.dumps({"alg": "RS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8")
+        )
+        payload = b64url(
+            json.dumps(
+                {"iat": now - 60, "exp": now + 540, "iss": self._app_id},
+                separators=(",", ":"),
+            ).encode("utf-8")
+        )
+        signing_input = f"{header}.{payload}".encode("ascii")
+        # 私钥仅写入临时私有文件供 openssl 签名，签完立即销毁，不经过命令行参数。
+        with tempfile.TemporaryDirectory(prefix="astragram-app-jwt-") as tmp:
+            key_path = Path(tmp) / "app.pem"
+            key_path.write_text(self._private_key_pem, encoding="utf-8")
+            os.chmod(key_path, 0o600)
+            result = subprocess.run(
+                ["openssl", "dgst", "-sha256", "-sign", str(key_path)],
+                input=signing_input,
+                capture_output=True,
+                check=False,
+            )
+        if result.returncode != 0 or not result.stdout:
+            stderr = result.stderr.decode("utf-8", errors="replace").strip()
+            raise RemoteBuildError(f"Failed to sign GitHub App JWT with openssl: {stderr}")
+        return f"{header}.{payload}.{b64url(result.stdout)}"
+
+    def _app_request(
+        self,
+        method: str,
+        path: str,
+        jwt_token: str,
+        *,
+        payload: Mapping[str, object] | None = None,
+        expected_statuses: tuple[int, ...] = (200,),
+    ) -> dict[str, object]:
+        data = None if payload is None else json.dumps(payload).encode("utf-8")
+        request = Request(
+            "https://api.github.com" + path,
+            data=data,
+            method=method,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {jwt_token}",
+                "Content-Type": "application/json",
+                "User-Agent": "AstraGram-remote-build",
+                "X-GitHub-Api-Version": _API_VERSION,
+            },
+        )
+        try:
+            with urlopen(request, timeout=self._timeout_seconds) as response:
+                status = response.status
+                body = response.read()
+        except HTTPError as error:
+            message = error.read().decode("utf-8", errors="replace")[:1000]
+            if error.code == 429 or 500 <= error.code < 600:
+                raise TransientGitHubApiError(
+                    f"GitHub App API {method} {path} returned HTTP {error.code}: {message}"
+                ) from error
+            raise RemoteBuildError(
+                f"GitHub App API {method} {path} returned HTTP {error.code}: {message}"
+            ) from error
+        except (URLError, TimeoutError) as error:
+            reason = getattr(error, "reason", str(error))
+            raise TransientGitHubApiError(
+                f"GitHub App API {method} {path} connection failed: {reason}"
+            ) from error
+        if status not in expected_statuses:
+            raise RemoteBuildError(
+                f"GitHub App API {method} {path} returned unexpected status {status}"
+            )
+        parsed = json.loads(body) if body else {}
+        if not isinstance(parsed, dict):
+            raise RemoteBuildError(f"GitHub App API {method} {path} returned invalid payload")
+        return parsed
+
+    def _mint_installation_token(self) -> str:
+        jwt_token = self._build_jwt()
+        if self._installation_id is None:
+            info = self._app_request(
+                "GET",
+                f"/repos/{quote(self._owner)}/{quote(self._repo_name)}/installation",
+                jwt_token,
+            )
+            install_id = info.get("id")
+            if not isinstance(install_id, int) or install_id <= 0:
+                raise RemoteBuildError("GitHub App installation response lacked a valid id")
+            self._installation_id = install_id
+        token_resp = self._app_request(
+            "POST",
+            f"/app/installations/{self._installation_id}/access_tokens",
+            jwt_token,
+            payload={
+                "repositories": [self._repo_name],
+                "permissions": self._permissions,
+            },
+            expected_statuses=(201,),
+        )
+        token = token_resp.get("token")
+        if not isinstance(token, str) or not token:
+            raise RemoteBuildError("GitHub App access_tokens response lacked a token")
+        return token
+
+
+def create_github_api(
+    repository: str,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> GitHubApi:
+    """优先使用组织级 GitHub App 动态令牌，未配置时回退到静态令牌。"""
+    source = os.environ if env is None else env
+    app_id = source.get("REMOTE_BUILD_APP_ID", "").strip()
+    private_key = source.get("REMOTE_BUILD_APP_PRIVATE_KEY", "")
+    if app_id or private_key:
+        if not app_id or not private_key:
+            raise ValueError(
+                "Both REMOTE_BUILD_APP_ID and REMOTE_BUILD_APP_PRIVATE_KEY must be set"
+            )
+        return GitHubApi(GitHubAppTokenProvider(app_id, private_key, repository))
+    token = source.get("REMOTE_BUILD_TOKEN", "")
+    return GitHubApi(token)
+
+
 class GitHubApi:
     """通过固定超时的 GitHub REST 请求调度、查询和取消工作流。"""
 
     def __init__(
         self,
-        token: str,
+        token: str | Callable[[], str],
         timeout_seconds: float = 30,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        if not token:
-            raise ValueError("GitHub token must not be empty")
-        self._token = token
+        if callable(token):
+            self._token_provider = token
+        else:
+            if not token:
+                raise ValueError("GitHub token must not be empty")
+            self._token_provider = lambda: token
         self._timeout_seconds = timeout_seconds
         self._sleep = sleep
 
@@ -92,7 +267,7 @@ class GitHubApi:
             method=method,
             headers={
                 "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {self._token}",
+                "Authorization": f"Bearer {self._token_provider()}",
                 "Content-Type": "application/json",
                 "User-Agent": "AstraGram-remote-build",
                 "X-GitHub-Api-Version": _API_VERSION,
@@ -517,8 +692,7 @@ def main() -> int:
             parser.error(f"--{name.replace('_', '-')} must be a positive integer")
 
     try:
-        token = os.environ.get("REMOTE_BUILD_TOKEN", "")
-        api = GitHubApi(token)
+        api = create_github_api(args.repository)
         output_path = _path_from_argument(args.github_output, "GITHUB_OUTPUT")
         summary_path = _path_from_argument(args.step_summary, "GITHUB_STEP_SUMMARY")
 
