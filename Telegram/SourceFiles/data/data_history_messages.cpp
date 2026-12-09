@@ -61,15 +61,28 @@ struct HistoryMessagesAround {
 	return result;
 }
 
-[[nodiscard]] std::vector<not_null<HistoryItem*>> HistoryClientSideMessages(
-		not_null<History*> history) {
-	auto result = std::vector<not_null<HistoryItem*>>();
+struct HistoryOverlayMessage {
+	not_null<HistoryItem*> item;
+	std::optional<HistoryMessages::SendingOrder> sending;
+};
+
+[[nodiscard]] std::vector<HistoryOverlayMessage> HistoryOverlayMessages(
+		not_null<History*> history,
+		const std::vector<not_null<HistoryItem*>> &confirmed) {
+	const auto &index = history->messages();
+	auto result = std::vector<HistoryOverlayMessage>();
 	for (const auto &item : history->clientSideMessages()) {
-		if (item->history() != history) {
-			continue;
+		if (item->history() == history) {
+			result.push_back({ item, index.sendingOrder(item) });
 		}
-		result.push_back(item);
 	}
+	for (const auto &item : confirmed) {
+		result.push_back({ item });
+	}
+	// 先合入非待发项，再按本地提交顺序定位待确认项。
+	ranges::stable_sort(result, ranges::less(), [](const auto &entry) {
+		return entry.sending ? entry.sending->sequence : uint64(0);
+	});
 	return result;
 }
 
@@ -187,13 +200,30 @@ void RewriteHistorySliceIds(
 	return result;
 }
 
+[[nodiscard]] size_t HistorySendingFloor(
+		const std::vector<FullMsgId> &ids,
+		PeerId peerId,
+		MsgId anchor,
+		size_t previousSending) {
+	if (!anchor) {
+		return previousSending;
+	}
+	for (auto i = ids.size(); i != previousSending; --i) {
+		const auto &id = ids[i - 1];
+		if (IsServerMsgId(id.msg) && (id.peer != peerId || id.msg <= anchor)) {
+			return i;
+		}
+	}
+	return previousSending;
+}
+
 void AppendHistoryClientSideMessages(
 		not_null<History*> history,
 		MessagePosition around,
 		not_null<MessagesSlice*> slice,
-		const std::vector<not_null<HistoryItem*>> &confirmed) {
-	auto messages = HistoryClientSideMessages(history);
-	messages.insert(end(messages), begin(confirmed), end(confirmed));
+		const std::vector<not_null<HistoryItem*>> &confirmed,
+		MsgId coveredTill) {
+	const auto messages = HistoryOverlayMessages(history, confirmed);
 	if (messages.empty()) {
 		RecomputeHistoryNearestToAround(history, slice, around);
 		return;
@@ -214,42 +244,45 @@ void AppendHistoryClientSideMessages(
 		dates.push_back(message->date());
 		++i;
 	}
-	for (const auto &item : messages) {
+	auto previousSending = size_t(0);
+	for (const auto &[item, sending] : messages) {
+		if (sending && sending->afterServerId > coveredTill) {
+			break;
+		}
 		if (ranges::find(slice->ids, item->fullId()) != end(slice->ids)) {
 			continue;
 		}
+		const auto floor = sending ? HistorySendingFloor(
+			slice->ids,
+			history->peer->id,
+			sending->afterServerId,
+			previousSending) : 0;
 		const auto date = item->date();
-		if (dates.empty()) {
-			dates.push_back(date);
-			slice->ids.push_back(item->fullId());
-		} else if (date < dates.front()) {
-			if (slice->skippedBefore != 0) {
-				if (slice->skippedBefore) {
-					++*slice->skippedBefore;
-				}
-				continue;
+		const auto before = !dates.empty() && (date < dates.front());
+		if (before && !floor && slice->skippedBefore != 0) {
+			if (slice->skippedBefore) {
+				++*slice->skippedBefore;
 			}
-			dates.insert(dates.begin(), date);
-			slice->ids.insert(slice->ids.begin(), item->fullId());
-		} else {
-			auto to = dates.size();
-			for (; to != 0; --to) {
-				const auto checkId = slice->ids[to - 1].msg;
-				if (dates[to - 1] > date) {
-					continue;
-				} else if (dates[to - 1] < date
-					|| IsServerMsgId(checkId)
-					|| checkId < item->id) {
-					break;
-				}
+			continue;
+		}
+		auto to = before ? floor : dates.size();
+		for (; to != floor; --to) {
+			const auto checkId = slice->ids[to - 1].msg;
+			if (dates[to - 1] <= date
+				&& (dates[to - 1] < date || IsServerMsgId(checkId)
+					|| checkId < item->id)) {
+				break;
 			}
-			if (item->isSponsored()
-				&& (to == dates.size())
-				&& (slice->skippedAfter != 0)) {
-				continue;
-			}
-			dates.insert(dates.begin() + to, date);
-			slice->ids.insert(slice->ids.begin() + to, item->fullId());
+		}
+		if (item->isSponsored()
+			&& (to == dates.size())
+			&& (slice->skippedAfter != 0)) {
+			continue;
+		}
+		dates.insert(dates.begin() + to, date);
+		slice->ids.insert(slice->ids.begin() + to, item->fullId());
+		if (sending) {
+			previousSending = to + 1;
 		}
 	}
 	RecomputeHistoryNearestToAround(history, slice, around);
@@ -529,6 +562,10 @@ void HistoryMessages::removeOne(MsgId messageId) {
 }
 
 void HistoryMessages::removeAll() {
+	_lastConfirmedSendId = 0;
+	for (auto &entry : _sendingOrder) {
+		entry.second.afterServerId = 0;
+	}
 	_chat.removeAll();
 	_allRemoved.fire({});
 }
@@ -536,6 +573,46 @@ void HistoryMessages::removeAll() {
 void HistoryMessages::invalidateBottom() {
 	_chat.invalidateBottom();
 	_bottomInvalidated.fire({});
+}
+
+void HistoryMessages::registerSending(not_null<HistoryItem*> item) {
+	const auto tail = _chat.snapshot({ ServerMaxMsgId, 1, 0 });
+	auto after = _lastConfirmedSendId;
+	if (!tail.messageIds.empty()) {
+		accumulate_max(after, tail.messageIds.back());
+	}
+	const auto history = item->history();
+	for (const auto last : { history->lastServerMessage(), history->lastMessage() }) {
+		if (last && last->history() == history && IsServerMsgId(last->id)) {
+			accumulate_max(after, last->id);
+		}
+	}
+	_sendingOrder.emplace(item, SendingOrder{ ++_sendingSequence, after });
+}
+
+void HistoryMessages::unregisterSending(not_null<HistoryItem*> item) {
+	const auto i = _sendingOrder.find(item);
+	if (i == end(_sendingOrder)) {
+		return;
+	}
+	const auto sequence = i->second.sequence;
+	_sendingOrder.erase(i);
+	if (!IsServerMsgId(item->id)) {
+		return;
+	}
+	// 正式编号先于索引写入；之后发送的本地项仍在该消息之后。
+	accumulate_max(_lastConfirmedSendId, item->id);
+	for (auto &entry : _sendingOrder) {
+		if (entry.second.sequence > sequence) {
+			accumulate_max(entry.second.afterServerId, item->id);
+		}
+	}
+}
+
+std::optional<HistoryMessages::SendingOrder> HistoryMessages::sendingOrder(
+		not_null<HistoryItem*> item) const {
+	const auto i = _sendingOrder.find(item);
+	return (i != end(_sendingOrder)) ? std::optional(i->second) : std::nullopt;
 }
 
 Storage::SparseIdsListResult HistoryMessages::snapshot(
@@ -743,6 +820,13 @@ rpl::producer<MessagesSlice> HistoryMessagesViewer(
 					*viewer->sparse,
 					viewer->queryAroundId)
 				: MessagesSlice();
+			// 仅由正式切片决定是否已经覆盖待发项的前序位置。
+			const auto &ids = viewer->slice.ids;
+			const auto coveredTill = (viewer->slice.skippedAfter == 0)
+				? ServerMaxMsgId
+				: (!ids.empty() && ids.back().peer == history->peer->id)
+				? ids.back().msg
+				: MsgId();
 			const auto confirmed = viewer->sparse
 				? ConfirmedHistoryMessages(
 					history,
@@ -760,7 +844,8 @@ rpl::producer<MessagesSlice> HistoryMessagesViewer(
 				history,
 				viewer->around,
 				&viewer->slice,
-				confirmed);
+				confirmed,
+				coveredTill);
 			const auto unresolvedCountOnly = viewer->slice.ids.empty()
 				&& !viewer->slice.skippedBefore
 				&& !viewer->slice.skippedAfter

@@ -1821,6 +1821,11 @@ void History::registerClientSideMessage(not_null<HistoryItem*> item) {
 	Expects(IsClientMsgId(item->id));
 
 	_clientSideMessages.emplace(item);
+	if (const auto messages = _messages.get()
+		; messages && item->isSending() && !item->isEphemeral()
+		&& !peer->isSecretChat()) {
+		messages->registerSending(item);
+	}
 	session().changes().historyUpdated(this, UpdateFlag::ClientSideMessages);
 }
 
@@ -1828,6 +1833,9 @@ void History::unregisterClientSideMessage(not_null<HistoryItem*> item) {
 	const auto removed = _clientSideMessages.remove(item);
 	Assert(removed);
 
+	if (const auto messages = _messages.get()) {
+		messages->unregisterSending(item);
+	}
 	session().changes().historyUpdated(this, UpdateFlag::ClientSideMessages);
 }
 
