@@ -61,6 +61,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/vertical_layout_reorder.h"
 #include "ui/delayed_activation.h"
+#include "ui/new_badges.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/unread_badge_paint.h"
@@ -575,7 +576,7 @@ void SetupChatAutomation(
 			button,
 			tr::lng_premium_summary_new_badge()).get();
 		rpl::combine(
-			std::move(title),
+			tr::lng_settings_chat_automation_label(),
 			button->widthValue()
 		) | rpl::on_next([=, &st](
 				const QString &text,

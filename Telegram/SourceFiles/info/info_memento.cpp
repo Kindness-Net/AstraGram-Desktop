@@ -440,7 +440,7 @@ object_ptr<Ui::LayerWidget> Memento::createLayer(
 }
 
 bool Memento::opensLayer(const QRect &geometry) const {
-	if (content()->section().type() == Section::Type::Settings) {
+	if (useFullWidth()) {
 		return false;
 	}
 	// A layer would leave the dying thread's section in the main column.

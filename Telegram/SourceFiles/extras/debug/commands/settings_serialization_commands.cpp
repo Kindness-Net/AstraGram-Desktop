@@ -75,10 +75,16 @@ struct Languages {
 	settings.setTranslateTo({ QLocale::Language(languages.front()) });
 	auto serialized = settings.serialize();
 	auto tail = languageTail(codes, codes.front());
-	if (!serialized.startsWith("ASG1") || !serialized.endsWith(tail)) {
+	auto currentTail = tail;
+	{
+		auto stream = QDataStream(&currentTail, QIODevice::Append);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream << qint32(0);
+	}
+	if (!serialized.startsWith("ASG1") || !serialized.endsWith(currentTail)) {
 		return std::nullopt;
 	}
-	serialized.chop(tail.size());
+	serialized.chop(currentTail.size());
 	return Fixture{ std::move(serialized), std::move(tail) };
 }
 
@@ -100,6 +106,7 @@ struct Languages {
 		{ "pullToNextChannel", settings.pullToNextChannel() },
 		{ "tabsMode", int(settings.chatFiltersTabsMode()) },
 		{ "samplePref", settings.readPref<int>(kSamplePref) },
+		{ "sendSilentByDefault", settings.sendSilentByDefault() },
 	};
 }
 
@@ -116,6 +123,7 @@ struct Languages {
 		{ "pullToNextChannel", false },
 		{ "tabsMode", int(Ui::ChatsFiltersTabsMode::IconsOnly) },
 		{ "samplePref", 314 },
+		{ "sendSilentByDefault", false },
 	};
 }
 

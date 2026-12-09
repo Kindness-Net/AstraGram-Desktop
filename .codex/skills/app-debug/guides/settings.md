@@ -41,6 +41,8 @@
 `core.dialogsWithChatWidthRatio`、`core.dialogsNoChatWidthRatio` 和第三栏的 `core.tabbedSelectorSectionEnabled`、`core.thirdSectionInfoEnabled`、`core.thirdSectionExtendedBy`、`core.tabbedReplacedWithInfo`、`core.thirdColumnWidth` 对应当前活动聊天窗口的栏位状态。
 验证多窗口时，先用 `control.window` 选择窗口，再执行 `window.activation active`，随后读写这些键；切换栏位开关会同步更新布局。
 
+`core.sendSilentByDefault` 控制默认静音发送；显式发送选项与账号隐身静音策略按正式发送入口处理。
+
 `hideGroupCalls` 控制频道直播和群语音、视频通话入口，默认关闭；切换后即时刷新顶栏、资料页、通话提示栏、通话列表和会话头像角标，菜单重新打开时同步生效。
 
 “聊天 → 媒体查看器”中，`mediaViewerWheelZoom` 默认关闭；开启后滚轮缩放、Ctrl + 滚轮切换照片或视频。
