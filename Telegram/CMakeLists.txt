@@ -487,6 +487,8 @@ set(extras_files
         extras/debug/simulation_search.h
         extras/debug/simulation_news.cpp
         extras/debug/simulation_news.h
+        extras/debug/simulation_upstream_controls.cpp
+        extras/debug/simulation_upstream_controls.h
         extras/debug/simulation_voice.cpp
         extras/debug/simulation_voice.h
         extras/debug/commands/settings_commands.cpp

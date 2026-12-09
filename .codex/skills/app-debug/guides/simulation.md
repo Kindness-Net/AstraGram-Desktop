@@ -35,7 +35,10 @@ simulation.open group + screenshot.take
 |---|---|
 | `simulation.news [show\|empty\|interests\|state\|close]` | 正式动态流的两页帖子、搜索、兴趣和广告。`show` 用 `news.tabs` 切“为你推荐／已添加”，`news.expand` 切布局；右键帖子可打开正式菜单。`state` 报告页面和兴趣状态，`close` 退出样本。广告遵循当前广告设置。 |
 | `simulation.voice [show\|info\|recording [文字]\|paused [文字]\|ready [文字]\|state\|collapse\|expand\|text <文字>\|close]` | 正式听写设置、介绍、语音胶囊和文字面板；固定识别输入只在内存生成。`state` 报告文字几何、控件分离、裁切和两种发送动作的计数，发送动作只记在样本内。`close` 结束样本。 |
+| `simulation.call-volume [show\|state]` | 正式播放设备与音量菜单，只调音量。拖动 `menuVolume.slider`，用 `state` 核对归一化音量；`screenshot.take --popup` 抓菜单。 |
+| `simulation.bot-profile [show\|side\|warning\|state]` | 用原生外壳显示内存 HTML；`side` 请求侧栏，`warning` 显示正式安全提示。`state` 查询 `botProfileWidget` 是否可见。 |
 | `simulation.wallet [stake\|staked\|close]` | 钱包卡片、金额输入、待取回状态和倒计时使用固定余额与质押详情。选中 `simulation.wallet` 截图；`close` 释放质押样本，验证范围限于本地展示。 |
+| `simulation.story-music <音频路径>` | 用本地音频和内存图片打开正式动态编辑器。`editor.state` 查询音轨时长、裁切和音量；完成按钮只关闭样本。 |
 
 语音布局也可从输入框「+ → 录制消息 → 录制语音」进入。独立离线模拟的语音入口在无麦克风权限或设备时同样可用，打开同一内存听写样本，以固定识别文字驱动界面。
 

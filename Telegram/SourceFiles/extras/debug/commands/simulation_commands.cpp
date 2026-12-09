@@ -9,6 +9,7 @@
 #include "extras/debug/simulation_widget.h"
 #include "extras/debug/simulation_scenarios.h"
 #include "extras/debug/simulation_news.h"
+#include "extras/debug/simulation_upstream_controls.h"
 #include "extras/debug/simulation_voice.h"
 #include "extras/extras_settings.h"
 #include "api/api_news_feed.h"
@@ -784,6 +785,8 @@ const HandlerMap &simulationHandlers() {
 		{ u"simulation.news-ads"_q, &simulationNewsAds },
 		{ u"simulation.news"_q, &simulateNews },
 		{ u"simulation.voice"_q, &simulateVoice },
+		{ u"simulation.call-volume"_q, &simulateCallVolume },
+		{ u"simulation.bot-profile"_q, &simulateBotProfile },
 		{ u"simulation.remove-topic"_q, &simulationRemoveTopic },
 		{ u"simulation.secret"_q, &simulationSecret },
 		{ u"simulation.profile"_q, &seedProfilePreview },
