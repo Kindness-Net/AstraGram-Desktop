@@ -85,7 +85,11 @@ private:
 	mtpRequestId _adsRequestId = 0;
 	bool _full = false;
 	bool _adsFinished = false;
+#ifdef _DEBUG
+	int _debugPage = 0;
+#endif // _DEBUG
 	rpl::event_stream<NewsFeedPage> _pages;
+	rpl::lifetime _lifetime;
 
 };
 

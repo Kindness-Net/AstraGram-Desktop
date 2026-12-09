@@ -22,6 +22,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "window/window_session_controller.h"
 
+#ifdef _DEBUG
+#include "extras/debug/simulation_news.h"
+#endif // _DEBUG
+
 namespace Api {
 namespace {
 
@@ -295,12 +299,45 @@ NewsFeed::NewsFeed(
 , _query(query)
 , _api(&session->mtp()) {
 	Expects(query.isEmpty() || type == NewsFeedType::ForYou);
+	ExtrasSettings::getInstance().disableAdsChanges(
+	) | rpl::on_next([=](bool disabled) {
+		if (disabled) {
+			_api.request(base::take(_adsRequestId)).cancel();
+			_adsFinished = false;
+		}
+	}, _lifetime);
 }
 
 void NewsFeed::requestNext(int limit) {
 	if (_requestId || _full) {
 		return;
-	} else if (_type == NewsFeedType::ForYou) {
+	}
+#ifdef _DEBUG
+	if (ExtrasDebug::newsSampleActive(_session)) {
+		const auto page = _debugPage++;
+		auto posts = ExtrasDebug::newsSamplePosts(_session, page, _query);
+		if (_type == NewsFeedType::Added) {
+			applyPage(MTP_feed_feedMessages(
+				MTP_flags(0), MTPFeedPosition(), MTPFeedPosition(), MTPFeedPosition(),
+				MTP_vector<MTPMessage>(std::move(posts)),
+				MTP_vector<MTPChat>(), MTP_vector<MTPUser>()).c_feed_feedMessages());
+		} else {
+			auto items = QVector<MTPFeedItem>();
+			for (const auto &post : posts) {
+				items.push_back(MTP_feedItemMessage(post));
+				if (page == 0 && _query.isEmpty() && items.size() == 4) {
+					items.push_back(MTP_feedItemInterestCategories());
+				}
+			}
+			applyForYou(MTP_feed_forYouFeed(
+				MTP_flags(MTPDfeed_forYouFeed::Flag::f_recommendation_id),
+				MTP_vector<MTPFeedItem>(std::move(items)),
+				MTP_vector<MTPChat>(), MTP_vector<MTPUser>(), MTP_long(1)).data());
+		}
+		return;
+	}
+#endif // _DEBUG
+	if (_type == NewsFeedType::ForYou) {
 		requestForYou(limit);
 		return;
 	}
@@ -341,16 +378,26 @@ void NewsFeed::requestForYou(int limit) {
 }
 
 void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
-	if (_adsRequestId || _adsFinished || !_query.isEmpty()) {
+	if (ExtrasSettings::getInstance().disableAds()
+		|| _adsRequestId || _adsFinished || !_query.isEmpty()) {
 		return;
 	}
+#ifdef _DEBUG
+	if (ExtrasDebug::newsSampleActive(_session)) {
+		_adsFinished = true;
+		done(_session->sponsoredMessages().parseForNews(
+			ExtrasDebug::newsSampleAds(_session, _type == NewsFeedType::ForYou)));
+		return;
+	}
+#endif // _DEBUG
 	using Flag = MTPfeed_getSponsoredMessages::Flag;
 	_adsRequestId = _api.request(MTPfeed_GetSponsoredMessages(
 		MTP_flags((_type == NewsFeedType::ForYou) ? Flag::f_for_you : Flag())
 	)).done([=](const MTPmessages_SponsoredMessages &result) {
 		_adsRequestId = 0;
 		auto batch = _session->sponsoredMessages().parseForNews(result);
-		if (batch.list.empty()) {
+		if (batch.list.empty()
+			&& !ExtrasSettings::getInstance().disableAds()) {
 			_adsFinished = true;
 		}
 		done(std::move(batch));

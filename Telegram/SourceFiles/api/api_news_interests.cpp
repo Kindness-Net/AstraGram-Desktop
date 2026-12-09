@@ -17,6 +17,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
+#ifdef _DEBUG
+#include "extras/debug/simulation_news.h"
+#endif // _DEBUG
+
 namespace Api {
 namespace {
 
@@ -47,6 +51,12 @@ void NewsInterests::reload() {
 		return;
 	}
 	_loadVersion = _version;
+#ifdef _DEBUG
+	if (ExtrasDebug::newsSampleActive(_session)) {
+		loadDone(ExtrasDebug::newsSampleInterests(_selected));
+		return;
+	}
+#endif // _DEBUG
 	_loadRequestId = _api.request(MTPfeed_GetInterestCategories(
 		MTP_long(0) // hash
 	)).done([=](const MTPfeed_InterestCategories &result) {
@@ -177,6 +187,15 @@ void NewsInterests::send() {
 	}
 	_dirty = (_selected != request.ids);
 	++_version;
+#ifdef _DEBUG
+	if (ExtrasDebug::newsSampleActive(_session)) {
+		sendDone();
+		if (request.done) {
+			request.done();
+		}
+		return;
+	}
+#endif // _DEBUG
 	auto ids = QVector<MTPint>();
 	ids.reserve(request.ids.size());
 	for (const auto id : request.ids) {

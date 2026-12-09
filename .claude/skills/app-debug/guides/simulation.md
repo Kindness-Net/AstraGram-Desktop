@@ -25,10 +25,15 @@ simulation.open group + screenshot.take
 
 ## 固定场景
 
+`simulation.news-ads [verify]` 在独立离线模拟配置调用正式动态流广告请求和解析接口。
+检查允许时请求与解析、关闭时取消在途请求并拒绝新请求、重新开启后的恢复；检查只临时切换广告开关，结束时恢复原值。
+返回 `allowed`、`disabled`、`reenabled` 的请求及解析状态，`checks` 的每项和总 `passed` 都应为 `true`；验收以 `passed` 为准。
+
 以下样本要求 `app.start --no-focus --offline --profile <名称>` 以及 `simulation.enter`。
 
 | 指令 | 模拟范围 |
 |---|---|
+| `simulation.news [show\|empty\|interests\|state\|close]` | 正式动态流的两页帖子、搜索、兴趣和广告。`show` 用 `news.tabs` 切“为你推荐／已添加”，`news.expand` 切布局；右键帖子可打开正式菜单。`state` 报告页面和兴趣状态，`close` 退出样本。广告遵循当前广告设置。 |
 | `simulation.voice [show\|info\|recording [文字]\|paused [文字]\|ready [文字]\|state\|collapse\|expand\|text <文字>\|close]` | 正式听写设置、介绍、语音胶囊和文字面板；固定识别输入只在内存生成。`state` 报告文字几何、控件分离、裁切和两种发送动作的计数，发送动作只记在样本内。`close` 结束样本。 |
 
 语音布局也可从输入框「+ → 录制消息 → 录制语音」进入。独立离线模拟的语音入口在无麦克风权限或设备时同样可用，打开同一内存听写样本，以固定识别文字驱动界面。

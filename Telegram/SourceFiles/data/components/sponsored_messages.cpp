@@ -549,6 +549,9 @@ void SponsoredMessages::parseForVideo(
 
 SponsoredForNews SponsoredMessages::parseForNews(
 		const MTPmessages_sponsoredMessages &list) const {
+	if (ExtrasSettings::getInstance().disableAds()) {
+		return {};
+	}
 	return list.match([&](const MTPDmessages_sponsoredMessages &data) {
 		_session->data().processUsers(data.vusers());
 		_session->data().processChats(data.vchats());

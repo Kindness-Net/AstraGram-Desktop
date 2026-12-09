@@ -22,6 +22,8 @@ GENERIC_COMMANDS = {
     "simulation.cache-files": "在独立模拟配置生成真实缓存文件：<1..50000> <会话数 1..5000> [shared]，返回异步任务",
     "simulation.stars": "在独立模拟配置中更新星星余额：<0..1000000000000>",
     "simulation.compose-ai": "查询或注入本地 AI 样式：[on|off]；on 重置 AI 与发送为文件提示，仅限独立模拟配置",
+    "simulation.news-ads": "验证动态流广告请求、取消、解析与恢复：[verify]；仅限独立离线模拟配置",
+    "simulation.news": "用正式动态流展示内存分页、兴趣及广告样本：[show|empty|interests|state|close]；仅限独立离线模拟配置",
     "simulation.voice": "用正式语音胶囊及实时听写样本：[show|info|recording [文字]|paused [文字]|ready [文字]|state|collapse|expand|text <文字>|close]；仅限独立离线模拟配置",
     "secret.list": "查询指定账号的加密对话、握手状态和密钥核对摘要：<账号用户编号>",
     "secret.messages": "查询加密消息编号、发送状态和正文摘要：<账号用户编号> <加密对话编号>",
