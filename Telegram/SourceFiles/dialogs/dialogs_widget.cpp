@@ -5392,7 +5392,11 @@ void Widget::updateControlsGeometry() {
 			_musicPlayer->raise();
 		}
 		if (_chatsFilterSlideCanvas) {
-			_chatsFilterSlideCanvas->setGeometry(_scroll->rect());
+			if (_chatsFilterSlideCanvas->size() != _scroll->size()) {
+				_chatsFilterSlideCanvas = nullptr;
+			} else {
+				_chatsFilterSlideCanvas->setGeometry(_scroll->rect());
+			}
 		}
 		if (scrollHeight != wasScrollHeight) {
 			controller()->floatPlayerAreaUpdated();
