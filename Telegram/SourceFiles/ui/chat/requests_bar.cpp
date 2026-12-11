@@ -13,12 +13,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/group_call_userpics.h"
 #include "ui/text/text_options.h"
 #include "ui/widgets/shadow.h"
-#include "ui/painter.h"
 
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h" // st::topBarArrowPadding, like TopBarWidget.
 #include "styles/style_window.h" // st::columnMinimalWidthLeft
 
+#include <QtGui/QPainter>
 #include <QtGui/QtEvents>
 
 namespace Ui {
@@ -105,7 +105,7 @@ void RequestsBar::setupInner() {
 	_inner->resize(0, st::historyRequestsHeight);
 	_inner->paintRequest(
 	) | rpl::on_next([=](QRect rect) {
-		auto p = Painter(_inner);
+		auto p = QPainter(_inner);
 		paint(p);
 	}, _inner->lifetime());
 
@@ -132,7 +132,7 @@ void RequestsBar::setupInner() {
 	}, _inner->lifetime());
 }
 
-void RequestsBar::paint(Painter &p) {
+void RequestsBar::paint(QPainter &p) {
 	const auto userpicsSize = st::historyRequestsUserpics.size;
 	const auto userpicsTop = st::lineWidth + (st::historyRequestsHeight
 		- st::lineWidth

@@ -197,7 +197,8 @@ void LocalStorage::setupContent() {
 		auto result = TextWithEntities();
 		result.append(Ui::Text::Bold(CachePartName(index)));
 		result.append('\n').append(Ui::FormatSizeText(_snapshot.categories[index].bytes));
-		result.append(u" · "_q).append(QString::number(_chart->partPercent(index)) + '%');
+		result.append(u" \u00B7 "_q).append(
+			QString::number(_chart->partPercent(index)) + '%');
 		return result;
 	});
 	_deviceBar = overview->add(object_ptr<CacheDeviceBar>(overview));

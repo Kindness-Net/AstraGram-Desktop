@@ -149,7 +149,7 @@ QPoint DetailedSettingsButton::prepareRippleStartPosition() const {
 }
 
 void DetailedSettingsButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto over = isOver() || isDown();
 	// 对话框里不画行高亮，悬停只加深开关和文字。
 	const auto highlight = over && !Ui::UsesFlatRowHover(this);

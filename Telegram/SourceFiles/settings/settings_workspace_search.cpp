@@ -61,7 +61,7 @@ protected:
 		return resultRowHeight();
 	}
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		if (isOver()) {
 			auto hq = PainterHighQualityEnabler(p);
 			const auto radius = style::ConvertScale(10);
@@ -76,11 +76,11 @@ protected:
 			(height() - _icon->height()) / 2, width());
 		p.setFont(st::mentionFont);
 		p.setPen(isOver() ? st::mentionNameFgOver : st::mentionNameFg);
-		p.drawTextLeft(left, st::mentionPadding.top(), width(),
+		Ui::DrawTextLeft(p, left, st::mentionPadding.top(), width(),
 			st::mentionFont->elided(_title, available));
 		p.setFont(st::normalFont);
 		p.setPen(isOver() ? st::mentionFgOver : st::mentionFg);
-		p.drawTextLeft(left, st::mentionPadding.top() + st::mentionFont->height
+		Ui::DrawTextLeft(p, left, st::mentionPadding.top() + st::mentionFont->height
 			+ style::ConvertScale(4), width(), st::normalFont->elided(_path, available));
 	}
 

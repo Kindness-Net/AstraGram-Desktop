@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-class Painter;
+class QPainter;
 
 namespace style {
 struct DialogRow;
@@ -80,7 +80,7 @@ public:
 	[[nodiscard]] int jumpToTopicWidth() const;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &geometry,
 		const PaintContext &context) const;
 

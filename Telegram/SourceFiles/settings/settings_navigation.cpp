@@ -24,7 +24,6 @@
 #include "settings/sections/settings_privacy_security.h"
 #include "settings/settings_power_saving.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
 #include "ui/userpic_view.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -42,6 +41,8 @@
 #include "styles/style_menu_icons.h"
 #include "styles/style_extras_icons.h"
 #include "styles/style_settings.h"
+
+#include <QtGui/QPainter>
 
 namespace Settings {
 namespace {
@@ -76,7 +77,7 @@ protected:
 		return scaled(88);
 	}
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		_user->paintUserpicLeft(p, _userpic, scaled(10), scaled(16), width(), scaled(56), true);
 		const auto left = scaled(78);
 		const auto textWidth = width() - left - scaled(12);
@@ -121,7 +122,7 @@ protected:
 		return scaled(40);
 	}
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		p.setRenderHint(QPainter::Antialiasing);
 		p.setPen(Qt::NoPen);
 		if (_active || isOver() || isDown()) {

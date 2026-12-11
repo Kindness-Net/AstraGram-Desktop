@@ -187,7 +187,7 @@ void Content::setupBalance() {
 		OwnCardStickersValue(&_show->session()),
 		repaintCard);
 	_cardForeground = std::make_unique<CardForeground>(CardForegroundArgs{
-		.paint = [=](Painter &p, const CardFold &fold, QRect clip) {
+		.paint = [=](QPainter &p, const CardFold &fold, QRect clip) {
 			_card->paintForeground(p, fold);
 			_ink->paint(
 				p,
@@ -201,7 +201,7 @@ void Content::setupBalance() {
 			.area = [=](const CardFold &fold) {
 				return _ink->boundingRect(fold);
 			},
-			.paint = [=](Painter &p, const CardFold &fold, QRect clip) {
+			.paint = [=](QPainter &p, const CardFold &fold, QRect clip) {
 				_ink->paint(
 					p,
 					fold,
@@ -252,7 +252,7 @@ void Content::setupBalance() {
 			_card->lookTransitionValue(),
 			rpl::mappers::_1 || rpl::mappers::_2
 		) | rpl::distinct_until_changed(),
-		.paint = [=](Painter &p, const CardFold &fold, QRect clip) {
+		.paint = [=](QPainter &p, const CardFold &fold, QRect clip) {
 			_card->paintFold(p, fold, _cardFloat->widget());
 			paintInkAndStickers(p, fold, clip);
 		},

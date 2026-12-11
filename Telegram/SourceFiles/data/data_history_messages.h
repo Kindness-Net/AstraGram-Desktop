@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/flat_map.h"
 #include "storage/storage_sparse_ids_list.h"
 
 class History;
@@ -49,6 +50,16 @@ public:
 	void removeAll();
 	void invalidateBottom();
 
+	struct SendingOrder {
+		uint64 sequence = 0;
+		MsgId afterServerId = 0;
+	};
+
+	void registerSending(not_null<HistoryItem*> item);
+	void unregisterSending(not_null<HistoryItem*> item);
+	[[nodiscard]] std::optional<SendingOrder> sendingOrder(
+		not_null<HistoryItem*> item) const;
+
 	[[nodiscard]] Storage::SparseIdsListResult snapshot(
 		const Storage::SparseIdsListQuery &query) const;
 	[[nodiscard]] std::optional<int> countAfter(
@@ -64,6 +75,9 @@ public:
 
 private:
 	Storage::SparseIdsList _chat;
+	base::flat_map<not_null<HistoryItem*>, SendingOrder> _sendingOrder;
+	uint64 _sendingSequence = 0;
+	MsgId _lastConfirmedSendId = 0;
 	rpl::event_stream<MsgId> _oneRemoved;
 	rpl::event_stream<> _allRemoved;
 	rpl::event_stream<> _bottomInvalidated;

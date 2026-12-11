@@ -118,6 +118,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/compose_controls_common.h"
 #include "history/view/controls/history_view_characters_limit.h"
 #include "history/view/controls/history_view_compose_ai_button.h"
+#include "history/view/controls/history_view_compose_ai_rewrite.h"
 #include "history/view/controls/history_view_compose_ai_tooltip.h"
 #include "history/view/controls/history_view_compose_search.h"
 #include "history/view/controls/history_view_forward_panel.h"
@@ -159,6 +160,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/tabbed_section.h"
 #include "chat_helpers/bot_keyboard.h"
 #include "chat_helpers/message_field.h"
+#include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/rich_paste_toast.h"
 #include "menu/menu_send.h"
 #include "menu/menu_timecode_action.h"
@@ -276,7 +278,14 @@ void HistoryWidget::setupSendMenu(
 	SetupMenuAndShortcuts(
 		button,
 		controller()->uiShow(),
-		[=] { return sendButtonMenuDetails(); },
+		[=] {
+			auto result = sendButtonMenuDetails();
+			if ((button == _send.get())
+				&& (result.type != SendMenu::Type::Disabled)) {
+				result.aiCompose = _aiRewrite->menuState();
+			}
+			return result;
+		},
 		[=](Action value, Details details) {
 			if (value.type == ActionType::CaptionUp
 				|| value.type == ActionType::CaptionDown
@@ -285,6 +294,11 @@ void HistoryWidget::setupSendMenu(
 				|| value.type == ActionType::EditCover
 				|| value.type == ActionType::RemoveCover) {
 				_mediaEditManager.apply(value, controller()->uiShow());
+			} else if (value.type == ActionType::AiCompose) {
+				_aiRewrite->handleMenuAction(
+					details,
+					this,
+					[=] { showAiComposeBox(); });
 			} else {
 				action(value, details);
 			}
@@ -331,6 +345,7 @@ void HistoryWidget::showAiComposeBox() {
 		}),
 		.send = std::move(send),
 		.setupMenu = std::move(setupMenu),
+		.chatStylePeer = _peer,
 	});
 }
 
@@ -426,7 +441,10 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 			if (requestId == _saveEditMsgRequestId) {
 				_saveEditMsgRequestId = 0;
 			}
-			if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
+			if (error == Api::kAlbumOrderFailed) {
+				controller()->showToast(
+					tr::lng_unconfirmed_auth_review_failed(tr::now));
+			} else if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
 				controller()->showToast(tr::lng_edit_error(tr::now));
 			} else if (error == u"MESSAGE_NOT_MODIFIED"_q) {
 				cancelEdit();
@@ -467,7 +485,8 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 		done,
 		fail,
 		_mediaEditManager.spoilered(),
-		_mediaEditManager.videoCover());
+		_mediaEditManager.videoCover(),
+		_mediaEditManager.albumOrder());
 }
 
 void HistoryWidget::hideChildWidgets() {
@@ -576,14 +595,14 @@ Api::SendAction HistoryWidget::prepareSendAction(
 }
 
 void HistoryWidget::sendVoice(const VoiceToSend &data) {
-	if (!canWriteMessage() || data.bytes.isEmpty() || !_history) {
+	if (!canWriteMessage()
+		|| data.bytes.isEmpty()
+		|| !_history
+		|| (data.outdated && data.outdated())) {
 		return;
 	}
 
 	const auto withPaymentApproved = [=](int approved) {
-		if (data.outdated && data.outdated()) {
-			return;
-		}
 		auto copy = data;
 		copy.options.starsApproved = approved;
 		sendVoice(copy);
@@ -610,8 +629,8 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 	}
 }
 
-void HistoryWidget::send(Api::SendOptions options) {
-	if (!_history) {
+void HistoryWidget::send(Api::SendOptions options, bool withAiStyle) {
+	if (!_history || (withAiStyle && _aiRewrite->cancelActive())) {
 		return;
 	} else if (_editMsgId) {
 		saveEditMessage({});
@@ -635,6 +654,10 @@ void HistoryWidget::send(Api::SendOptions options) {
 		return;
 	}
 
+	options.fromStickerSet = ChatHelpers::HasEmojiFromPack(_field.data());
+	if (withAiStyle && interceptSendWithAiStyle(options)) {
+		return;
+	}
 	sendTextWithTags(
 		_field->getTextWithAppliedMarkdown(),
 		true,
@@ -852,7 +875,7 @@ void HistoryWidget::sendWithModifiers(Qt::KeyboardModifiers modifiers) {
 }
 
 void HistoryWidget::sendScheduled(Api::SendOptions initialOptions) {
-	if (!_list) {
+	if (!_list || _aiRewrite->cancelActive()) {
 		return;
 	}
 	const auto ignoreSlowmodeCountdown = true;
@@ -933,6 +956,7 @@ void HistoryWidget::joinChannel() {
 		updateControlsVisibility();
 		return;
 	} else if (!HistoryView::HandleChannelBarClick(
+			_joinChannel.data(),
 			_joinChannel.data(),
 			_history,
 			controller()->uiShow())) {
@@ -1337,19 +1361,11 @@ bool HistoryWidget::confirmSendingFiles(
 			_stash->takeFromBox(std::move(stashed));
 		}));
 	box->setCancelledCallback(crl::guard(this, [=] {
-		_field->setTextWithTags(text);
-		auto cursor = _field->textCursor();
-		cursor.setPosition(anchor);
-		if (position != anchor) {
-			cursor.setPosition(position, QTextCursor::KeepAnchor);
-		}
-		_field->setTextCursor(cursor);
-		if (Ui::InsertTextOnImageCancel(insertTextOnCancel)) {
-			_field->textCursor().insertText(insertTextOnCancel);
-		}
+		restoreFieldText(text, anchor, position, insertTextOnCancel);
 	}));
 	box->takeTextWithTagsRequests() | rpl::on_next([=](TextWithTags &&text) {
-		_field->setTextWithTags(std::move(text));
+		const auto length = int(text.text.size());
+		restoreFieldText(text, length, length, QString());
 	}, box->lifetime());
 
 	Window::ActivateWindow(controller());

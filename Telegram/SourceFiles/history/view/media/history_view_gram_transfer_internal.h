@@ -316,7 +316,7 @@ public:
 	[[nodiscard]] GramTransferHandover takeHandover();
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -437,7 +437,7 @@ public:
 	~GramTransferCommentPart();
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;

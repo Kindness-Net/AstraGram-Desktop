@@ -131,7 +131,7 @@ void NewsAd::markViewed() {
 		return;
 	}
 	_viewed = true;
-	_controller->session().sponsoredMessages().view(_ad.randomId);
+	_controller->session().sponsoredMessages().viewForNews(_ad.randomId);
 }
 
 void NewsAd::unloadHeavyPart() {
@@ -180,7 +180,7 @@ int NewsAd::resizeGetHeight(int newWidth) {
 }
 
 void NewsAd::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	const auto over = isOver();
@@ -224,7 +224,7 @@ void NewsAd::paintEvent(QPaintEvent *e) {
 			_userpicCache = QImage(image.size(), QImage::Format_ARGB32_Premultiplied);
 			_userpicCache.setDevicePixelRatio(image.devicePixelRatio());
 			_userpicCache.fill(Qt::transparent);
-			auto mask = Painter(&_userpicCache);
+			auto mask = QPainter(&_userpicCache);
 			mask.setBrush(Qt::white);
 			mask.setPen(Qt::NoPen);
 			mask.setRenderHint(QPainter::Antialiasing);

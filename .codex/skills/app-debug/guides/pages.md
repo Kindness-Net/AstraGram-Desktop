@@ -11,6 +11,6 @@
 | 媒体、编辑器和动态草稿 | 按 [业务指令](business.md) 打开正式入口，等待状态就绪后查询控件 |
 | 即时预览与独立聊天窗口 | 按 [运行指南](runtime.md#独立窗口) 打开，之后选择实际目标窗口 |
 
-Debug 设置页的手动路径为 Settings → AstraGram Preferences → Debug；编译为 `_DEBUG` 或 `Logs::DebugEnabled()` 时可见。页面索引随账号、功能开关和平台变化，先查询实际索引，不固定复用旧序号。
+Debug 设置页的手动路径为 Settings → AstraGram Preferences → Debug；编译为 `_DEBUG` 或 `Logs::DebugEnabled()` 时可见。页面索引随账号、功能开关和平台变化，操作前查询实际索引并使用本次返回的序号。
 
 导航结果表示当前界面位置；异步数据加载、业务完成和最终渲染分别核对。检查导航按钮的命中与输入传播时使用控件指令；业务入口直达页面用于状态和布局验证。

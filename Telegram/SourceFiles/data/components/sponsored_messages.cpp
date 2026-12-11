@@ -64,6 +64,12 @@ template <typename Fields>
 SponsoredMessages::SponsoredMessages(not_null<Main::Session*> session)
 : _session(session)
 , _clearTimer([=] { clearOldRequests(); }) {
+	ExtrasSettings::getInstance().disableAdsChanges(
+	) | rpl::filter([](bool disabled) {
+		return disabled;
+	}) | rpl::on_next([=] {
+		cancelNewsViews();
+	}, _newsViewLifetime);
 	Data::AmPremiumValue(
 		_session
 	) | rpl::on_next([=](bool premium) {
@@ -360,7 +366,6 @@ void SponsoredMessages::setLocalForDebug(not_null<History*> history) {
 				.buttonText = u"查看"_q,
 			},
 			.textWithEntities = { u"用于检查顶部广告条的布局与换行。"_q },
-			.history = history,
 			.link = u"https://example.invalid/extras-layout"_q,
 		},
 	});
@@ -550,6 +555,9 @@ void SponsoredMessages::parseForVideo(
 
 SponsoredForNews SponsoredMessages::parseForNews(
 		const MTPmessages_sponsoredMessages &list) const {
+	if (ExtrasSettings::getInstance().disableAds()) {
+		return {};
+	}
 	return list.match([&](const MTPDmessages_sponsoredMessages &data) {
 		_session->data().processUsers(data.vusers());
 		_session->data().processChats(data.vchats());
@@ -816,18 +824,42 @@ void SponsoredMessages::view(const FullMsgId &fullId) {
 }
 
 void SponsoredMessages::view(const QByteArray &randomId) {
+	sendView(randomId, false);
+}
+
+void SponsoredMessages::viewForNews(const QByteArray &randomId) {
+	if (!ExtrasSettings::getInstance().disableAds()) {
+		sendView(randomId, true);
+	}
+}
+
+void SponsoredMessages::cancelNewsViews() {
+	for (auto &[randomId, request] : _viewRequests) {
+		if (request.forNews && request.requestId) {
+			_session->api().request(base::take(request.requestId)).cancel();
+		}
+	}
+}
+
+void SponsoredMessages::sendView(const QByteArray &randomId, bool forNews) {
 	auto &request = _viewRequests[randomId];
 	if (request.requestId || TooEarlyForRequest(request.lastReceived)) {
 		return;
 	}
+	request.forNews = forNews;
 	request.requestId = _session->api().request(
 		MTPmessages_ViewSponsoredMessage(MTP_bytes(randomId))
-	).done([=] {
-		auto &request = _viewRequests[randomId];
-		request.lastReceived = crl::now();
-		request.requestId = 0;
-	}).fail([=] {
-		_viewRequests.remove(randomId);
+	).done([=](const MTPBool &, mtpRequestId id) {
+		const auto i = _viewRequests.find(randomId);
+		if (i != end(_viewRequests) && i->second.requestId == id) {
+			i->second.lastReceived = crl::now();
+			i->second.requestId = 0;
+		}
+	}).fail([=](const MTP::Error &, mtpRequestId id) {
+		const auto i = _viewRequests.find(randomId);
+		if (i != end(_viewRequests) && i->second.requestId == id) {
+			_viewRequests.erase(i);
+		}
 	}).send();
 }
 

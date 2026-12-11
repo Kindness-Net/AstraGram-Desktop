@@ -71,7 +71,9 @@ public:
 	void checkStickerLarge();
 	void checkStickerSmall();
 	[[nodiscard]] Image *getStickerSmall();
+	[[nodiscard]] Image *getStickerSmallNow();
 	[[nodiscard]] Image *getStickerLarge();
+	[[nodiscard]] Image *getStickerLargeNow();
 	void checkStickerLarge(not_null<FileLoader*> loader);
 
 	void setBytes(const QByteArray &bytes);
@@ -104,6 +106,8 @@ private:
 		QByteArray data);
 
 	[[nodiscard]] bool thumbnailEnoughForSticker() const;
+	[[nodiscard]] bool stickerSmallFromThumbnail() const;
+	[[nodiscard]] bool prepareStickerLarge();
 
 	// NB! Right now DocumentMedia can outlive Main::Session!
 	// In DocumentData::collectLocalData a shared_ptr is sent on_main.
@@ -118,6 +122,7 @@ private:
 	QByteArray _videoThumbnailBytes;
 	Fn<bool()> _localSourceValid;
 	Flags _flags;
+	bool _stickerLoading = false;
 
 };
 

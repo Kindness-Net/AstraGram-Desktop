@@ -25,7 +25,7 @@ class Element;
 } // namespace HistoryView
 
 class HistoryItem;
-class Painter;
+class QPainter;
 
 namespace Ui {
 
@@ -52,7 +52,7 @@ public:
 		Fn<int()> contentWidth;
 		Fn<int()> contentHeight;
 		Fn<ChatPaintContext(QRect)> preparePaintContext;
-		Fn<void(Painter&, not_null<HistoryView::Element*>, const ChatPaintContext&)> paintItem;
+		Fn<void(QPainter&, not_null<HistoryView::Element*>, const ChatPaintContext&)> paintItem;
 		Fn<QWidget*()> window;
 		Fn<int()> scrollTop;
 		Fn<int()> scrollTopMax;

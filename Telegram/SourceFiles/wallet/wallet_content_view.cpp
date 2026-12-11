@@ -188,7 +188,7 @@ void Content::setupContent() {
 		const auto left = Ui::CreateChild<Ui::RpWidget>(about);
 		left->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(left);
+			auto p = QPainter(left);
 			icon.paint(p, 0, 0, left->width());
 		}, left->lifetime());
 		left->resize(icon.size());

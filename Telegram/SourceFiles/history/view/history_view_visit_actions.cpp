@@ -376,14 +376,20 @@ Iv::Instance::ShownCallback VisitIvShownCallback(const QVariant &context) {
 	if (!event) {
 		return {};
 	}
-	const auto sender = base::make_weak(
-		&event->peer->session().api().feedEvents());
+	const auto source = FullMsgId(event->peer->id, event->msgId);
+	auto &events = event->peer->session().api().feedEvents();
+	const auto generation = events.passiveReportingGeneration();
+	if (!generation) {
+		return { source, {} };
+	}
+	const auto sender = base::make_weak(&events);
 	auto callback = [=](rpl::lifetime &window) {
-		if (const auto strong = sender.get()) {
+		if (const auto strong = sender.get();
+			strong && strong->passiveReportingGeneration() == generation) {
 			strong->addTimed(*event, WindowCloseDuration(window));
 		}
 	};
-	return { FullMsgId(event->peer->id, event->msgId), std::move(callback) };
+	return { source, std::move(callback) };
 }
 
 void ReportVisitPostLinkCopy(
@@ -447,22 +453,30 @@ void OpenVisitDocument(
 		open(nullptr);
 		return;
 	}
+	auto &events = event->peer->session().api().feedEvents();
+	const auto generation = events.passiveReportingGeneration();
+	if (!generation) {
+		open(nullptr);
+		return;
+	}
 	const auto expected = ExpectedShown(item, PhotoId(), document->id);
 	const auto audio = AudioMsgId(document, item->fullId());
 	const auto wasLive = LiveTrack(audio);
 	const auto wasShown = Displayed(Core::App().mediaViewShown(), expected);
-	const auto sender = base::make_weak(
-		&event->peer->session().api().feedEvents());
+	const auto sender = base::make_weak(&events);
 	open([=] {
-		if (const auto strong = sender.get()) {
+		if (const auto strong = sender.get();
+			strong && strong->passiveReportingGeneration() == generation) {
 			strong->add(*event);
 		}
 	});
 	const auto strong = sender.get();
-	if (!strong || wasLive) {
-		// A click on the playing track (pause, viewer) is not a new open.
+	// 点击已播放的音轨不会产生新的打开事件。
+	if (!strong || wasLive
+		|| strong->passiveReportingGeneration() != generation) {
 		return;
-	} else if (LiveTrack(audio)) {
+	}
+	if (LiveTrack(audio)) {
 		strong->addTimed(*event, PlayedDuration(audio));
 	} else if (!wasShown
 		&& Displayed(Core::App().mediaViewShown(), expected)) {

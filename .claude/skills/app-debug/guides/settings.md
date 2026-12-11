@@ -1,6 +1,6 @@
 # 设置读写
 
-`language.get <key>` 查询当前语言包编号、基础包编号、实际文案与英文原文；不切换语言或下载语言包。
+`language.get <key>` 查询当前语言包编号、基础包编号、实际文案与英文原文；查询只读当前语言包。
 翻译键使用源码中的完整名称，可核对内置覆盖与聊天术语是否生效。
 
 ## 主题创建器
@@ -36,10 +36,12 @@
 | `shadowBanIds` | 本地隐藏名单数组 |
 
 `settings.set <key> <value>` 修改单个完整键名，返回实际生效值。写入调用原有设置访问器，
-保留通知、缓存更新和保存流程；不会重建已有的隐身模式对象。
+保留通知、缓存更新和保存流程；已有的隐身模式对象继续沿用。
 
 `core.dialogsWithChatWidthRatio`、`core.dialogsNoChatWidthRatio` 和第三栏的 `core.tabbedSelectorSectionEnabled`、`core.thirdSectionInfoEnabled`、`core.thirdSectionExtendedBy`、`core.tabbedReplacedWithInfo`、`core.thirdColumnWidth` 对应当前活动聊天窗口的栏位状态。
 验证多窗口时，先用 `control.window` 选择窗口，再执行 `window.activation active`，随后读写这些键；切换栏位开关会同步更新布局。
+
+`core.sendSilentByDefault` 控制默认静音发送；显式发送选项与账号隐身静音策略按正式发送入口处理。
 
 `hideGroupCalls` 控制频道直播和群语音、视频通话入口，默认关闭；切换后即时刷新顶栏、资料页、通话提示栏、通话列表和会话头像角标，菜单重新打开时同步生效。
 
@@ -66,24 +68,24 @@ settings.keys session.autoDownload
 半径、倍率、音量等数值超出支持范围会返回错误；部分字体、窗口和渲染配置需重开页面或重启应用。
 `core.configScale` 保存界面缩放，重启后生效；`core.autoUpdate` 控制应用更新器。
 `messageFontSize` 为 11 至 24，默认 13；聊天设置页内滑动条入口 `extras/messageFontSize`，共用气泡预览 `extras/messagePreview`。
-拖动即时更新气泡正文及换行，松手保存并提示重启；重启后应用于消息正文、引用、媒体说明和富文本，不改变侧栏与输入框字号。
+拖动即时更新气泡正文及换行，松手保存并提示重启；重启后应用于消息正文、引用、媒体说明和富文本，侧栏与输入框字号维持不变。
 `core.soundOverrides` 接受六种提示音路径的完整对象，可先查询当前值再修改。
 语言、主题文件、密码、账号安全及服务器动态选项经 `page.list/open` 与控件命令操作，保留原生确认流程。
-已跳转到定制设置的实验选项使用对应定制键，不保留重复入口。
+已跳转到定制设置的实验选项使用对应定制键，旧入口随之移除。
 `theme.set <dark|light>` 切换主题并解除跟随系统；`theme.reset-background` 恢复默认壁纸。
 
 下载入口设置键为 `showDownloadsButtonInHeader`，默认显示；旧配置文件中的 `showDownloadsButtonInSearch` 自动迁移。
 
-横向标签固定为细下划线，跟随主题强调色；不再提供款式设置，不影响竖向导航或数值刻度。
+横向标签固定为跟随主题强调色的细下划线。
 
 自绘通知样式为 `notificationStyle`：0 卡片、1 叠放；切换时清空正在显示的通知，之后的通知按新样式出现。
 
 应用名称为 `customAppName`：修改主界面左上角和窗口标题，即时生效；合并连续空白，留空恢复默认名称。
 
 频道身份按钮为 `showSendAsButtonInMessageField`，归入“聊天 → 输入框元素”，默认显示。
-开关即时改变按钮和输入区占位，不改变当前发送身份；使用 `simulation.open send-as` 及 `--view alternate` 验证两套输入区。
+开关即时改变按钮和输入区占位，同时保留当前发送身份；使用 `simulation.open send-as` 及 `--view alternate` 验证两套输入区。
 
-附件菜单各项归入“聊天 → 附件菜单项”，默认全部显示：`showPhotoInAttachMenu`、`showFileInAttachMenu`、`showPollInAttachMenu`、`showTodoListInAttachMenu`、`showArticleInAttachMenu`、`showLocationInAttachMenu`、`showMusicInAttachMenu`，以及“录制消息”分组 `showRecordMessageInAttachMenu`；旧配置中的 `showMicrophoneButtonInMessageField` 自动迁移。开关只隐藏菜单项，聊天权限不允许的项仍按官方逻辑隐藏。
+附件菜单各项归入“聊天 → 附件菜单项”，默认全部显示：`showPhotoInAttachMenu`、`showFileInAttachMenu`、`showPollInAttachMenu`、`showTodoListInAttachMenu`、`showArticleInAttachMenu`、`showLocationInAttachMenu`、`showMusicInAttachMenu`，以及“录制消息”分组 `showRecordMessageInAttachMenu`；旧配置中的 `showMicrophoneButtonInMessageField` 自动迁移。开关只控制菜单项可见性，聊天权限不允许的项仍按官方逻辑隐藏。
 录制分组每次打开菜单都从折叠状态开始；聊天权限、录制设备、系统授权或通话占用不满足时，对应录制项置灰。
 
 频道邀请开关为 `showCommunityChannelInvite`，默认开启；确认或“不再显示”会关闭，取消只跳过本次启动。

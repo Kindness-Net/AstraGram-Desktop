@@ -682,7 +682,7 @@ Widget::MediaControlLayout Widget::mediaControlLayout(
 	return { threeDots, plus, radial, layoutSwitch };
 }
 
-void Widget::paintMediaControls(Painter &p, QPoint topLeft) {
+void Widget::paintMediaControls(QPainter &p, QPoint topLeft) {
 	for (const auto &geo : _article->mediaBlockGeometries()) {
 		if (geo.visibleMediaRect.isEmpty()) {
 			continue;
@@ -739,7 +739,7 @@ void Widget::paintMediaControls(Painter &p, QPoint topLeft) {
 	}
 }
 
-void Widget::paintButtonRowControls(Painter &p, QPoint topLeft) {
+void Widget::paintButtonRowControls(QPainter &p, QPoint topLeft) {
 	for (const auto &rect : _article->buttonRowControlRects()) {
 		Markdown::PaintRoundButton(
 			p,

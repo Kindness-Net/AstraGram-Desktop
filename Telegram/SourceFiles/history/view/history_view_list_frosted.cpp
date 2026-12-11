@@ -17,7 +17,7 @@ std::unique_ptr<ExtrasUi::FloatingSurfaceHost> SetupListFrostedBackground(
 	auto result = std::make_unique<ExtrasUi::FloatingSurfaceHost>(
 		root,
 		[=, paint = std::move(descriptor.paintBackground)](
-				Painter &p,
+				QPainter &p,
 				QRect area) {
 			if (scroll->isHidden() || !paint(p, area)) {
 				return false;

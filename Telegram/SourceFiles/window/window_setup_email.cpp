@@ -33,7 +33,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/sent_code_field.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/window_controller.h"
@@ -45,6 +44,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 #include "styles/style_window.h"
+
+#include <QtGui/QPainter>
 
 namespace Window {
 namespace {
@@ -528,7 +529,7 @@ rpl::producer<> SetupEmailConfirmWidget::confirmations() const {
 }
 
 void SetupEmailConfirmWidget::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	if (_showAnimation) {
 		_showAnimation->paintContents(p);

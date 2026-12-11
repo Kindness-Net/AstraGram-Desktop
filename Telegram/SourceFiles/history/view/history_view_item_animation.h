@@ -2,7 +2,7 @@
 
 #include "ui/effects/animations.h"
 
-class Painter;
+class QPainter;
 
 namespace Ui {
 struct ChatPaintContext;
@@ -22,14 +22,14 @@ struct ItemRevealState {
 [[nodiscard]] float64 ItemExpansionProgress(float64 progress);
 [[nodiscard]] float64 ItemRevealOpacity(float64 progress);
 void PaintItemReveal(
-	Painter &p,
+	QPainter &p,
 	QRect bounds,
 	QRect clip,
 	ItemRevealState state,
 	int bottom,
-	Fn<void(Painter&, int)> paint);
+	Fn<void(QPainter&, int)> paint);
 void PaintRevealingItem(
-	Painter &p,
+	QPainter &p,
 	not_null<Element*> view,
 	const Ui::ChatPaintContext &context,
 	ItemRevealState state,

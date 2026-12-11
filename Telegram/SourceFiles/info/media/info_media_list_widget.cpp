@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "base/weak_ptr.h"
 #include "boxes/delete_messages_box.h"
-#include "boxes/peer_list_controllers.h"
 #include "boxes/sticker_set_box.h" // StickerPremiumMark
 #include "core/application.h"
 #include "core/click_handler_types.h"
@@ -60,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_controller.h" // ...TogglePinnedToast.
 #include "media/stories/media_stories_share.h" // PrepareShareBox.
 #include "media/stories/media_stories_stealth.h"
+#include "menu/menu_item_download_files.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/delete_message_context_action.h"
@@ -261,6 +261,24 @@ void ListWidget::start() {
 		) | rpl::on_next([this] {
 			restart();
 		}, lifetime());
+
+		if (dynamic_cast<Provider*>(_provider.get())
+			|| globalMediaProvider()) {
+			session().data().itemViewRefreshRequest(
+			) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+				const auto layout = _provider->lookupLayout(item);
+				if (!layout
+					|| layout->getItem() != item
+					|| !LayoutAvailabilityChanged(layout)) {
+					return;
+				}
+				_contextMenu = nullptr;
+				_scrollTopState = ListScrollTopState();
+				_zoom = std::make_unique<ListZoom>(this);
+				restart();
+				update();
+			}, lifetime());
+		}
 
 		if (_provider->type() == Type::File) {
 			// For downloads manager.
@@ -1390,7 +1408,7 @@ bool ListWidget::eventHook(QEvent *e) {
 }
 
 void ListWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (_zoom->paint(p)) {
 		return;
@@ -1569,6 +1587,9 @@ void ListWidget::showContextMenu(
 		}
 	}
 
+	const auto saveAsSelection = (_selected.size() > 1)
+		&& (overSelected == SelectionState::OverSelectedItems
+			|| isSelectedItem(_selected.find(item)));
 	const auto canDeleteAll = [&] {
 		return ranges::none_of(_selected, [](auto &&item) {
 			return !item.second.canDelete;
@@ -1666,7 +1687,7 @@ void ListWidget::showContextMenu(
 					std::move(handler),
 					&st::menuIconShowInFolder);
 			}
-			if (_provider->allowSaveFileAs(item, document)) {
+			if (!saveAsSelection && _provider->allowSaveFileAs(item, document)) {
 				HistoryView::AddSaveDocumentAction(
 					Ui::Menu::CreateAddActionCallback(_contextMenu),
 					item,
@@ -1684,6 +1705,26 @@ void ListWidget::showContextMenu(
 				},
 				&st::menuIconCopy);
 		}
+	}
+	if (saveAsSelection && document && _provider->allowSaveFileAs(item, document)) {
+		auto ids = [&] {
+			auto result = std::vector<FullMsgId>();
+			result.reserve(_selected.size());
+			for (const auto &[selected, state] : _selected) {
+				const auto media = selected->media();
+				const auto document = media ? media->document() : nullptr;
+				if (!document || !_provider->allowSaveFileAs(selected, document)) {
+					return std::vector<FullMsgId>();
+				}
+				result.push_back(selected->fullId());
+			}
+			return result;
+		}();
+		Menu::AddSaveSelectedFilesAction(
+			_contextMenu.get(),
+			_controller->parentController(),
+			std::move(ids),
+			crl::guard(this, [=] { clearSelected(); }));
 	}
 	if (overSelected == SelectionState::OverSelectedItems) {
 		if (canToggleStoryPinAll()) {

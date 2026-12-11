@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_view.h"
 #include "media/view/media_view_group_thumbs.h"
 #include "platform/platform_specific.h"
+#include "ui/gl/gl_window.h"
 #include "ui/widgets/rp_window.h"
 
 #include <QtCore/QVariant>
@@ -66,6 +67,14 @@ void OverlayWidget::refreshScreenshotProtection(bool carry) {
 		}
 	}
 	applyScreenshotProtection();
+#ifdef Q_OS_MACOS
+	if (!was
+		&& _screenshotProtected
+		&& !isHidden()
+		&& _wrap->backend() == Ui::GL::Backend::OpenGL) {
+		Platform::FlushWindowScreenshotProtection();
+	}
+#endif // Q_OS_MACOS
 	if (_screenshotProtected
 		&& _smtcSink
 		&& _smtcDocument

@@ -785,7 +785,7 @@ void ActionButton::paintEvent(QPaintEvent *e) {
 	if (_shown <= 0.) {
 		return;
 	}
-	Painter p(this);
+	auto p = QPainter(this);
 	p.setOpacity(_shown);
 
 	// 图标与圆底同色：暗色纯白，亮色深灰，悬停时圆底加深。
@@ -915,7 +915,7 @@ void Notification::replyCancel() {
 void Notification::paintEvent(QPaintEvent *e) {
 	repaintText();
 
-	Painter p(this);
+	auto p = QPainter(this);
 	p.setClipRect(e->rect());
 
 	// 叠放收起时后排只画缩窄的底板，内容随展开淡入。
@@ -1038,7 +1038,7 @@ void Notification::repaintText() {
 	if (_cache.isNull()) {
 		return;
 	}
-	Painter p(&_cache);
+	auto p = QPainter(&_cache);
 	const auto adjusted = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
 	const auto skip = (adjusted - st::emojiSize + 1) / 2;
 	const auto margin = QMargins{ skip, skip, skip, skip };
@@ -1051,7 +1051,7 @@ void Notification::repaintText() {
 	update();
 }
 
-void Notification::paintTitle(Painter &p) {
+void Notification::paintTitle(QPainter &p) {
 	p.setPen(st::dialogsNameFg);
 	p.setFont(st::semiboldFont);
 	_titleCache.draw(p, {
@@ -1080,7 +1080,7 @@ void Notification::paintTitle(Painter &p) {
 		size));
 }
 
-void Notification::paintText(Painter &p) {
+void Notification::paintText(QPainter &p) {
 	p.setPen(st::dialogsTextFg);
 	p.setFont(st::dialogsTextFont);
 	_textCache.draw(p, {
@@ -1117,7 +1117,7 @@ void Notification::updateNotifyDisplay() {
 	img.fill(Qt::transparent);
 
 	{
-		Painter p(&img);
+		auto p = QPainter(&img);
 
 		if (!options.hideNameAndPhoto) {
 			if (_fromScheduled && _history->peer->isSelf()) {
@@ -1275,7 +1275,7 @@ void Notification::updatePeerPhoto() {
 
 	const auto outerWidth = width();
 	const auto size = _layout.photoSize;
-	Painter p(&_cache);
+	auto p = QPainter(&_cache);
 	p.setCompositionMode(QPainter::CompositionMode_Clear);
 	p.fillRect(
 		style::rtlrect(
@@ -1588,7 +1588,7 @@ void HideAllButton::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void HideAllButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	p.setClipRect(e->rect());
 	Card::paintHideAllChip(p, rect(), _mouseOver);
 }

@@ -685,7 +685,7 @@ QTransform SendingHistoryRow::surfaceTransform(crl::time now) const {
 
 void SendingHistoryRow::paintSurface() {
 	const auto scope = WindowPaletteScope(this);
-	auto p = Painter(_surface.get());
+	auto p = QPainter(_surface.get());
 	const auto now = crl::now();
 	if (!_started) {
 		_started = now;
@@ -796,7 +796,7 @@ void SendingHistoryRow::paintSurface() {
 }
 
 void SendingHistoryRow::paintAvatar(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		float64 cutout,
 		float64 swap) {
@@ -842,7 +842,7 @@ void SendingHistoryRow::paintAvatar(
 }
 
 void SendingHistoryRow::paintTexts(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		const SendingRowSettleTarget &target,
 		const SendingRowSettleProgress &progress) {
@@ -966,7 +966,7 @@ void SendingHistoryRow::paintTexts(
 }
 
 void SendingHistoryRow::paintSettleAmount(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		const SendingRowSettleTarget &target,
 		const SendingRowSettleProgress &progress,
@@ -1037,7 +1037,7 @@ void SendingHistoryRow::paintSettleAmount(
 }
 
 void SendingHistoryRow::paintItemAmount(
-		Painter &p,
+		QPainter &p,
 		const SendingRowSettleProgress &progress,
 		crl::time now) {
 	const auto &text = _settle ? _settle->text : _text;
@@ -1062,7 +1062,7 @@ void SendingHistoryRow::paintItemAmount(
 	draw(text.minor, place.minor, st::walletRowAmountMinorLabel);
 }
 
-void SendingHistoryRow::paintChip(Painter &p) {
+void SendingHistoryRow::paintChip(QPainter &p) {
 	const auto &padding = st::walletRowPadding;
 	const auto outer = std::max(width() - padding.left() - padding.right(), 0);
 	const auto origin = QPoint(

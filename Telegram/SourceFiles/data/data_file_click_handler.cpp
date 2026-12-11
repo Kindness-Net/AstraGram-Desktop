@@ -98,7 +98,7 @@ void DocumentSaveClickHandler::Save(
 		// If we call file dialog synchronously, it will stop
 		// background thread timers from working which would
 		// stop audio playback in voice chats / live streams.
-		if (mode != Mode::ToNewFile && data->saveFromData()) {
+		if (mode != Mode::ToNewFile && data->saveFromDataSilent()) {
 			if (started) {
 				started();
 			}
@@ -112,11 +112,15 @@ void DocumentSaveClickHandler::Save(
 		const auto filename = filepath.isEmpty()
 			? QString()
 			: fileinfo.fileName();
+		const auto weak = base::make_weak(&data->session());
 		const auto savename = DocumentFileNameForSave(
 			data,
 			(mode == Mode::ToNewFile),
 			filename,
 			filedir);
+		if (!weak) {
+			return;
+		}
 		if (!savename.isEmpty()) {
 			data->save(origin, savename, LoadFromCloudOrLocal, false,
 				mode != Mode::ToNewFile && Core::App().canSaveFileWithoutAskingForPath());

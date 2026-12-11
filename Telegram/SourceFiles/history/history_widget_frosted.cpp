@@ -24,7 +24,7 @@ void HistoryWidget::setupFrostedBackground() {
 	});
 	_floatingSurfaceHost = std::make_unique<ExtrasUi::FloatingSurfaceHost>(
 		this,
-		[=](Painter &p, QRect area) {
+		[=](QPainter &p, QRect area) {
 			if (!_list || _scroll->isHidden() || _firstLoadRequest
 				|| _showAnimation || hasPendingResizedItems()) {
 				return false;
@@ -51,7 +51,7 @@ void HistoryWidget::setupFrostedBackground() {
 		});
 	_composeSurface->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
-		auto p = Painter(_composeSurface.data());
+		auto p = QPainter(_composeSurface.data());
 		p.translate(-_composeSurface->pos());
 		drawField(p, clip.translated(_composeSurface->pos()));
 	}, _composeSurface->lifetime());

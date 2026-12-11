@@ -27,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/tabs/adapters/info_profile_tab_media.h"
 #include "info/profile/tabs/info_profile_tabs_host.h"
 #include "info/profile/info_profile_actions.h"
-#include "info/info_flexible_scroll.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
@@ -87,6 +86,12 @@ struct ExperimentalOption {
 	const char *id;
 	tr::phrase<> title;
 	const tr::phrase<> *description = nullptr;
+};
+
+const auto kFastButtonsOption = ExperimentalOption{
+	kOptionFastButtonsMode,
+	tr::extras_ExperimentalFastButtonsMode,
+	&tr::extras_ExperimentalFastButtonsModeDescription,
 };
 
 struct ResolvedReferrer {
@@ -316,7 +321,7 @@ void SetupCopyDeepLink(
 	return button;
 }
 
-void AddOption(
+not_null<Ui::VerticalLayout*> AddOption(
 		not_null<Window::Controller*> window,
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::VerticalLayout*> container,
@@ -400,9 +405,10 @@ void AddOption(
 			}
 		}, inner->lifetime());
 	}
+	return inner;
 }
 
-void AddFavoriteLinkButton(
+not_null<Ui::VerticalLayout*> AddFavoriteLinkButton(
 		not_null<Window::Controller*> window,
 		not_null<Ui::VerticalLayout*> container,
 		Fn<void(const QString&, not_null<QWidget*>)> registerHighlight) {
@@ -426,6 +432,7 @@ void AddFavoriteLinkButton(
 		std::move(label),
 		st::settingsButtonNoIcon);
 	AddCardDescription(inner, tr::extras_ExperimentalFolderFavoriteLinkDescription());
+	button->setObjectName(u"experimental/"_q + option->id());
 	button->setClickedCallback([=] {
 		window->show(Box(Window::EditFolderFavoriteLinkBox));
 	});
@@ -435,6 +442,7 @@ void AddFavoriteLinkButton(
 	}
 
 	SetupCopyDeepLink(window, button, option->id());
+	return inner;
 }
 
 struct Category {
@@ -457,8 +465,6 @@ std::vector<Category> experimentalCategories() {
 				{ kOptionAutoScrollInactiveChat, tr::extras_ExperimentalAutoScrollInactiveChat,
 					&tr::extras_ExperimentalAutoScrollInactiveChatDescription },
 				{ kModerateCommonGroups, tr::extras_ExperimentalModerateCommonGroups },
-				{ Info::kClassicProfileScroll, tr::extras_ExperimentalClassicProfileScroll,
-					&tr::extras_ExperimentalClassicProfileScrollDescription },
 			}
 		},
 		{
@@ -587,8 +593,7 @@ const auto kSearchMeta = Builder::BuildHelper({
 		}
 	}
 	if (base::options::lookup<bool>(kOptionFastButtonsMode).value()) {
-		add({ kOptionFastButtonsMode, tr::extras_ExperimentalFastButtonsMode,
-			&tr::extras_ExperimentalFastButtonsModeDescription }, QString());
+		add(kFastButtonsOption, tr::extras_ExperimentalCategoryOther(tr::now));
 	}
 	builder.add(nullptr, [] {
 		return Builder::SearchEntry{
@@ -634,12 +639,10 @@ void SetupExperimental(
 			wrap->hide(anim::type::normal);
 		});
 	}
-	const auto categories = experimentalCategories();
-
 	const auto addOption = [&](
 			not_null<Ui::VerticalLayout*> inner,
 			const ExperimentalOption &entry) {
-		return AddOption(
+		AddOption(
 			window,
 			controller,
 			inner,
@@ -650,37 +653,20 @@ void SetupExperimental(
 			rpl::duplicate(reloadOptionsRequests),
 			registerHighlight);
 	};
-	const auto addCategory = [&](
-			const QString &title,
-			auto &&fill) {
-		AddCardTitle(container, rpl::single(title));
+	for (const auto &category : experimentalCategories()) {
+		AddCardTitle(container, rpl::single(category.title));
 		const auto inner = AddCardGroup(container);
-		fill(inner);
-	};
-
-	for (const auto &category : categories) {
-		addCategory(category.title, [&](
-				not_null<Ui::VerticalLayout*> inner) {
-			for (const auto &entry : category.options) {
-				addOption(inner, entry);
-			}
-		});
+		for (const auto &entry : category.options) {
+			addOption(inner, entry);
+		}
 	}
 
-	addCategory(tr::extras_ExperimentalCategoryOther(tr::now), [&](
-			not_null<Ui::VerticalLayout*> inner) {
-		if (base::options::lookup<bool>(kOptionFastButtonsMode).value()) {
-			addOption(inner, {
-				kOptionFastButtonsMode,
-				tr::extras_ExperimentalFastButtonsMode,
-				&tr::extras_ExperimentalFastButtonsModeDescription,
-			});
-		}
-		AddFavoriteLinkButton(
-			window,
-			inner,
-			registerHighlight);
-	});
+	AddCardTitle(container, tr::extras_ExperimentalCategoryOther());
+	const auto other = AddCardGroup(container);
+	if (base::options::lookup<bool>(kOptionFastButtonsMode).value()) {
+		addOption(other, kFastButtonsOption);
+	}
+	AddFavoriteLinkButton(window, other, registerHighlight);
 }
 
 } // namespace
@@ -710,6 +696,50 @@ Experimental::Experimental(
 }
 
 Experimental::~Experimental() = default;
+
+PreviewRow Experimental::BuildPreview(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		const QString &controlId) {
+	const auto prefix = u"experimental/"_q;
+	if (!controlId.startsWith(prefix)
+		|| controlId.size() == prefix.size()) {
+		return {};
+	}
+	const auto window = &controller->window();
+	const auto optionId = controlId.mid(prefix.size()).toLatin1();
+	const auto buildOption = [&](const ExperimentalOption &entry) {
+		return AddOption(
+			window,
+			controller,
+			container,
+			entry,
+			nullptr,
+			nullptr,
+			nullptr).get();
+	};
+	for (const auto &category : experimentalCategories()) {
+		for (const auto &entry : category.options) {
+			if (optionId == entry.id) {
+				return { buildOption(entry), category.title };
+			}
+		}
+	}
+	if (optionId == Window::kOptionFolderFavoriteLink) {
+		return {
+			AddFavoriteLinkButton(window, container, nullptr).get(),
+			tr::extras_ExperimentalCategoryOther(tr::now),
+		};
+	}
+	if (optionId == kOptionFastButtonsMode
+		&& base::options::lookup<bool>(kOptionFastButtonsMode).value()) {
+		return {
+			buildOption(kFastButtonsOption),
+			tr::extras_ExperimentalCategoryOther(tr::now),
+		};
+	}
+	return {};
+}
 
 rpl::producer<QString> Experimental::title() {
 	return tr::lng_settings_experimental();

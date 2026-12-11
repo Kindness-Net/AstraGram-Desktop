@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QTimer>
 
+class QPainter;
+
 namespace style {
 struct ComposeIcons;
 } // namespace style
@@ -153,7 +155,7 @@ private:
 	void inlineResultsDone(const MTPmessages_BotResults &result);
 
 	void updateSelected();
-	void paintInlineItems(Painter &p, QRect clip);
+	void paintInlineItems(QPainter &p, QRect clip);
 	void refreshIcons();
 	[[nodiscard]] std::vector<StickerIcon> fillIcons();
 

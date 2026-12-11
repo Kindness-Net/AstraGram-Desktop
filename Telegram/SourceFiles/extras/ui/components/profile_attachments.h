@@ -1,5 +1,7 @@
 #pragma once
 
+class UserData;
+
 namespace Ui {
 class VerticalLayout;
 } // namespace Ui
@@ -9,6 +11,10 @@ class Controller;
 } // namespace Info
 
 namespace Extras::Profile {
+
+void setupSecurityWarning(
+	not_null<::Ui::VerticalLayout*> layout,
+	not_null<UserData*> user);
 
 // 收藏来源仅展示来源音乐，不混入当前用户的频道和风险提示。
 void setupAttachments(

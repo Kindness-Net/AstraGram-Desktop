@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "boxes/report_messages_box.h"
+#include "boxes/sticker_creator_box.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/core_screenshot_protection.h"
@@ -315,6 +316,39 @@ void OverlayWidget::fillContextMenuActions(
 				[=] { copyMedia(); },
 				&st::menuIconCopy);
 		}
+	}
+	const auto messageMedia = _message ? _message->media() : nullptr;
+	const auto invoice = messageMedia ? messageMedia->invoice() : nullptr;
+	const auto photoImage = (_photo && !_photo->hasVideo() && _photoMedia)
+		? _photoMedia->image(Data::PhotoSize::Large)
+		: nullptr;
+	const auto fileImage = _document
+		&& _document->isImage()
+		&& !_document->isAnimation()
+		&& !_document->sticker()
+		&& !_staticContent.isNull()
+		&& !_blurred;
+	if ((photoImage || fileImage)
+		&& !hasCopyMediaRestriction()
+		&& !(invoice && invoice->isPaidMedia)
+		&& !(messageMedia && messageMedia->ttlSeconds())) {
+		const auto image = photoImage ? photoImage->original() : _staticContent;
+		const auto rotation = finalContentRotation();
+		const auto create = [=, this] {
+			if (showCopyMediaRestriction()) {
+				return;
+			}
+			if (const auto window = findWindow()) {
+				const auto show = window->uiShow();
+				auto original = transformShownContent(image, rotation);
+				close();
+				Api::CreateStickerFromImage(show, std::move(original));
+			}
+		};
+		addAction(
+			tr::lng_stickers_create_new(tr::now),
+			create,
+			&st::mediaMenuIconStickers);
 	}
 	if ((_photo && _photo->hasAttachedStickers())
 		|| (_document && _document->hasAttachedStickers())) {
@@ -1998,7 +2032,7 @@ bool OverlayWidget::filterApplicationEvent(
 			return true;
 		}
 	}
-	if (type == QEvent::ShortcutOverride) {
+	if (type == QEvent::ShortcutOverride && isActive()) {
 		const auto event = static_cast<QKeyEvent*>(e.get());
 		const auto key = LayoutIndependentKey(event);
 		const auto ctrl = event->modifiers().testFlag(Qt::ControlModifier);

@@ -194,13 +194,11 @@ void OverlayWidget::startStreamingPlayer(
 	Expects(_streamed != nullptr);
 
 	const auto &player = _streamed->instance.player();
-	if (player.playing()) {
-		if (!_streamed->withSound) {
+	if (!_streamed->withSound && player.playing()) {
+		if (!startStreaming.seekToStartTime) {
 			markStreamedReady();
 			return;
 		}
-		pipClosing();
-		_pip = nullptr;
 	} else if (!player.paused() && !player.finished() && !player.failed()) {
 		pipClosing();
 		_pip = nullptr;

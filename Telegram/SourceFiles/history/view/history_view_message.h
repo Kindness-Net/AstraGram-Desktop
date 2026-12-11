@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_article.h"
 #include "ui/effects/animations.h"
 
+class QPainter;
 class HistoryItem;
 struct HistoryMessageEdited;
 struct HistoryMessageForwarded;
@@ -193,6 +194,8 @@ public:
 		Element *replacing);
 	~Message();
 
+	[[nodiscard]] Ui::BubbleRounding countBubbleRounding() const;
+
 	void clickHandlerPressedChanged(
 		const ClickHandlerPtr &handler,
 		bool pressed) override;
@@ -204,7 +207,7 @@ public:
 
 	int marginTop() const override;
 	int marginBottom() const override;
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, PaintContext context) const override;
 	PointState pointState(QPoint point) const override;
 	TextState textState(
 		QPoint point,
@@ -218,7 +221,7 @@ public:
 		QPoint position,
 		int delta) const override;
 	void drawInfo(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int right,
 		int bottom,
@@ -281,7 +284,7 @@ public:
 	bool displayRightActionComments() const;
 	std::optional<QSize> rightActionSize() const override;
 	void drawRightAction(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int left,
 		int top,
@@ -362,7 +365,7 @@ private:
 		QPoint point,
 		QPoint textOrigin) const;
 	void paintLinkRipple(
-		Painter &p,
+		QPainter &p,
 		const ClickHandlerPtr &handler,
 		QRect linkRect,
 		QPoint textPosition) const;
@@ -385,51 +388,51 @@ private:
 	void toggleSummaryHeaderRipple(bool pressed);
 
 	void paintCommentsButton(
-		Painter &p,
+		QPainter &p,
 		QRect &g,
 		const PaintContext &context) const;
 	void paintFromName(
-		Painter &p,
+		QPainter &p,
 		QRect &trect,
 		const PaintContext &context) const;
 	void paintFromNameVerification(
-		Painter &p,
+		QPainter &p,
 		DocumentId iconId,
 		QPoint position,
 		QColor color,
 		crl::time now) const;
 	void paintEphemeralBadge(
-		Painter &p,
+		QPainter &p,
 		QRect &trect,
 		const PaintContext &context) const;
 	void paintTopicButton(
-		Painter &p,
+		QPainter &p,
 		QRect &trect,
 		const PaintContext &context) const;
 	void paintForwardedInfo(
-		Painter &p,
+		QPainter &p,
 		QRect &trect,
 		const PaintContext &context) const;
 	void paintReplyInfo(
-		Painter &p,
+		QPainter &p,
 		QRect &trect,
 		const PaintContext &context) const;
 	void paintSummaryHeaderInfo(
-		Painter &p,
+		QPainter &p,
 		QRect &trect,
 		const PaintContext &context) const;
 	// This method draws "via @bot" if it is not painted
 	// in forwarded info or in from name.
 	void paintViaBotIdInfo(
-		Painter &p,
+		QPainter &p,
 		QRect &trect,
 		const PaintContext &context) const;
 	void paintText(
-		Painter &p,
+		QPainter &p,
 		QRect &trect,
 		const PaintContext &context) const;
 	void paintRichText(
-		Painter &p,
+		QPainter &p,
 		not_null<HistoryMessageRichPage*> rich,
 		QRect rect,
 		const PaintContext &context) const;
@@ -474,11 +477,11 @@ private:
 	[[nodiscard]] auto countRichPageBubbleEdges() const
 	-> Iv::Markdown::MarkdownArticleBubbleEdges;
 	[[nodiscard]] bool richPageInfoRow() const;
-	QRect countGeometry(bool finalWidth = false, int layoutWidth = 0) const;
+	[[nodiscard]] QRect countGeometry() const override;
+	[[nodiscard]] QRect countGeometry(bool finalWidth, int layoutWidth) const;
 	[[nodiscard]] Ui::BubbleRounding countMessageRounding() const;
 	[[nodiscard]] Ui::BubbleRounding countBubbleRounding(
 		Ui::BubbleRounding messageRounding) const;
-	[[nodiscard]] Ui::BubbleRounding countBubbleRounding() const;
 
 	int resizeContentGetHeight(int newWidth);
 	QSize performCountOptimalSize() override;
@@ -511,7 +514,7 @@ private:
 
 	void ensureSummarizeButton() const;
 	void paintSummarize(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		bool right,
@@ -559,11 +562,12 @@ private:
 	[[nodiscard]] int bubbleTransitionHeight(int newWidth, int finalHeight);
 	void bubbleTransitionCallback();
 	void paintBubbleTransitionText(
-		Painter &p,
+		QPainter &p,
 		QRect trect,
 		const PaintContext &context) const;
 
 	void refreshRightBadge();
+	[[nodiscard]] int fromNameMaxWidth() const;
 	[[nodiscard]] int rightBadgeWidth() const;
 	void validateFromNameText(PeerData *from) const;
 	void ensureFromNameStatusLink(not_null<PeerData*> peer) const;

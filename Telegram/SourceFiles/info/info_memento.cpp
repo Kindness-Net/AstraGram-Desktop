@@ -433,14 +433,15 @@ object_ptr<Window::SectionWidget> Memento::createWidget(
 object_ptr<Ui::LayerWidget> Memento::createLayer(
 		not_null<Window::SessionController*> controller,
 		const QRect &geometry) {
-	if (opensLayer(geometry)) {
+	if (opensLayer(geometry)
+		&& !LayerForbidden(controller, content()->section())) {
 		return object_ptr<LayerWidget>(controller, this);
 	}
 	return nullptr;
 }
 
 bool Memento::opensLayer(const QRect &geometry) const {
-	if (content()->section().type() == Section::Type::Settings) {
+	if (useFullWidth()) {
 		return false;
 	}
 	// A layer would leave the dying thread's section in the main column.

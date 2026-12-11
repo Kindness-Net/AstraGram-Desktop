@@ -838,7 +838,7 @@ void GramTransferCardPart::paintReveal(
 }
 
 void GramTransferCardPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {

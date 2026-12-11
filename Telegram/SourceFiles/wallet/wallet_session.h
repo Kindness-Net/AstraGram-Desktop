@@ -861,6 +861,8 @@ public:
 	void debugApplyLists(
 		const MTPwallet_Transactions &transactions,
 		const MTPwallet_NftItems &collectibles);
+	void debugSetStakingInfo(std::optional<StakingInfo> info);
+	[[nodiscard]] const std::optional<StakingInfo> &debugStakingInfo() const;
 #endif
 
 	void startPolling();
@@ -1405,6 +1407,7 @@ private:
 	rpl::event_stream<> _listsStateUpdates;
 #ifdef _DEBUG
 	int _debugClearedPollingCount = 0;
+	std::optional<StakingInfo> _debugStakingInfo;
 #endif // _DEBUG
 
 	int _pollingCount = 0;

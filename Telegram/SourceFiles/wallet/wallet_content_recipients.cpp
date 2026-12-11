@@ -1,5 +1,7 @@
 #include "wallet/wallet_content_internal.h"
 
+#include "ui/painter.h"
+
 namespace Wallet {
 using namespace ContentDetails;
 
@@ -466,13 +468,13 @@ QString TonNameResultRow::generateShortName() {
 
 PaintRoundImageCallback TonNameResultRow::generatePaintUserpicCallback(
 		bool forceRound) {
-	return [](Painter &p, int x, int y, int outerWidth, int size) {
+	return [](QPainter &p, int x, int y, int outerWidth, int size) {
 		Ui::EmptyUserpic::PaintCurrency(p, x, y, outerWidth, size);
 	};
 }
 
 void TonNameResultRow::paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -485,7 +487,7 @@ void TonNameResultRow::paintStatusText(
 		: font->elided(_address, availableWidth, Qt::ElideMiddle);
 	p.setFont(font);
 	p.setPen(selected ? st.statusFgOver : st.statusFg);
-	p.drawTextLeft(x, y, outerWidth, text);
+	Ui::DrawTextLeft(p, x, y, outerWidth, text);
 }
 
 TonNameResultController::TonNameResultController(

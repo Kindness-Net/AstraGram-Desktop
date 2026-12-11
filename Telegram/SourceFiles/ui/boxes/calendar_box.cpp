@@ -61,7 +61,7 @@ protected:
 	void onStateChanged(State was, StateChangeSource source) override;
 
 private:
-	void paintSelect(Painter &p);
+	void paintSelect(QPainter &p);
 
 	const bool _chip = false;
 	const style::CalendarColors &_styleColors;
@@ -105,7 +105,7 @@ void HeaderButton::onStateChanged(State was, StateChangeSource source) {
 }
 
 void HeaderButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	if (!_chip) {
 		paintSelect(p);
 		return;
@@ -122,7 +122,7 @@ void HeaderButton::paintEvent(QPaintEvent *e) {
 	p.drawText(rect(), _text, style::al_center);
 }
 
-void HeaderButton::paintSelect(Painter &p) {
+void HeaderButton::paintSelect(QPainter &p) {
 	if (isOver()) {
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
@@ -135,7 +135,8 @@ void HeaderButton::paintSelect(Painter &p) {
 	const auto &padding = st::calendarSelectPadding;
 	p.setFont(st::calendarSelectFont);
 	p.setPen(_styleColors.titleTextColor);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		padding.left(),
 		(height() - st::calendarSelectFont->height) / 2,
 		width(),
@@ -295,8 +296,12 @@ void CalendarBox::Context::applyMonth(const QDate &month, bool forced) {
 	_daysShift = DaysShiftForMonth(month, _min, _firstDayOfWeek);
 	_rowsCount = RowsCountForMonth(month, _min, _max, _firstDayOfWeek);
 	_highlightedIndex = month.daysTo(_highlighted);
-	_minDayIndex = _min.isNull() ? INT_MIN : month.daysTo(_min);
-	_maxDayIndex = _max.isNull() ? INT_MAX : month.daysTo(_max);
+	_minDayIndex = _min.isNull()
+		? std::numeric_limits<int>::min()
+		: month.daysTo(_min);
+	_maxDayIndex = _max.isNull()
+		? std::numeric_limits<int>::max()
+		: month.daysTo(_max);
 	const auto shift = was.isNull() ? 0 : month.daysTo(was);
 	auto updated = false;
 	const auto update = [&](const QDate &date, int &index) {
@@ -543,7 +548,8 @@ private:
 
 	Fn<void(QDate)> _dateChosenCallback;
 
-	static constexpr auto kEmptySelection = INT_MIN / 2;
+	static constexpr auto kEmptySelection
+		= std::numeric_limits<int>::min() / 2;
 	int _selected = kEmptySelection;
 	int _pressed = kEmptySelection;
 	bool _pointerCursor = false;
@@ -1066,7 +1072,7 @@ private:
 	void showMonthsMenu();
 	void showMenu(not_null<HeaderButton*> button, MenuItems items);
 	[[nodiscard]] QDate clampMonth(QDate month) const;
-	void paintDayNames(Painter &p, QRect clip);
+	void paintDayNames(QPainter &p, QRect clip);
 
 	const style::CalendarSizes &_st;
 	const style::CalendarColors &_styleColors;
@@ -1256,7 +1262,7 @@ void CalendarBox::Title::showMenu(
 }
 
 void CalendarBox::Title::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	if (navTop()) {
@@ -1265,7 +1271,8 @@ void CalendarBox::Title::paintEvent(QPaintEvent *e) {
 	if (!_selectionText.isEmpty()) {
 		p.setFont(st::calendarChipFont);
 		p.setPen(_styleColors.titleTextColor);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st::calendarHeaderLeft + st::calendarSelectPadding.left(),
 			(st::calendarChipHeight - st::calendarChipFont->height) / 2,
 			width(),
@@ -1274,7 +1281,7 @@ void CalendarBox::Title::paintEvent(QPaintEvent *e) {
 	paintDayNames(p, clip);
 }
 
-void CalendarBox::Title::paintDayNames(Painter &p, QRect clip) {
+void CalendarBox::Title::paintDayNames(QPainter &p, QRect clip) {
 	const auto y = navTop() + st::calendarNavHeight;
 	auto x = _st.padding.left();
 	if (!myrtlrect(x, y, _st.cellSize.width() * kDaysInWeek, _st.daysHeight).intersects(clip)) {

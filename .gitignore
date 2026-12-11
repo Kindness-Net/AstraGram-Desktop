@@ -185,6 +185,7 @@
 !/Telegram/ThirdParty/lz4/
 !/Telegram/ThirdParty/nimf/
 !/Telegram/ThirdParty/nova-safe/
+!/Telegram/ThirdParty/patches/
 !/Telegram/ThirdParty/range-v3/
 !/Telegram/ThirdParty/tgcalls/
 !/Telegram/ThirdParty/twidget/

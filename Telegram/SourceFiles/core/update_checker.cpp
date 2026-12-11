@@ -181,9 +181,6 @@ private:
 	void clearSentRequest();
 	bool handleResponse(const QByteArray &response);
 	std::optional<QString> parseResponse(const QByteArray &response) const;
-	QString validateLatestUrl(
-		uint64 availableVersion,
-		QString url) const;
 
 	std::unique_ptr<QNetworkAccessManager> _manager;
 	QNetworkReply *_reply = nullptr;
@@ -247,9 +244,6 @@ private:
 	std::optional<FileLocation> parseMessage(
 		const MTPmessages_Messages &result) const;
 	std::optional<FileLocation> parseText(const QByteArray &text) const;
-	FileLocation validateLatestLocation(
-		uint64 availableVersion,
-		const FileLocation &location) const;
 
 	void startCanary();
 	void requestCanaryMetadata(
@@ -454,8 +448,8 @@ enum class ManifestAdoption {
 	auto error = QString();
 	auto verified = Updates::VerifyUpdate(
 		content,
-		BuildUpdateChannel,
-		AppBetaVersion || cInstallBetaVersion(),
+		RunningUpdateChannel(),
+		cInstallBetaVersion(),
 		*target,
 		RunningUpdateVersion(),
 		HeldManifest(),
@@ -486,9 +480,7 @@ enum class ManifestAdoption {
 	if (!verified) {
 		return false;
 	}
-	const auto canary
-		= (verified->envelope.channel == Updates::Channel::CanaryPublic)
-		|| (verified->envelope.channel == Updates::Channel::CanaryPrivate);
+	const auto canary = Updates::IsCanaryChannel(verified->envelope.channel);
 	const auto version = canary
 		? 0
 		: Updates::UpdateVersionBase(verified->envelope.version);
@@ -508,13 +500,13 @@ enum class ManifestAdoption {
 	return true;
 }
 
-[[nodiscard]] bool UnpackUpdateV2(
+[[nodiscard]] std::optional<Updates::UpdateVersion> UnpackUpdateV2(
 		const QString &filepath,
 		const QByteArray &content,
 		ManifestAdoption adoption) {
 	const auto verified = VerifyUpdateV2(content, adoption);
 	if (!verified) {
-		return false;
+		return std::nullopt;
 	}
 
 	const auto tempDirPath = cWorkingDir() + u"tupdates/temp"_q;
@@ -524,7 +516,7 @@ enum class ManifestAdoption {
 	QDir tempDir(tempDirPath);
 	if (tempDir.exists() || QFile(readyFilePath).exists()) {
 		LOG(("Update Error: cant clear tupdates/temp dir!"));
-		return false;
+		return std::nullopt;
 	}
 
 	auto error = QString();
@@ -533,35 +525,33 @@ enum class ManifestAdoption {
 		&error);
 	if (!uncompressed) {
 		LOG(("Update Error: %1").arg(error));
-		return false;
+		return std::nullopt;
 	}
 
 	tempDir.mkdir(tempDir.absolutePath());
 
-	const auto canary
-		= (verified->envelope.channel == Updates::Channel::CanaryPublic)
-		|| (verified->envelope.channel == Updates::Channel::CanaryPrivate);
+	const auto version = Updates::UpdateVersion{
+		verified->envelope.version,
+		verified->envelope.channel,
+	};
+	const auto canary = Updates::IsCanaryChannel(version.channel);
 	if (!Updates::ExtractUpdateFiles(
 			*uncompressed,
-			verified->envelope.version,
+			version.number,
 			tempDirPath,
 			&error)) {
 		LOG(("Update Error: %1").arg(error));
-		return false;
+		return std::nullopt;
 	}
 	if (!WriteUpdateVersionFile(
 			tempDirPath,
-			Updates::UpdateVersionBase(verified->envelope.version),
-			canary ? verified->envelope.version : 0)) {
-		return false;
-	}
-
-	if (!WriteUpdateReadyFile(readyFilePath)) {
-		return false;
+			Updates::UpdateVersionBase(version.number),
+			canary ? version.number : 0)
+		|| !WriteUpdateReadyFile(readyFilePath)) {
+		return std::nullopt;
 	}
 	QFile(filepath).remove();
-
-	return true;
+	return version;
 }
 
 #endif // !TDESKTOP_DISABLE_AUTOUPDATE
@@ -610,20 +600,29 @@ bool UnpackUpdate(const QString &filepath) {
 #endif // TDESKTOP_DISABLE_AUTOUPDATE
 }
 
-template <typename Callback>
-bool ParseCommonMap(
+struct ReleaseCandidate {
+	Updates::UpdateVersion version;
+	QJsonObject fields;
+};
+
+[[nodiscard]] bool IsReleaseUpdateNewer(Updates::UpdateVersion available) {
+	return Updates::IsNewerUpdate(
+		available,
+		{ quint64(AppUpdateVersion), RunningUpdateChannel() });
+}
+
+[[nodiscard]] std::optional<ReleaseCandidate> ParseCommonMap(
 		const QByteArray &json,
-		bool testing,
-		Callback &&callback) {
+		bool testing) {
 	auto error = QJsonParseError{ 0, QJsonParseError::NoError };
 	const auto document = QJsonDocument::fromJson(json, &error);
 	if (error.error != QJsonParseError::NoError) {
 		LOG(("Update Error: MTP failed to parse JSON, error: %1"
 			).arg(error.errorString()));
-		return false;
+		return std::nullopt;
 	} else if (!document.isObject()) {
 		LOG(("Update Error: MTP not an object received in JSON."));
-		return false;
+		return std::nullopt;
 	}
 	const auto platforms = document.object();
 	const auto platform = UpdatePlatformKey();
@@ -631,25 +630,29 @@ bool ParseCommonMap(
 	if (it == platforms.constEnd()) {
 		LOG(("Update Error: MTP platform '%1' not found in response."
 			).arg(platform));
-		return false;
+		return std::nullopt;
 	} else if (!(*it).isObject()) {
 		LOG(("Update Error: MTP not an object found for platform '%1'."
 			).arg(platform));
-		return false;
+		return std::nullopt;
 	}
 	const auto types = (*it).toObject();
-	const auto list = (AppBetaVersion || cInstallBetaVersion())
-		? std::vector<QString>{ "beta", "stable" }
-		: std::vector<QString>{ "stable" };
-	auto bestAvailableVersion = 0ULL;
-	for (const auto &type : list) {
+	const auto beta = (RunningUpdateChannel() == Updates::Channel::Beta)
+		|| cInstallBetaVersion();
+	const auto channels = { Updates::Channel::Beta, Updates::Channel::Stable };
+	auto best = ReleaseCandidate();
+	for (const auto channel : channels) {
+		if (channel == Updates::Channel::Beta && !beta) {
+			continue;
+		}
+		const auto type = QString::fromLatin1(Updates::ChannelName(channel));
 		const auto it = types.constFind(type);
 		if (it == types.constEnd()) {
 			continue;
 		} else if (!(*it).isObject()) {
 			LOG(("Update Error: Not an object found for '%1:%2'."
 				).arg(platform).arg(type));
-			return false;
+			return std::nullopt;
 		}
 		const auto map = (*it).toObject();
 		const auto key = testing ? "testing" : "released";
@@ -672,21 +675,19 @@ bool ParseCommonMap(
 		if (!availableVersion) {
 			LOG(("Update Error: Version is not valid for '%1:%2:%3'."
 				).arg(platform).arg(type).arg(key));
-			return false;
+			return std::nullopt;
 		}
-		if (availableVersion > bestAvailableVersion) {
-			bestAvailableVersion = availableVersion;
-			if (!callback(availableVersion, map)) {
-				return false;
-			}
+		const auto candidate = Updates::UpdateVersion{ availableVersion, channel };
+		if (Updates::IsNewerUpdate(candidate, best.version)) {
+			best = { candidate, map };
 		}
 	}
-	if (!bestAvailableVersion) {
+	if (!best.version.number) {
 		LOG(("Update Error: No valid entry found for platform '%1'."
 			).arg(platform));
-		return false;
+		return std::nullopt;
 	}
-	return true;
+	return best;
 }
 
 Checker::Checker(bool testing) : _testing(testing) {
@@ -813,43 +814,27 @@ void HttpChecker::gotFailure(QNetworkReply::NetworkError e) {
 
 std::optional<QString> HttpChecker::parseResponse(
 		const QByteArray &response) const {
-	auto bestAvailableVersion = 0ULL;
-	auto bestLink = QString();
-	const auto accumulate = [&](
-			uint64 version,
-			const QJsonObject &map) {
-		bestAvailableVersion = version;
-		const auto link = map.constFind("link");
-		if (link == map.constEnd()) {
-			LOG(("Update Error: Link not found for version %1."
-				).arg(version));
-			return false;
-		} else if (!(*link).isString()) {
-			LOG(("Update Error: Link is not a string for version %1."
-				).arg(version));
-			return false;
-		}
-		bestLink = (*link).toString();
-		return true;
-	};
-	const auto result = ParseCommonMap(response, testing(), accumulate);
-	if (!result) {
+	const auto candidate = ParseCommonMap(response, testing());
+	if (!candidate) {
 		return std::nullopt;
-	}
-	return validateLatestUrl(
-		bestAvailableVersion,
-		bestLink.startsWith(u"https://"_q)
-			? bestLink
-			: UpdateHttpPrefix() + bestLink);
-}
-
-QString HttpChecker::validateLatestUrl(
-		uint64 availableVersion,
-		QString url) const {
-	if (availableVersion <= uint64(AppUpdateVersion)) {
+	} else if (!IsReleaseUpdateNewer(candidate->version)) {
 		return QString();
 	}
-	return url.replace("{version}", QString::number(availableVersion));
+	const auto &map = candidate->fields;
+	const auto version = candidate->version.number;
+	const auto link = map.constFind("link");
+	if (link == map.constEnd()) {
+		LOG(("Update Error: Link not found for version %1.").arg(version));
+		return std::nullopt;
+	} else if (!(*link).isString()) {
+		LOG(("Update Error: Link is not a string for version %1.").arg(version));
+		return std::nullopt;
+	}
+	auto url = (*link).toString();
+	if (!url.startsWith(u"https://"_q)) {
+		url = UpdateHttpPrefix() + url;
+	}
+	return url.replace("{version}", QString::number(version));
 }
 
 HttpChecker::~HttpChecker() {
@@ -1050,54 +1035,36 @@ auto MtpChecker::parseMessage(const MTPmessages_Messages &result) const
 
 auto MtpChecker::parseText(const QByteArray &text) const
 -> std::optional<FileLocation> {
-	auto bestAvailableVersion = 0ULL;
-	auto bestLocation = FileLocation();
-	const auto accumulate = [&](
-			uint64 version,
-			const QJsonObject &map) {
-		bestAvailableVersion = version;
-		const auto key = testing() ? "testing" : "released";
-		const auto entry = map.constFind(key);
-		if (entry == map.constEnd()) {
-			LOG(("Update Error: MTP entry not found for version %1."
-				).arg(version));
-			return false;
-		} else if (!(*entry).isString()) {
-			LOG(("Update Error: MTP entry is not a string for version %1."
-				).arg(version));
-			return false;
-		}
-		const auto full = (*entry).toString();
-		const auto start = full.indexOf(':');
-		const auto post = full.indexOf('#');
-		if (start <= 0 || post < start) {
-			LOG(("Update Error: MTP entry '%1' is bad for version %2."
-				).arg(full
-				).arg(version));
-			return false;
-		}
-		bestLocation.username = full.mid(start + 1, post - start - 1);
-		bestLocation.postId = base::StringViewMid(full, post + 1).toInt();
-		if (bestLocation.username.isEmpty() || !bestLocation.postId) {
-			LOG(("Update Error: MTP entry '%1' is bad for version %2."
-				).arg(full
-				).arg(version));
-			return false;
-		}
-		return true;
-	};
-	const auto result = ParseCommonMap(text, testing(), accumulate);
-	if (!result) {
+	const auto candidate = ParseCommonMap(text, testing());
+	if (!candidate) {
+		return std::nullopt;
+	} else if (!IsReleaseUpdateNewer(candidate->version)) {
+		return FileLocation();
+	}
+	const auto &map = candidate->fields;
+	const auto version = candidate->version.number;
+	const auto entry = map.value(testing() ? "testing" : "released");
+	if (!entry.isString()) {
+		LOG(("Update Error: MTP entry is not a string for version %1.").arg(version));
 		return std::nullopt;
 	}
-	return validateLatestLocation(bestAvailableVersion, bestLocation);
-}
-
-auto MtpChecker::validateLatestLocation(
-		uint64 availableVersion,
-		const FileLocation &location) const -> FileLocation {
-	const auto myVersion = uint64(AppUpdateVersion);
-	return (availableVersion <= myVersion) ? FileLocation() : location;
+	const auto full = entry.toString();
+	const auto start = full.indexOf(':');
+	const auto post = full.indexOf('#');
+	if (start <= 0 || post < start) {
+		LOG(("Update Error: MTP entry '%1' is bad for version %2."
+			).arg(full).arg(version));
+		return std::nullopt;
+	}
+	auto location = FileLocation();
+	location.username = full.mid(start + 1, post - start - 1);
+	location.postId = base::StringViewMid(full, post + 1).toInt();
+	if (location.username.isEmpty() || !location.postId) {
+		LOG(("Update Error: MTP entry '%1' is bad for version %2."
+			).arg(full).arg(version));
+		return std::nullopt;
+	}
+	return location;
 }
 
 void MtpChecker::startCanary() {
@@ -2007,7 +1974,7 @@ bool UpdateChecker::percent() const {
 namespace {
 
 #if !defined TDESKTOP_DISABLE_AUTOUPDATE || (!defined Q_OS_WIN && !defined Q_OS_MACOS)
-[[nodiscard]] bool PromoteReadyUpdater() {
+[[nodiscard]] bool PromoteReadyUpdater(Updates::UpdateVersion verified) {
 	QString readyFilePath = cWorkingDir() + u"tupdates/temp/ready"_q, readyPath = cWorkingDir() + u"tupdates/temp"_q;
 	if (!QFile(readyFilePath).exists() || cExeName().isEmpty()) {
 		if (QDir(cWorkingDir() + u"tupdates/ready"_q).exists() || QDir(cWorkingDir() + u"tupdates/temp"_q).exists()) {
@@ -2016,7 +1983,11 @@ namespace {
 		return false;
 	}
 
-	// check ready version
+	// 解包版本标记必须与本次验签的更新包一致。
+	const auto canary = Updates::IsCanaryChannel(verified.channel);
+	const auto expected = VersionInt(canary
+		? kVersionFileCanaryMarker
+		: Updates::UpdateVersionBase(verified.number));
 	QString versionPath = readyPath + u"/tdata/version"_q;
 	{
 		QFile fVersion(versionPath);
@@ -2026,37 +1997,21 @@ namespace {
 			return false;
 		}
 		auto versionNum = VersionInt();
-		if (fVersion.read((char*)&versionNum, sizeof(VersionInt)) != sizeof(VersionInt)) {
-			LOG(("Update Error: cant read version from file '%1'").arg(versionPath));
+		if (fVersion.read((char*)&versionNum, sizeof(VersionInt)) != sizeof(VersionInt)
+			|| versionNum != expected) {
+			LOG(("Update Error: staged version does not match the verified package."));
 			ClearAll();
 			return false;
 		}
-		if (versionNum == 0x7FFFFFFF) { // alpha version
-			LOG(("Update Error: legacy alpha update is not supported."));
-			ClearAll();
-			return false;
-		} else if (versionNum == kVersionFileCanaryMarker) {
+		if (canary) {
 			quint64 canaryVersion = 0;
-			if (fVersion.read((char*)&canaryVersion, sizeof(quint64)) != sizeof(quint64)) {
-				LOG(("Update Error: cant read canary version from file '%1'").arg(versionPath));
+			if (fVersion.read((char*)&canaryVersion, sizeof(quint64)) != sizeof(quint64)
+				|| canaryVersion != verified.number) {
+				LOG(("Update Error: staged canary version does not match the verified package."));
 				ClearAll();
 				return false;
 			}
-			if (!BuildIsCanary || canaryVersion <= RunningUpdateVersion()) {
-				LOG(("Update Error: cant install canary version %1 having version %2").arg(canaryVersion).arg(RunningUpdateVersion()));
-				ClearAll();
-				return false;
-			}
-		} else if (BuildUpdateChannel == Updates::Channel::CanaryPrivate) {
-			LOG(("Update Error: cant install a non-canary version %1 on a private canary").arg(versionNum));
-			ClearAll();
-			return false;
-		} else if (versionNum <= AppUpdateVersion) {
-			LOG(("Update Error: cant install version %1 having version %2").arg(versionNum).arg(AppUpdateVersion));
-			ClearAll();
-			return false;
 		}
-		fVersion.close();
 	}
 
 #ifdef Q_OS_WIN
@@ -2197,7 +2152,7 @@ ReadyUpdateInstall prepareReadyUpdate() {
 		ClearAll();
 		return ReadyUpdateInstall::Failed;
 	}
-	return PromoteReadyUpdater()
+	return PromoteReadyUpdater(*unpacked)
 		? ReadyUpdateInstall::Unpacked
 		: ReadyUpdateInstall::Failed;
 #else // !TDESKTOP_DISABLE_AUTOUPDATE

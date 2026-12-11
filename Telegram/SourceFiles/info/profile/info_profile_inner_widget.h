@@ -11,8 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_section_stack.h"
 #include "ui/rp_widget.h"
 
-class UserData;
-
 namespace Data {
 class ForumTopic;
 class SavedSublist;
@@ -43,10 +41,6 @@ class Members;
 class TabsHost;
 class TopBar;
 struct Origin;
-
-void AddUnofficialSecurityRiskWarning(
-	not_null<Ui::VerticalLayout*> layout,
-	not_null<UserData*> user);
 
 class InnerWidget final : public Ui::RpWidget {
 public:

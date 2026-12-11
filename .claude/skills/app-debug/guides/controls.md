@@ -2,7 +2,7 @@
 
 脚本入口见根 AGENTS，示例表示传给该入口的命令参数。
 
-`control.window [main|objectName|#序号]` 查询或选择控件与截图的目标顶层窗口，不改变系统焦点。
+`control.window [main|objectName|#序号]` 查询或选择控件与截图的目标顶层窗口，系统焦点留在原窗口。
 默认目标为主窗口；例如 `control.window simulation.wallet` 选择模拟钱包，关闭该窗口后自动恢复主窗口。
 图片和视频查看器用 `control.window media.viewer` 选择，内容区标识为 `media.viewerBody`。
 其他没有 objectName 的窗口，用 `control.list --all` 中 `isWindow` 为 true 的序号选择。
@@ -20,16 +20,16 @@
 `acceptsFocus`、`transparentForInput`、`transparentForMouseEvents` 分别表示接受激活、原生输入透明和控件鼠标事件透明；系统命中仍须用真实鼠标验证。
 控件自己设置过光标时返回 `cursor`（`pointer`、`text`、`default` 或 Qt 光标编号），配合 `control.pointer` 核对悬停光标。
 `control.set <target> <value>` 修改输入框、开关、单选项、选择框或滑块，并调用原有业务回调。
-滑块值为 0 至 1；输入字符串保留原文。单选项通过选择另一个选项切换，不直接取消选中。
+滑块值为 0 至 1；输入字符串保留原文。单选项通过选择另一个选项切换。
 横向标签返回 `kind: tabs`、当前下标 `value` 和标签数 `count`；`control.set` 接收从 0 开始的下标，执行原有切换回调。
 公共横向页签另返回 `contentRects`，各项为控件内的 `[x,y,width,height]`，包含文字和计数的实际布局范围。
 表情底栏 `emoji.categories` 返回 `kind: emojiFooter` 与 `items`，每项包含集合编号、实际矩形、裁剪后可见矩形、选中状态和当前展开名称。
 
 `control.action <target> <action>` 执行 `control.get` 返回的辅助功能动作。
 `control.mouse <target> <x> <y> [left|right|double|press|move|release]` 在控件内部指定位置投递点击、右键或双击，
-适用于消息气泡等自绘区域。所有事件都在本应用内，不移动系统光标。
+适用于消息气泡等自绘区域。所有事件都在本应用内投递。
 `press` 只按下、`release` 只松开；`move` 按左键持续按下的状态移动，坐标可越过控件边界。
-拖动和松开直接投递给按下时实际接收事件的子控件，允许越过边界，不移动系统鼠标。
+拖动和松开直接投递给按下时实际接收事件的子控件，允许越过边界。
 
 目标可使用控件标识、可见文字或 `control.list` 的全树序号。文字重复时使用标识或序号。
 
@@ -40,24 +40,24 @@
 返回 `top`、`maximum` 和 `height`。主聊天滚动区为 `historyScroll`，对话列表为 `dialogsScroll`，播放器列表为 `music.queueScroll`。
 
 `control.wheel <目标> <增量> [pixel] [ctrl]` 在应用内部投递滚轮事件；普通滚轮一格为 120，负值向下。
-`pixel` 使用像素增量与触控板更新阶段；结合多次 `control.scroll` 查询验证位置变化，不移动系统鼠标。
-`ctrl` 为事件附加控制键，不操作系统键盘。媒体查看器默认 Ctrl + 滚轮缩放；开启 `mediaViewerWheelZoom` 后改为普通滚轮缩放、Ctrl + 滚轮翻页，结合 `media.state` 核对缩放和当前消息。
+`pixel` 使用像素增量与触控板更新阶段；结合多次 `control.scroll` 查询验证位置变化。
+`ctrl` 为事件附加控制键，按键只在本应用内生效。媒体查看器默认 Ctrl + 滚轮缩放；开启 `mediaViewerWheelZoom` 后改为普通滚轮缩放、Ctrl + 滚轮翻页，结合 `media.state` 核对缩放和当前消息。
 滚轮从目标中心命中实际子控件后投递，沿用界面的事件处理。
 
 ## `control.hover <objectName | #序号> <on|off>`
 
-设置可见且启用的按钮悬停状态，通过截图检查背景、圆角和文字，不触发点击、不移动系统光标。
-验证后用 `off` 恢复；只验证绘制状态，不代表真实鼠标命中验收。
+设置可见且启用的按钮悬停绘制状态，通过截图检查背景、圆角和文字。
+验证后用 `off` 恢复；应用内命中检查使用 `control.click --mouse`，系统鼠标命中另用真实鼠标验证。
 
 ## `control.ripple <objectName | #序号> <on|off>`
 
-临时显示或关闭按钮完整点击圆，不触发点击、不移动系统光标。
+仅调整按钮完整点击圆的显示状态。
 返回 `previousForceRippled` 和 `forceRippled`；截图后恢复原值。附件按钮没有悬停底色，需用此入口检查圆心位置。
 
 ## `control.pointer <objectName | #序号> [x y]`
 
 按控件内坐标命中子控件并合成进入、移动事件，依次通知经过的父控件，用于观察消息按钮及菜单悬停。
-不移动系统鼠标、不按下按钮；省略坐标时清除上一次合成悬停。真实鼠标操作可能覆盖这个状态。
+事件限定为进入和移动；省略坐标时清除上一次合成悬停。真实鼠标操作可能覆盖这个状态。
 
 ```text
 control.pointer historyScroll 160 240
@@ -66,26 +66,26 @@ control.pointer historyScroll
 
 ## `control.key <目标> <导航键|数字串|单个按键组合>`
 
-向控件投递按下和释放事件，不操作系统键盘。菜单可使用 `@menu`，用于退出键和方向键导航。
+向控件投递按下和释放事件，按键只在本应用内生效。菜单可使用 `@menu`，用于退出键和方向键导航。
 输入框的按键投递到内部编辑控件，可按真实路径验证回车、换行和光标移动。
-原有导航键保留；单个组合按 Qt PortableText 解析，例如 `Ctrl+O`、`Ctrl+Shift+P`，使用对应按键和修饰键投递，不接受逗号分隔的多步快捷键。文字输入仍用 `control.input`。
+原有导航键保留；单个组合按 Qt PortableText 解析，例如 `Ctrl+O`、`Ctrl+Shift+P`，使用对应按键和修饰键投递；多步快捷键分开调用。文字输入仍用 `control.input`。
 最多 16 位的数字串逐位按下，用于登录验证码等逐位输入的控件，例如 `control.key "#47" 12345`。
 `control.list @menu` 列出菜单，`isWindow` 区分原生窗口与宿主内浮层；`@menu` 同样可用于点击、移动和悬停指令。
 
 ## 点击命中检查
 
 `control.shortcut <目标> <组合>` 向目标内部唯一匹配的已注册快捷键投递事件，例如 `Ctrl+K`。
-快捷键不存在或匹配多个时返回错误；不操作系统键盘，也不改变前台窗口。
+快捷键不存在或匹配多个时返回错误。
 
-control.drop-files <目标> <本地文件路径>... 仅限本进程模拟模式，向控件投递本地文件拖放事件，沿正常输入区流程打开附件预览；不会点击发送，也不使用系统剪贴板。
+`control.drop-files <目标> <本地文件路径>...` 仅限本进程模拟模式，向控件投递本地文件拖放事件，沿正常输入区流程打开附件预览；操作止于预览，保留系统剪贴板内容。
 
 `control.click <目标> --mouse` 从窗口开始命中测试，再发送鼠标事件。目标中心被遮挡时返回错误，
-用于检查遮罩、层级与点击回调；不等同于人工鼠标验收，依赖真实光标的行为仍需人工确认。
+用于检查遮罩、层级与点击回调；依赖真实光标的行为仍需人工确认。
 
 ## `control.input <objectName | #序号> <text|--file path>`
 
-修改活动窗口中可见且启用的输入框，支持聊天输入框和文章编辑器的文本区域，用于验证单行、多行和清空后的布局。不会触发发送，
-但正常草稿保存仍会执行，因此只在本地模拟模式或自己掌控的测试对话中使用。
+修改活动窗口中可见且启用的输入框，支持聊天输入框和文章编辑器的文本区域，用于验证单行、多行和清空后的布局。
+操作限于文字修改及正常草稿保存，因此只在本地模拟模式或已获授权的测试对话中使用。
 
 `--file` 按 UTF-8 读取文字，保留换行和引号。返回 `previousText`、`length` 和 `height`；
 验证前保存原文字，完成后恢复。协议使用编码后的文字，命令行负责转换。
@@ -128,8 +128,8 @@ id 即 objectName，如 `extras/quick/autoSpaceSending`、`extras/cat/ghost`）�
 
 ## `control.click <objectName | #序号> [--all]`
 
-点击控件。按钮直接执行控件动作，不经过系统输入和命中测试；其余控件在中心做命中测试，
-沿 Enter → Press → Release → Leave 顺序投递鼠标事件。不依赖窗口前台与真实光标。
+点击控件。按钮直接执行控件动作；其余控件在中心做命中测试，
+沿 Enter → Press → Release → Leave 顺序投递鼠标事件。整条路径都在应用内部完成。
 
 ```text
 control.click mainMenuButton
@@ -140,12 +140,12 @@ control.click "#42"
   `index`，UI 变化后序号会漂移，需重新 list）。objectName 找不到时按 accessibleName
   精确匹配作为备选。
 - 按钮的控件动作与鼠标松开的顺序一致：复选框先切换选中状态，单选框只会被选中，再通知点击回调。
-- 直接执行不能证明鼠标点得到；检查遮挡、事件过滤等点击路径时加 `--mouse`。
+- 直接执行只覆盖控件动作；检查遮挡、事件过滤等点击路径时加 `--mouse`。
 - 目标不可见或被禁用时报错；被隐藏页里的控件先导航到对应页面。
 - 回调可能销毁控件自身（如菜单项点击后 PopupMenu 整体销毁），返回前已拷贝取值并确认控件存活，
   点击后 `control.list` 可能因控件销毁找不到目标，属正常。
-- 少数依赖 `QCursor::pos()` 真实光标位置的代码路径不会触发。
-- Windows 自绘标题栏（最小化/最大化/关闭）不是 QWidget，无法寻址；退出用 `app.quit`。
+- 少数代码路径依赖 `QCursor::pos()` 的真实光标位置，这类行为需用真实鼠标核对。
+- Windows 自绘标题栏（最小化/最大化/关闭）位于 QWidget 之外，退出改用 `app.quit`。
 
 多个页面具有相同控件名时，交互指令选择当前可见控件。序号仍按完整控件树定位；切页后重新查询。
 

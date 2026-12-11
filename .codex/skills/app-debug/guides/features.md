@@ -11,8 +11,7 @@
 - `filter.check <peerId> <messageId>`：经过真实过滤逻辑查询消息结果。
 - `filter.visible <peerId> [true|false]`：查询／修改被过滤消息的临时显示状态。
 
-规则保存后会重建缓存并通知界面。规则中的 dialogId 沿用数据库编号；
-命令的 peerId 则使用 `chat.list` 返回值，两者不要混用。
+规则保存后会重建缓存并通知界面。规则中的 dialogId 沿用数据库编号；命令的 peerId 则使用 `chat.list` 返回值，两者来源不同，按字段名区分使用。
 
 ## 文本与翻译
 
@@ -26,7 +25,7 @@
 附加字体排在现有替换字体之后、系统回退之前，用于比较回退方案；文件路径使用 `E:/...` 形式。
 
 `translate.start <language> <text>` 按当前翻译服务发起请求，返回任务编号。
-官方翻译服务要求真实登录。翻译可能向所选服务发送文字，不在未授权账号上验证。
+官方翻译服务要求真实登录。验证限于已授权账号，文字可能发送到所选翻译服务。
 `translate.clear-cache` 清空应用的翻译缓存。
 
 ## 表情包
@@ -37,7 +36,7 @@
 
 导入、下载与切换返回任务编号。使用 `job.status <id>` 查询进度或结果，
 终态为 `succeeded/failed`；`job.forget <id>` 清理已结束的查询记录。
-异步工作不会在调试服务端主线程中等待。
+服务端提交异步工作后继续处理主线程事件，结果通过任务查询返回。
 
 ## 左上角图标
 
@@ -47,20 +46,20 @@
 ## 消息截图与转发
 
 消息截图先从消息右键菜单点击“选择”，再点击顶部 `selection.messageShot`。
-也可用 `message.shot <peerId> <messageId>...` 直接打开同一截图预览，不发送消息。
+也可用 `message.shot <peerId> <messageId>...` 直接打开同一截图预览。
 用 `control.mouse "#0" <x> <y> right` 打开菜单；截图像素按截图宽度与 `#0` 宽度之比换算坐标。
 预览打开后用控件指令调整并保存；截图设置可通过 `messageShotSettings.*` 修改。
 
 `forward.status <peerId>` 查询转发任务，`forward.cancel <peerId>` 取消正在进行的任务。
-定制复制转发沿用 `forward.status` 的进度；其状态不代表服务端逐条确认，不据此判定全部成功。
+定制复制转发沿用 `forward.status` 的进度；其状态只反映本地进度，逐条确认另查服务器结果。
 发起转发、重复发送和更多消息动作可通过消息右键菜单操作，保留原有选项与目标确认流程。
 
 `feature.status` 返回隐私遮挡开关、窗口材质实际生效状态、支持的材质、翻译服务和当前表情包。
 
-消息气泡翻译可直接调用业务入口，不需要模拟右键点击：
+消息气泡翻译可直接调用业务入口：
 
 - `message.translate <peerId> <messageId>`：按当前服务和目标语言翻译消息。
 - `message.show-original <peerId> <messageId>`：恢复原文，同时取消当前消息待处理的翻译结果。
 - `message.inspect <peerId> <messageId>`：查询结果；`translationRequested` 表示请求中，`translationFailed` 表示失败，`translationShown` 表示显示译文。
 
-命令返回当前状态，不代表异步翻译已完成；失败详情写入应用日志。菜单和命令共用消息翻译管理器，界面命中、菜单布局仍需单独验证。真实账号的消息可能被发送给所选翻译服务，测试优先使用模拟模式。
+命令返回当前状态，完成与失败分别用 `translationShown` 和 `translationFailed` 核对；失败详情写入应用日志。菜单和命令共用消息翻译管理器，界面命中、菜单布局仍需单独验证。真实账号的消息可能被发送给所选翻译服务，测试优先使用模拟模式。

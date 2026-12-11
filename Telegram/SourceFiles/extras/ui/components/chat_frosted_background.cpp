@@ -104,7 +104,7 @@ bool ChatFrostedBackground::refreshTile(Tile &tile) {
 	auto sample = QImage(size, QImage::Format_RGB32);
 	sample.fill(Qt::black);
 	{
-		auto p = Painter(&sample);
+		auto p = QPainter(&sample);
 		p.scale(double(size.width()) / tile.area.width(),
 			double(size.height()) / tile.area.height());
 		p.translate(-tile.area.topLeft());

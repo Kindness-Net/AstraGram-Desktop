@@ -67,14 +67,25 @@ QString RecommendationRoleString(RecommendationRole role) {
 }
 
 ReadMetrics::ReadMetrics(not_null<ApiWrap*> api)
-: _api(&api->instance())
+: _session(&api->session())
+, _api(&api->instance())
 , _timer([=] { send(); })
 , _ageTimer([=] { dropAged(); }) {
+	ExtrasSettings::ghost(_session).sendReadMessagesChanges(
+	) | rpl::on_next([=](bool enabled) {
+		if (!enabled) {
+			discard();
+			finished();
+		}
+	}, _lifetime);
 }
 
 void ReadMetrics::add(
 		not_null<PeerData*> peer,
 		FinalizedReadMetric metric) {
+	if (!ExtrasSettings::ghost(_session).sendReadMessages()) {
+		return;
+	}
 	_pending[peer].push_back(metric);
 	if (!_timer.isActive()) {
 		_timer.callOnce(kSendTimeout);
@@ -92,6 +103,10 @@ bool ReadMetrics::isQuitPrevent() {
 }
 
 void ReadMetrics::send() {
+	if (!ExtrasSettings::ghost(_session).sendReadMessages()) {
+		discard();
+		return;
+	}
 	prune();
 	if (const auto wait = _floodUntil - crl::now(); wait > 0) {
 		_timer.callOnce(std::min(wait, kMaxWait)); // Sent after the wait.
@@ -171,14 +186,20 @@ void ReadMetrics::send() {
 	dropAged();
 }
 
+void ReadMetrics::discard() {
+	for (const auto &[peer, request] : _requests) {
+		_api.request(request.id).cancel();
+	}
+	_requests.clear();
+	_pending.clear();
+	_timer.cancel();
+	_ageTimer.cancel();
+}
+
 // Reads an hour old are dropped, the ones a flood wait holds too.
 void ReadMetrics::prune() {
 	const auto oldest = base::unixtime::now() - kMaxEventAge;
 	for (auto i = _pending.begin(); i != _pending.end();) {
-		if (!ExtrasSettings::ghost(&i->first->session()).sendReadMessages()) {
-			i = _pending.erase(i);
-			continue;
-		}
 		auto &list = i->second;
 		std::erase_if(list, [&](const FinalizedReadMetric &m) {
 			return (m.eventTime <= oldest);
@@ -228,5 +249,20 @@ void ReadMetrics::dropAged() {
 		finished(); // Once for them all: at quit it sends, and that ages none.
 	}
 }
+
+#ifdef _DEBUG
+ReadMetrics::DebugState ReadMetrics::debugState() const {
+	auto pending = 0;
+	for (const auto &[peer, metrics] : _pending) {
+		pending += int(metrics.size());
+	}
+	return {
+		.pending = pending,
+		.inflight = int(_requests.size()),
+		.timer = _timer.isActive(),
+		.ageTimer = _ageTimer.isActive(),
+	};
+}
+#endif // _DEBUG
 
 } // namespace Api

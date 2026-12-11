@@ -512,14 +512,14 @@ OverlayWidget::OverlayWidget()
 
 	Shortcuts::Requests(
 	) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+		if (!isActive() || !_streamed) {
+			return;
+		}
 		request->check(
 			Shortcuts::Command::MediaViewerFullscreen
 		) && request->handle([=] {
-			if (_streamed) {
-				playbackToggleFullScreen();
-				return true;
-			}
-			return false;
+			playbackToggleFullScreen();
+			return true;
 		});
 	}, lifetime());
 
@@ -1795,8 +1795,8 @@ void OverlayWidget::refreshNavVisibility() {
 		_rightNavVisible = _index
 			&& (*_index + 1 < _instantViewMediaData->size());
 	} else if (_sharedMediaData) {
-		_leftNavVisible = _index && (*_index > 0);
-		_rightNavVisible = _index && (*_index + 1 < _sharedMediaData->size());
+		_leftNavVisible = nextSharedMediaEntity(-1).has_value();
+		_rightNavVisible = nextSharedMediaEntity(1).has_value();
 	} else if (_userPhotosData) {
 		_leftNavVisible = _index && (*_index > 0);
 		_rightNavVisible = _index && (*_index + 1 < _userPhotosData->size());
@@ -2638,6 +2638,7 @@ void OverlayWidget::saveAs() {
 				filter = mimeType.filterString() + u";;"_q + FileDialog::AllFilesFilter();
 			}
 
+			const auto document = _document;
 			file = FileNameForSave(
 				_session,
 				tr::lng_save_file(tr::now),
@@ -2646,6 +2647,9 @@ void OverlayWidget::saveAs() {
 				name,
 				true,
 				alreadyDir);
+			if (_document != document) {
+				return;
+			}
 			if (!file.isEmpty() && file != location.name()) {
 				auto saved = false;
 				if (bytes.isEmpty()) {
@@ -3316,19 +3320,29 @@ bool OverlayWidget::validSharedMedia() const {
 	return (_sharedMedia == nullptr);
 }
 
-void OverlayWidget::validateSharedMedia() {
+void OverlayWidget::validateSharedMedia(int extendDelta) {
 	if (const auto key = sharedMediaKey()) {
 		Assert(_history != nullptr);
 
+		const auto reversed = (key->type == SharedMediaType::ChatPhoto);
+		auto limitBefore = kIdsLimit;
+		auto limitAfter = kIdsLimit;
+		if (extendDelta) {
+			const auto covered = (extendDelta < 0)
+				? *_index
+				: (_sharedMediaData->size() - *_index - 1);
+			const auto before = ((extendDelta < 0) != reversed);
+			(before ? limitBefore : limitAfter) += covered;
+		}
 		_sharedMedia = std::make_unique<SharedMedia>(*key);
-		auto viewer = (key->type == SharedMediaType::ChatPhoto)
+		auto viewer = reversed
 			? SharedMediaWithLastReversedViewer
 			: SharedMediaWithLastViewer;
 		viewer(
 			&_history->session(),
 			*key,
-			kIdsLimit,
-			kIdsLimit
+			limitBefore,
+			limitAfter
 		) | rpl::on_next([this](
 				SharedMediaWithLastSlice &&update) {
 			handleSharedMediaUpdate(std::move(update));
@@ -4066,11 +4080,12 @@ void OverlayWidget::show(OpenRequest request) {
 		preloadData(0);
 		activateControls();
 	} else if (continuing
-		&& (request.startTime() == 0)
 		&& _streamed
-		&& !_streamed->instance.player().failed()) {
+		&& !_streamed->instance.player().failed()
+		&& ((request.startTime() == 0)
+			|| (request.seekToStartTime() && !_streamed->withSound))) {
 		_streamingStartPaused = false;
-		restartAtSeekPosition(0);
+		restartAtSeekPosition(request.startTime().value_or(0));
 		displayFinished(anim::activation::normal);
 		activateControls();
 	} else if (story || document || call) {
@@ -4119,7 +4134,8 @@ void OverlayWidget::show(OpenRequest request) {
 					: Data::CloudTheme()),
 				StartStreaming(
 					request.continueStreaming(),
-					request.startTime().value_or(0)));
+					request.startTime().value_or(0),
+					request.seekToStartTime()));
 		}
 		if (!isHidden()) {
 			preloadData(0);
@@ -4271,7 +4287,7 @@ void OverlayWidget::displayDocument(
 	refreshMediaViewer();
 	if (_document) {
 		if (_document->sticker()) {
-			if (const auto image = _documentMedia->getStickerLarge()) {
+			if (const auto image = _documentMedia->getStickerLargeNow()) {
 				setStaticContent(image->original());
 			} else if (const auto thumbnail = _documentMedia->thumbnail()) {
 				setStaticContent(thumbnail->pix(
@@ -4842,18 +4858,18 @@ OverlayWidget::Entity OverlayWidget::entityForCollage(int index) const {
 OverlayWidget::Entity OverlayWidget::entityForItemId(const FullMsgId &itemId) const {
 	Expects(_session != nullptr);
 
-	if (const auto item = _session->data().message(itemId)) {
-		if (const auto media = item->media()) {
-			if (const auto photo = media->photo()) {
-				return { photo, item, _topicRootId, _monoforumPeerId };
-			} else if (const auto document = media->document()) {
-				return entityForVideoCover({
-					document, item, _topicRootId, _monoforumPeerId });
-			}
+	const auto item = _session->data().message(itemId);
+	if (!item || !item->computeUnavailableReason().isEmpty()) {
+		return { v::null, nullptr };
+	} else if (const auto media = item->media()) {
+		if (const auto photo = media->photo()) {
+			return { photo, item, _topicRootId, _monoforumPeerId };
+		} else if (const auto document = media->document()) {
+			return entityForVideoCover({
+				document, item, _topicRootId, _monoforumPeerId });
 		}
-		return { v::null, item, _topicRootId, _monoforumPeerId };
 	}
-	return { v::null, nullptr };
+	return { v::null, item, _topicRootId, _monoforumPeerId };
 }
 
 OverlayWidget::Entity OverlayWidget::entityByIndex(int index) const {
@@ -5082,15 +5098,23 @@ bool OverlayWidget::moveToNext(int delta) {
 		return _stories->subjumpFor(delta);
 	} else if (!_index) {
 		return false;
+	} else if (_gallery || _instantViewMediaData || !_sharedMediaData) {
+		auto index = *_index + delta;
+		auto entity = entityByIndex(index);
+		// 封面浏览跳过没有封面的视频。
+		while (_viewingVideoCovers && entity.item && v::is_null(entity.data)) {
+			index += delta;
+			entity = entityByIndex(index);
+		}
+		return moveToEntity(entity, delta);
+	} else if (const auto entity = nextSharedMediaEntity(delta)) {
+		if (entity->valid()) {
+			return moveToEntity(*entity, delta);
+		}
+		validateSharedMedia(delta);
+		return true;
 	}
-	auto newIndex = *_index + delta;
-	auto entity = entityByIndex(newIndex);
-	// 没有封面的视频不进入空白页，继续沿原媒体顺序查找。
-	while (_viewingVideoCovers && entity.item && v::is_null(entity.data)) {
-		newIndex += delta;
-		entity = entityByIndex(newIndex);
-	}
-	return moveToEntity(entity, delta);
+	return false;
 }
 
 OverlayWidget::Entity OverlayWidget::entityForVideoCover(Entity entity) const {
@@ -5111,7 +5135,7 @@ OverlayWidget::Entity OverlayWidget::entityForVideoCover(Entity entity) const {
 }
 
 bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
-	if (v::is_null(entity.data) && (!entity.item || _viewingVideoCovers)) {
+	if (!entity.valid() || (_viewingVideoCovers && v::is_null(entity.data))) {
 		return false;
 	}
 	if (const auto item = entity.item) {
@@ -5212,7 +5236,9 @@ Window::SessionController *OverlayWidget::findWindow(bool switchTo) const {
 
 // #TODO unite and check
 void OverlayWidget::clearBeforeHide() {
-	_retireProtectedWindow = false;
+	if (base::take(_retireProtectedWindow)) {
+		_screenshotProtected = true;
+	}
 	Ui::Tooltip::Hide();
 	if (_dropdown) {
 		_dropdown->hideMenu(true);

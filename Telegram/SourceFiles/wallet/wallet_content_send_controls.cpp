@@ -57,7 +57,7 @@ int SendCommentBubble::resizeGetHeight(int newWidth) {
 }
 
 void SendCommentBubble::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		if (_clickable && _button->isOver()) {
@@ -164,7 +164,7 @@ int SendRecipientCard::resizeGetHeight(int newWidth) {
 }
 
 void SendRecipientCard::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::windowBgOver);

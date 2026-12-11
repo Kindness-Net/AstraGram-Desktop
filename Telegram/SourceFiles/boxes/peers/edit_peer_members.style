@@ -103,8 +103,6 @@ inviteForbiddenTitle: FlatLabel(boxTitle) {
 inviteForbiddenTitlePadding: margins(32px, 4px, 32px, 0px);
 inviteForbiddenLockBg: dialogsUnreadBgMuted;
 inviteForbiddenLockIcon: icon {{ "emoji/premium_lock", dialogsUnreadFg }};
-guardBotReplaceBox: Box(futureOwnerBox) {
-}
 createBotUserpicPadding: margins(0px, 16px, 0px, 10px);
 createBotTitlePadding: margins(0px, 0px, 0px, 8px);
 createBotSubtitlePadding: margins(0px, 0px, 0px, 4px);

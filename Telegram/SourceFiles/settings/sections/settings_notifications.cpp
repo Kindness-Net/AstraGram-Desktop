@@ -33,9 +33,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_builder.h"
 #include "settings/settings_card_layout.h"
 #include "settings/sections/settings_main.h"
+#include "settings/sections/settings_notification_accounts.h"
 #include "settings/sections/settings_notifications_reactions.h"
 #include "settings/sections/settings_notifications_type.h"
-#include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
 #include "settings/settings_notifications_common.h"
 #include "ui/boxes/confirm_box.h"
@@ -44,6 +44,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/discrete_sliders.h"
+#include "ui/widgets/tooltip.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/painter.h"
@@ -65,7 +66,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPainterPath>
 #include <QtGui/QScreen>
-#include <QSvgRenderer>
+#include <QtSvg/QSvgRenderer>
 
 // AyuGram includes
 #include "extras/extras_settings.h"
@@ -120,20 +121,38 @@ SplitToggle SetupSplitToggle(
 		{ icon });
 
 	const auto &st = button->st();
-
+	const auto [toggle, checkView] = AddSeparatedToggle(button, st, checked);
+	auto padding = st.padding;
+	if (!icon && !IsInCardGroup(container)) {
+		padding.setLeft(st::settingsButtonNoIcon.padding.left());
+	}
+	padding.setRight(std::max(
+		padding.right(),
+		st.toggleSkip + checkView->getSize().width()
+			+ st::settingsNotificationToggleTextSkip));
+	button->setPaddingOverride(padding);
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		button.get(),
-		std::move(details),
 		st::settingsNotificationTypeDetails);
 	label->show();
-	label->moveToLeft(
-		st.padding.left(),
-		st.padding.top() + st.height - label->height());
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
-
-	const auto separated = AddSeparatedToggle(button, st, checked);
-	const auto toggle = separated.button;
-	const auto checkView = separated.checkView;
+	const auto tooltip = button->lifetime().make_state<QString>();
+	Ui::InstallTooltip(button, [=] { return *tooltip; });
+	rpl::combine(
+		button->sizeValue(),
+		std::move(details)
+	) | rpl::on_next([=](QSize size, const QString &text) {
+		const auto available = std::max(
+			size.width() - padding.left() - padding.right(),
+			0);
+		const auto &font = label->st().style.font;
+		const auto elided = font->elided(text, available);
+		label->setText(elided);
+		*tooltip = (elided == text) ? QString() : text;
+		label->moveToLeft(
+			padding.left(),
+			size.height() - padding.bottom() - label->height());
+	}, label->lifetime());
 
 	return { button, toggle, checkView };
 }
@@ -308,7 +327,7 @@ NotificationsCount::NotificationsCount(
 }
 
 void NotificationsCount::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	auto screenRect = getScreenRect();
 	p.fillRect(
@@ -625,7 +644,7 @@ void NotificationsCount::SampleWidget::hideFast() {
 }
 
 void NotificationsCount::SampleWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	p.drawPixmap(0, 0, _cache);
 }
 
@@ -662,7 +681,7 @@ public:
 	void setPreviewShown(bool shown);
 
 	int resizeGetHeight(int newWidth);
-	void paint(Painter &p, int x, int y);
+	void paint(QPainter &p, int x, int y);
 
 private:
 	int _width = 0;
@@ -724,7 +743,7 @@ int NotifyPreview::resizeGetHeight(int newWidth) {
 	return _height;
 }
 
-void NotifyPreview::paint(Painter &p, int x, int y) {
+void NotifyPreview::paint(QPainter &p, int x, int y) {
 	if (!_width || !_height) {
 		return;
 	}
@@ -815,7 +834,7 @@ NotifyViewCheckboxes SetupNotifyViewOptions(
 
 	widget->paintRequest(
 	) | rpl::on_next([=](QRect rect) {
-		Painter p(widget);
+		auto p = QPainter(widget);
 		p.setClipRect(rect);
 		view->paint(
 			p,
@@ -849,51 +868,6 @@ using namespace Builder;
 constexpr auto kDefaultDisplayIndex = -1;
 
 using NotifyView = Core::Settings::NotifyView;
-
-void BuildMultiAccountSection(SectionBuilder &builder) {
-	if (Core::App().domain().accounts().size() < 2) {
-		return;
-	}
-
-	builder.addSubsectionTitle({
-		.id = u"notifications/multi-account"_q,
-		.title = tr::lng_settings_show_from(),
-		.keywords = { u"accounts"_q, u"multiple"_q },
-	});
-
-	const auto fromAll = builder.addButton({
-		.id = u"notifications/accounts"_q,
-		.title = tr::lng_settings_notify_all(),
-		.st = &st::settingsButtonNoIcon,
-		.toggled = rpl::single(Core::App().settings().notifyFromAll()),
-		.keywords = { u"all accounts"_q, u"multiple"_q },
-	});
-
-	if (fromAll) {
-		fromAll->toggledChanges(
-		) | rpl::filter([](bool checked) {
-			return (checked != Core::App().settings().notifyFromAll());
-		}) | rpl::on_next([=](bool checked) {
-			Core::App().settings().setNotifyFromAll(checked);
-			Core::App().saveSettingsDelayed();
-			if (!checked) {
-				auto &notifications = Core::App().notifications();
-				const auto &list = Core::App().domain().accounts();
-				for (const auto &[index, account] : list) {
-					if (account.get() == &Core::App().domain().active()) {
-						continue;
-					} else if (const auto session = account->maybeSession()) {
-						notifications.clearFromSession(session);
-					}
-				}
-			}
-		}, fromAll->lifetime());
-	}
-
-	builder.addSkip();
-	builder.addDividerText(tr::lng_settings_notify_all_about());
-	builder.addSkip();
-}
 
 void BuildGlobalNotificationsSection(SectionBuilder &builder) {
 	builder.addSubsectionTitle({
@@ -1586,7 +1560,7 @@ void BuildSystemIntegrationAndAdvancedSection(SectionBuilder &builder) {
 void BuildNotificationsSectionContent(SectionBuilder &builder) {
 	builder.addSkip(st::settingsPrivacySkip);
 
-	BuildMultiAccountSection(builder);
+	BuildNotificationAccounts(builder);
 	BuildGlobalNotificationsSection(builder);
 	BuildNotifyViewSection(builder);
 	BuildNotifyTypeSection(builder);

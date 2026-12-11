@@ -326,16 +326,17 @@ Launcher::Launcher(int argc, char *argv[])
 : _argc(argc)
 , _argv(argv)
 , _arguments(readArguments(_argc, _argv))
-, _baseIntegration(_argc, _argv)
+, _baseIntegration(new BaseIntegration(_argc, _argv))
 , _initialWorkingDir(QDir::currentPath() + '/') {
 	crl::toggle_fp_exceptions(true);
 
-	base::Integration::Set(&_baseIntegration);
+	base::Integration::Set(_baseIntegration);
 }
 
 Launcher::~Launcher() {
 	// 静态对象退出时仍会发出警告，先解除依赖启动器的日志回调。
 	qInstallMessageHandler(OriginalQtMessageHandler);
+	base::Integration::Set(nullptr);
 	InstanceSetter::Instance = nullptr;
 }
 

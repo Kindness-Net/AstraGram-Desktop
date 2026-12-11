@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_instance.h"
 
+#include "api/api_feed_events.h"
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
@@ -1136,8 +1137,27 @@ void Instance::openWithIvPreferred(
 		QString uri,
 		QVariant context,
 		ShownCallback shown) {
+	auto externalContext = context.value<ClickHandlerContext>();
+	if (const auto window = externalContext.sessionWindow.get();
+		window && externalContext.elementDelegate) {
+		auto &events = window->session().api().feedEvents();
+		const auto generation = events.passiveReportingGeneration();
+		// 回退链接可能再次等待确认，保留原点击的上报权限。
+		externalContext.elementDelegate = [
+			delegate = std::move(externalContext.elementDelegate),
+			sender = base::make_weak(&events),
+			generation
+		] {
+			const auto strong = sender.get();
+			return (generation
+				&& strong
+				&& strong->passiveReportingGeneration() == generation)
+				? delegate()
+				: nullptr;
+		};
+	}
 	const auto openExternal = [=] {
-		auto my = context.value<ClickHandlerContext>();
+		auto my = externalContext;
 		my.ignoreIv = true;
 		const auto updated = QVariant::fromValue(my);
 		if (my.forceExternalUrlConfirmation) {

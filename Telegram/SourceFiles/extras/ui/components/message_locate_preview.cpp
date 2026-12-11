@@ -91,7 +91,7 @@ void MessageLocatePreview::replay() {
 }
 
 void MessageLocatePreview::paintEvent(QPaintEvent *event) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.setClipRect(event->rect());
 	Window::SectionWidget::PaintBackground(
 		p, _state->theme.get(), size(), event->rect());

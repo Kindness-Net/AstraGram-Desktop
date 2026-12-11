@@ -16,7 +16,7 @@ CollectibleActionButton::CollectibleActionButton(
 }
 
 void CollectibleActionButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto radius = st::walletCollectibleActionRadius;
 	{
 		auto hq = PainterHighQualityEnabler(p);
@@ -39,7 +39,8 @@ void CollectibleActionButton::paintEvent(QPaintEvent *e) {
 	const auto textWidth = font->width(text);
 	p.setFont(font);
 	p.setPen(st::windowBoldFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		(width() - textWidth) / 2,
 		st::walletCollectibleActionTextTop,
 		width(),
@@ -163,7 +164,7 @@ void CollectiblePreviewBox(
 	artwork->paintRequest(
 	) | rpl::on_next([=] {
 		const auto side = st::walletDetailsCollectibleSize;
-		auto p = Painter(artwork);
+		auto p = QPainter(artwork);
 		media->paint(
 			p,
 			address,
@@ -1505,7 +1506,7 @@ std::unique_ptr<Ui::AbstractButton> CollectiblesGrid::createThumbButton(
 void CollectiblesGrid::paintThumb(
 		not_null<QWidget*> thumb,
 		const QString &address) {
-	auto p = Painter(thumb.get());
+	auto p = QPainter(thumb.get());
 	const auto outer = thumb->rect();
 	auto background = _delegate.background();
 	const auto fill = Ui::RoundAreaWithShadow::FillWithImage(

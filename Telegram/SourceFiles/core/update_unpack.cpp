@@ -116,7 +116,7 @@ std::optional<QByteArray> DecompressUpdatePayload(
 		const VerifiedUpdate &verified,
 		QString *error) {
 #ifndef TDESKTOP_DISABLE_AUTOUPDATE
-	const auto &payload = verified.envelope.payload;
+	const auto payload = verified.envelope.payload();
 #if defined Q_OS_WIN && !defined TDESKTOP_USE_PACKAGED
 	constexpr auto kPropsSize = LZMA_PROPS_SIZE;
 #else // Q_OS_WIN && !TDESKTOP_USE_PACKAGED
@@ -127,7 +127,7 @@ std::optional<QByteArray> DecompressUpdatePayload(
 		SetError(error, "Bad compressed payload size.");
 		return std::nullopt;
 	}
-	const auto data = payload.constData();
+	const auto data = payload.data();
 	const auto compressedSize = size_t(payload.size() - kHeaderSize);
 	auto originalSize = qint32(0);
 	memcpy(&originalSize, data + kPropsSize, sizeof(originalSize));

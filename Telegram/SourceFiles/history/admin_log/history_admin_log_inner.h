@@ -22,6 +22,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/tooltip.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 struct ChatRestrictionsInfo;
 
 namespace Main {
@@ -94,7 +96,7 @@ public:
 	}
 
 	Ui::ChatPaintContext preparePaintContext(QRect clip) const;
-	bool paintBackdrop(Painter &p, const QRect &clip);
+	bool paintBackdrop(QPainter &p, const QRect &clip);
 #ifdef _DEBUG
 	void setLocalEventsForDebug(const QVector<MTPChannelAdminLogEvent> &events);
 #endif
@@ -205,7 +207,7 @@ protected:
 		int visibleBottom) override;
 
 	void paintEvent(QPaintEvent *e) override;
-	void paintContents(Painter &p, QRect clip);
+	void paintContents(QPainter &p, QRect clip);
 	void keyPressEvent(QKeyEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
@@ -311,7 +313,7 @@ private:
 	void updateSize();
 	void updateMinMaxIds();
 	void updateEmptyText();
-	void paintEmpty(Painter &p, not_null<const Ui::ChatStyle*> st);
+	void paintEmpty(QPainter &p, not_null<const Ui::ChatStyle*> st);
 	void clearAfterFilterChange();
 	void clearAndRequestLog();
 	void addEvents(

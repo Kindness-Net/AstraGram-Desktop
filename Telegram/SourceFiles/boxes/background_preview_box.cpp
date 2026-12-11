@@ -864,7 +864,7 @@ void BackgroundPreviewBox::share() {
 }
 
 void BackgroundPreviewBox::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto ms = crl::now();
 	if (_scaled.isNull()) {
@@ -904,7 +904,7 @@ void BackgroundPreviewBox::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void BackgroundPreviewBox::paintImage(Painter &p) {
+void BackgroundPreviewBox::paintImage(QPainter &p) {
 	Expects(!_scaled.isNull());
 
 	const auto factor = style::DevicePixelRatio();
@@ -928,7 +928,7 @@ void BackgroundPreviewBox::paintImage(Painter &p) {
 	checkBlurAnimationStart();
 }
 
-void BackgroundPreviewBox::paintRadial(Painter &p) {
+void BackgroundPreviewBox::paintRadial(QPainter &p) {
 	const auto radial = _radial.animating();
 	const auto radialOpacity = radial ? _radial.opacity() : 0.;
 	if (!radial) {
@@ -970,7 +970,7 @@ QRect BackgroundPreviewBox::radialRect() const {
 		st::radialSize);
 }
 
-void BackgroundPreviewBox::paintTexts(Painter &p, crl::time ms) {
+void BackgroundPreviewBox::paintTexts(QPainter &p, crl::time ms) {
 	const auto heights = _service ? _service->height() : 0;
 	const auto height1 = _text1->height();
 	const auto height2 = _text2->height();

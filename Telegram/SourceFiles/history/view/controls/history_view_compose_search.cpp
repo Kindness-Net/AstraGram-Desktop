@@ -27,12 +27,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/chat/floating_bar.h"
+#include "ui/painter.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/shadow.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
@@ -90,7 +90,7 @@ public:
 
 	int customRowHeight() override;
 	void customRowPaint(
-		Painter &p,
+		QPainter &p,
 		crl::time now,
 		not_null<PeerListRow*> row,
 		bool selected) override;
@@ -154,7 +154,7 @@ int ListController::customRowHeight() {
 
 // 底色由结果卡片的表面绘制，行内只画悬停高亮与内容。
 void ListController::customRowPaint(
-		Painter &p,
+		QPainter &p,
 		crl::time now,
 		not_null<PeerListRow*> row,
 		bool selected) {
@@ -167,7 +167,6 @@ void ListController::customRowPaint(
 		.searchLowerText = QStringView(_query),
 		.width = outerWidth,
 		.selected = selected,
-		.paused = p.inactive(),
 		.search = true,
 	});
 }
@@ -361,7 +360,7 @@ int FilterChip::naturalWidth() const {
 }
 
 void FilterChip::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = height() / 2.;
@@ -390,7 +389,8 @@ void FilterChip::paintEvent(QPaintEvent *e) {
 	const auto &font = st::historyComposeSearchChipFont;
 	p.setFont(font);
 	p.setPen(st::lightButtonFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		textLeft,
 		(height() - font->height) / 2,
 		width(),
@@ -810,7 +810,7 @@ void FindBar::refreshChips() {
 		_typeChip = base::make_unique_q<FilterChip>(
 			this,
 			Dialogs::SearchFilterName(filter),
-			[=](Painter &p, int x, int y, int outerWidth, int size) {
+			[=](QPainter &p, int x, int y, int outerWidth, int size) {
 				Dialogs::SearchFilterIcon(filter).paintInCenter(
 					p,
 					style::rtlrect(x, y, size, size, outerWidth),
@@ -888,7 +888,7 @@ void FindBar::refreshTags() {
 	}, tags->lifetime());
 
 	area->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(area);
+		auto p = QPainter(area);
 		tags->paint(p, position, crl::now(), false);
 	}, area->lifetime());
 

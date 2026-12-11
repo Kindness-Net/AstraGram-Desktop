@@ -30,7 +30,7 @@ public:
 private:
 
 	void paintEvent(QPaintEvent *event) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		auto highQuality = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(isOver() ? st::windowBgOver : st::windowBg);

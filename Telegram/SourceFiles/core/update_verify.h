@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <map>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace Core::Updates {
@@ -30,6 +31,25 @@ enum class Channel : uchar {
 	CanaryPublic = 2,
 	CanaryPrivate = 3,
 };
+
+struct UpdateVersion {
+	quint64 number = 0;
+	Channel channel = Channel::Stable;
+};
+
+[[nodiscard]] constexpr bool IsNewerUpdate(
+		UpdateVersion candidate,
+		UpdateVersion current) {
+	return (candidate.number > current.number)
+		|| ((candidate.number == current.number)
+			&& (candidate.channel == Channel::Stable)
+			&& (current.channel == Channel::Beta));
+}
+
+[[nodiscard]] constexpr bool IsCanaryChannel(Channel channel) {
+	return (channel == Channel::CanaryPublic)
+		|| (channel == Channel::CanaryPrivate);
+}
 
 [[nodiscard]] QByteArray ChannelName(Channel channel);
 [[nodiscard]] std::optional<Channel> ChannelFromName(const QByteArray &name);
@@ -126,12 +146,21 @@ struct Envelope {
 	QByteArray manifest;
 	QByteArray manifestSignature;
 	std::vector<EnvelopeSignature> signatures;
-	QByteArray payload;
+
+	// Payload stays in place: a second copy may not fit in 32-bit memory.
+	QByteArray package;
+	size_t payloadOffset = 0;
 
 	// All envelope bytes from the magic through the end of the manifest
 	// bytes: the signatures can't sign themselves and the payload is bound
 	// through its hash, see SigningInput().
 	QByteArray signedRegion;
+
+	[[nodiscard]] std::span<const char> payload() const {
+		return std::span<const char>(
+			package.constData(),
+			size_t(package.size())).subspan(payloadOffset);
+	}
 };
 
 [[nodiscard]] bool IsV2UpdateFile(const QByteArray &data);

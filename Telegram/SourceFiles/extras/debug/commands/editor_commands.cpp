@@ -6,13 +6,19 @@
 #include "editor/photo_editor.h"
 #include "editor/video/video_timeline.h"
 #include "data/data_document.h"
+#include "data/data_file_origin.h"
 #include "data/data_media_types.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "history/history_item.h"
 #include "extras/debug/debug_login.h"
+#include "extras/debug/simulation_media.h"
+#include "main/main_session.h"
+#include "media/stories/media_stories_post.h"
 #include "settings.h"
+#include "storage/storage_media_prepare.h"
+#include "window/window_session_controller.h"
 
 #include <QApplication>
 #include <QFileInfo>
@@ -136,6 +142,40 @@ Result addEditorFile(const QStringList &args) {
 	return Result::Ok(Compact(Json{ { "state", "submitted" } }));
 }
 
+Result openStoryMusic(const QStringList &args) {
+	if (args.size() != 1) {
+		return Result::Err(u"usage: simulation.story-music <audioPath>"_q);
+	}
+	const auto session = ActiveSession();
+	const auto controller = session ? session->tryResolveWindow() : nullptr;
+	if (!cDebugProfile() || !cDebugOffline() || !controller
+		|| !isSimulationSession(session)) {
+		return Result::Err(u"an isolated offline simulation profile with a window is required"_q);
+	}
+	const auto file = QFileInfo(args.front());
+	if (!file.isFile() || !file.isReadable()) {
+		return Result::Err(u"expected a readable local audio file"_q);
+	}
+	auto audio = Storage::ReadPhotoEditorAudio(file.absoluteFilePath(), {});
+	if (audio.empty() || !audio.duration) {
+		return Result::Err(u"cannot decode the local audio file"_q);
+	}
+	const auto duration = audio.duration;
+	const auto media = simulationMedia(session, SimulationMedia::Photo, 2'900'029);
+	const auto &photo = media.c_messageMediaPhoto().vphoto()->c_photo();
+	Media::Stories::EditStoryMedia(
+		controller,
+		session->data().photo(PhotoId(photo.vid().v)),
+		Data::FileOrigin(),
+		{
+			.peer = session->userPeerId(),
+			.storyAudio = std::move(audio),
+			.preview = true,
+		},
+		[](Media::Stories::StoryEditorResult, Fn<void()> close) { close(); });
+	return Result::Ok(Compact(Json{ { "duration", duration } }));
+}
+
 // 与查看器的绘图按钮发出同一个请求，在当前窗口打开图片编辑器。
 Result openEditor(const QStringList &args) {
 	if (args.size() != 2) {
@@ -174,6 +214,7 @@ const HandlerMap &editorHandlers() {
 		{ u"editor.video-state"_q, &videoEditorState },
 		{ u"editor.add-file"_q, &addEditorFile },
 		{ u"editor.open"_q, &openEditor },
+		{ u"simulation.story-music"_q, &openStoryMusic },
 	};
 	return handlers;
 }

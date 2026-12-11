@@ -351,7 +351,7 @@ void Dialog::chatListPreloadData() {
 }
 
 void Dialog::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Dialogs::Ui::PaintContext &context) const {
 	_user->paintUserpicLeft(p, view, context.st->padding.left(),

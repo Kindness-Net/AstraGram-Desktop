@@ -52,7 +52,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "ui/abstract_button.h"
 #include "ui/basic_click_handlers.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/vertical_list.h"
 #include "window/window_controller.h"
@@ -67,6 +66,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 #include "styles/style_settings_premium.h"
 #include "styles/style_widgets.h"
+
+#include <QtGui/QPainter>
 
 // AyuGram includes
 #include "extras/extras_settings.h"

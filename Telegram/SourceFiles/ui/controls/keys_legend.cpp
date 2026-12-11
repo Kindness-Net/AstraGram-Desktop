@@ -269,7 +269,7 @@ int SectionItem::contentHeight() const {
 }
 
 void SectionItem::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	Ui::Menu::PaintItemBackground(p, _st, rect(), false);
 
 	const auto &padding = _st.itemPadding;

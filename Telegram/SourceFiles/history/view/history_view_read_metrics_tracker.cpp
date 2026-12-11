@@ -74,7 +74,7 @@ ReadMetricsTracker::ReadMetricsTracker(
 		_appActive = appActive;
 		refreshPaused(crl::now());
 	}, _lifetime);
-	ExtrasSettings::ghost(_session).sendReadMessagesChanges(
+	ExtrasSettings::ghost(_session).sendReadMessagesValue(
 	) | rpl::on_next([=] {
 		refreshPaused(crl::now());
 	}, _lifetime);
@@ -291,9 +291,15 @@ void ReadMetricsTracker::sync(crl::time now) {
 }
 
 void ReadMetricsTracker::refreshPaused(crl::time now) {
-	const auto paused = !_appActive
-		|| !_screenActive
-		|| !ExtrasSettings::ghost(_session).sendReadMessages();
+	if (!ExtrasSettings::ghost(_session).sendReadMessages()) {
+		// 关闭上报时丢弃当前样本；恢复后从当前可见范围重新计时。
+		_tracked.clear();
+		_parked.clear();
+		_timer.cancel();
+		_paused = true;
+		return;
+	}
+	const auto paused = !_appActive || !_screenActive;
 	if (_paused == paused) {
 		return;
 	} else if (paused) {

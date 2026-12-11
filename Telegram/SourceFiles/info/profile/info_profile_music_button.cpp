@@ -105,7 +105,7 @@ void MusicButton::loadCover(const MusicButtonData &data) {
 }
 
 void MusicButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	paintRipple(p, QPoint());
 	const auto size = style::ConvertScale(48);

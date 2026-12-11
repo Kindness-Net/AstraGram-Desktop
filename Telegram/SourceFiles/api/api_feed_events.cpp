@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "data/data_peer.h"
+#include "extras/extras_settings.h"
 #include "main/main_session.h"
 #include "storage/storage_account.h"
 #include "apiwrap.h"
@@ -35,7 +36,6 @@ constexpr auto kMaxListViews = 10000;
 [[nodiscard]] QString ActionString(FeedAction action) {
 	switch (action) {
 	case FeedAction::OpenPost: return u"open_post"_q;
-	case FeedAction::HideChannel: return u"hide_channel"_q;
 	case FeedAction::OpenLink: return u"open_link"_q;
 	case FeedAction::OpenIv: return u"open_iv"_q;
 	case FeedAction::Forward: return u"forward"_q;
@@ -108,6 +108,11 @@ constexpr auto kMaxListViews = 10000;
 	return data.vevent_time()->v + (duration ? (duration->v / 1000) : 0);
 }
 
+[[nodiscard]] bool IsRating(FeedAction action) {
+	return (action == FeedAction::LikePost)
+		|| (action == FeedAction::HidePost);
+}
+
 [[nodiscard]] bool IsRating(const MTPInputFeedEvent &event) {
 	const auto action = qs(event.data().vaction());
 	return (action == u"like_post"_q) || (action == u"hide_post"_q);
@@ -167,10 +172,15 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 	// A rating an hour old is not replayed: its call carries no time, and
 	// the post may have been rated again since, on another device.
 	const auto oldest = base::unixtime::now() - kMaxEventAge;
+	const auto reportVisits = ExtrasSettings::ghost(_session).sendReadMessages();
 	auto aged = false;
 	for (auto &event : events) {
 		if (!IsRating(event)) {
-			_pending.push_back(std::move(event));
+			if (reportVisits) {
+				_pending.push_back(std::move(event));
+			} else {
+				aged = true;
+			}
 		} else if (EventEnd(event) > oldest) {
 			_ratings.push_back(std::move(event));
 		} else {
@@ -189,16 +199,63 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 			sendRating(rating);
 		}
 	});
+	ExtrasSettings::ghost(_session).sendReadMessagesChanges(
+	) | rpl::on_next([=](bool enabled) {
+		if (!enabled) {
+			++_passiveReportingGeneration;
+			discardPassiveEvents();
+			checkQuit();
+		}
+	}, _lifetime);
 }
 
 FeedEvents::~FeedEvents() {
 	writeOutbox();
 }
 
+std::optional<uint64> FeedEvents::passiveReportingGeneration() const {
+	return ExtrasSettings::ghost(_session).sendReadMessages()
+		? std::make_optional(_passiveReportingGeneration)
+		: std::nullopt;
+}
+
+bool FeedEvents::canReport(FeedAction action) const {
+	return IsRating(action)
+		|| ExtrasSettings::ghost(_session).sendReadMessages();
+}
+
+void FeedEvents::discardPassiveEvents() {
+	if (_requestId) {
+		_api.request(base::take(_requestId)).cancel();
+	}
+	_sending = 0;
+	_timer.cancel();
+	_ageTimer.cancel();
+	_pending.clear();
+	_listViews.clear();
+	_lastKey = {};
+	_lastTime = 0;
+	for (auto i = _held.begin(); i != _held.end();) {
+		if (IsRating(i->second)) {
+			++i;
+			continue;
+		}
+		_timed.remove(i->first);
+		i = _held.erase(i);
+	}
+	// 隐身切换立即清除可重放的访问统计，显式评分继续保留。
+	save();
+	writeOutbox();
+	saveHeld();
+}
+
 void FeedEvents::add(
 		const FeedEvent &event,
 		TimeId eventTime,
 		std::optional<crl::time> duration) {
+	if (!canReport(event.action)) {
+		return;
+	}
 	if (event.action == FeedAction::ListView) {
 		if (_listViews.size() >= kMaxListViews) {
 			_listViews.clear();
@@ -215,7 +272,7 @@ void FeedEvents::add(
 void FeedEvents::addTimed(
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration) {
-	if (repeated(event)) {
+	if (!canReport(event.action) || repeated(event)) {
 		return;
 	}
 	const auto eventTime = base::unixtime::now();
@@ -238,6 +295,9 @@ uint64 FeedEvents::hold(const FeedEvent &event) {
 }
 
 uint64 FeedEvents::hold(const FeedEvent &event, TimeId eventTime) {
+	if (!canReport(event.action)) {
+		return 0;
+	}
 	const auto id = NewRandomId();
 	_held.emplace(id, Serialize(event, eventTime, std::nullopt, id));
 	saveHeld();
@@ -272,6 +332,10 @@ bool FeedEvents::repeated(const FeedEvent &event) {
 }
 
 void FeedEvents::push(MTPInputFeedEvent &&event) {
+	if (!IsRating(event)
+		&& !ExtrasSettings::ghost(_session).sendReadMessages()) {
+		return;
+	}
 	if (IsRating(event)) {
 		_ratings.push_back(event);
 		sendRating(event);
@@ -332,6 +396,10 @@ bool FeedEvents::prune() {
 }
 
 void FeedEvents::send() {
+	if (!ExtrasSettings::ghost(_session).sendReadMessages()) {
+		discardPassiveEvents();
+		return;
+	}
 	if (_requestId) {
 		return;
 	} else if (prune()) {
@@ -452,5 +520,27 @@ void FeedEvents::saveHeld() {
 	}
 	WriteOrClear(_session->local(), kHeldPref, events);
 }
+
+#ifdef _DEBUG
+FeedEvents::DebugState FeedEvents::debugState() const {
+	const auto saved = ReadEvents(
+		_session->local().readPref<QByteArray>(kOutboxPref));
+	const auto savedHeld = ReadEvents(
+		_session->local().readPref<QByteArray>(kHeldPref));
+	const auto savedRatings = int(ranges::count_if(saved, [](const auto &event) {
+		return IsRating(event);
+	}));
+	return {
+		.pending = int(_pending.size()),
+		.ratings = int(_ratings.size()),
+		.held = int(_held.size()),
+		.timed = int(_timed.size()),
+		.savedPending = int(saved.size()) - savedRatings,
+		.savedRatings = savedRatings,
+		.savedHeld = int(savedHeld.size()),
+		.sending = (_requestId != 0),
+	};
+}
+#endif // _DEBUG
 
 } // namespace Api

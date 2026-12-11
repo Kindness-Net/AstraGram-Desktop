@@ -14,6 +14,10 @@ namespace Ui::Menu {
 class ItemBase;
 } // namespace Ui::Menu
 
+namespace Ui::Menu {
+class Menu;
+} // namespace Ui::Menu
+
 namespace Ui {
 class DynamicImage;
 class PopupMenu;
@@ -23,6 +27,12 @@ namespace Menu {
 
 not_null<Ui::Menu::ItemBase*> AddCheckedAction(
 	not_null<Ui::PopupMenu*> menu,
+	const QString &text,
+	Fn<void()> callback,
+	const style::icon *icon,
+	bool checked);
+not_null<Ui::Menu::ItemBase*> AddCheckedAction(
+	not_null<Ui::Menu::Menu*> menu,
 	const QString &text,
 	Fn<void()> callback,
 	const style::icon *icon,
