@@ -28,12 +28,12 @@ float64 ItemRevealOpacity(float64 progress) {
 }
 
 void PaintItemReveal(
-		Painter &p,
+		QPainter &p,
 		QRect bounds,
 		QRect clip,
 		ItemRevealState state,
 		int bottom,
-		Fn<void(Painter&, int)> paint) {
+		Fn<void(QPainter&, int)> paint) {
 	const auto opacity = ItemRevealOpacity(state.progress);
 	if (opacity <= 0.) {
 		return;
@@ -57,7 +57,7 @@ void PaintItemReveal(
 	image.setDevicePixelRatio(ratio);
 	image.fill(Qt::transparent);
 	{
-		auto painter = Painter(&image);
+		auto painter = QPainter(&image);
 		painter.translate(-area.topLeft());
 		paint(painter, shift);
 		painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
@@ -73,7 +73,7 @@ void PaintItemReveal(
 }
 
 void PaintRevealingItem(
-		Painter &p,
+		QPainter &p,
 		not_null<Element*> view,
 		const Ui::ChatPaintContext &context,
 		ItemRevealState state,
@@ -81,7 +81,7 @@ void PaintRevealingItem(
 	const auto padding = Ui::BubbleShadowPadding();
 	PaintItemReveal(p,
 		QRect(0, -padding, view->width(), view->height() + 2 * padding),
-		context.clip, state, bottom, [&](Painter &painter, int shift) {
+		context.clip, state, bottom, [&](QPainter &painter, int shift) {
 			// 始终绘制原视图，渐显和上沿遮罩不重建媒体播放器。
 			view->draw(painter, context.translated(0, -shift));
 		});

@@ -77,7 +77,7 @@ private:
 	QImage prepareRippleMask() const override;
 
 	void paintFrame(QPainter &p);
-	void paintCount(Painter &p, QRect icon);
+	void paintCount(QPainter &p, QRect icon);
 
 	const TypeFilter _filter;
 	QString _label;
@@ -144,7 +144,7 @@ Ui::AccessibilityState TypeTiles::Tile::accessibilityState() const {
 }
 
 void TypeTiles::Tile::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	paintFrame(p);
 	paintRipple(p, 0, 0);
 
@@ -197,7 +197,7 @@ void TypeTiles::Tile::paintFrame(QPainter &p) {
 		radius);
 }
 
-void TypeTiles::Tile::paintCount(Painter &p, QRect icon) {
+void TypeTiles::Tile::paintCount(QPainter &p, QRect icon) {
 	if (_count.isEmpty()) {
 		return;
 	}
@@ -211,7 +211,7 @@ void TypeTiles::Tile::paintCount(Painter &p, QRect icon) {
 	}
 	p.setFont(font);
 	p.setPen(_active ? st::lightButtonFg : st::windowSubTextFg);
-	p.drawTextLeft(left, position.y(), width(), _count, countWidth);
+	Ui::DrawTextLeft(p, left, position.y(), width(), _count, countWidth);
 }
 
 QImage TypeTiles::Tile::prepareRippleMask() const {

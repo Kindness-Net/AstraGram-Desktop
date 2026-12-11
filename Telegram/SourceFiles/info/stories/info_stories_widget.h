@@ -88,7 +88,6 @@ private:
 
 	std::shared_ptr<ContentMemento> doCreateMemento() override;
 
-	FlexibleScrollData _flexibleScroll;
 	rpl::variable<int> _albumId;
 	InnerWidget *_inner = nullptr;
 	base::weak_qptr<Ui::RpWidget> _pinnedToTop;
@@ -96,7 +95,6 @@ private:
 	rpl::variable<bool> _emptyAlbumShown;
 	bool _shown = false;
 	bool _bottomNear = false;
-	std::unique_ptr<FlexibleScrollHelper> _flexibleScrollHelper;
 
 };
 

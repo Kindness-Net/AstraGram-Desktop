@@ -45,6 +45,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
 
+#include <QtGui/QPainter>
+
 namespace AdminLog {
 
 class FixedBar final : public Ui::RpWidget {
@@ -602,7 +604,7 @@ void Widget::setupFrostedBackground() {
 	const auto paintBackground = HistoryView::SectionFrostedBackground(
 		this, [=] { return _inner->theme().get(); });
 	_floatingSurfaceHost = std::make_unique<ExtrasUi::FloatingSurfaceHost>(
-		this, [=](Painter &p, QRect area) {
+		this, [=](QPainter &p, QRect area) {
 			if (_scroll->isHidden() || !paintBackground(p, area)) {
 				return false;
 			}

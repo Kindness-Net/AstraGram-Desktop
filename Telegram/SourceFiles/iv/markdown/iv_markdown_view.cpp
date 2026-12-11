@@ -258,7 +258,6 @@ private:
 	rpl::event_stream<> _searchSourcesChanges;
 	rpl::lifetime _articleLifetime;
 	QString _pendingFragment;
-	int _devicePixelRatio = 0;
 	int _bottomOverlayHeight = 0;
 	PendingEmbedState _pendingEmbed;
 	Ui::Animations::Simple _scrollToAnimation;
@@ -420,17 +419,6 @@ void MarkdownPreviewRoot::setup() {
 		}
 	}, lifetime());
 
-	screenValue() | rpl::on_next([=](not_null<QScreen*>) {
-		const auto devicePixelRatio = style::DevicePixelRatio();
-		if (devicePixelRatio == _devicePixelRatio) {
-			return;
-		}
-		_devicePixelRatio = devicePixelRatio;
-		if (_body && !_body->isHidden()) {
-			_body->invalidateRasterCache();
-		}
-	}, lifetime());
-
 	if (_options.delegate) {
 		_options.delegate->ivZoomValue(
 		) | rpl::on_next([=](int value) {
@@ -458,7 +446,6 @@ void MarkdownPreviewRoot::setup() {
 		update();
 	}, lifetime());
 
-	_devicePixelRatio = style::DevicePixelRatio();
 	prepareArticle();
 }
 

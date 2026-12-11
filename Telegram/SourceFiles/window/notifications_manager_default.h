@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QTimer>
 
+class QPainter;
 enum class NotificationStyle;
 
 namespace Ui {
@@ -289,8 +290,8 @@ private:
 	void changeHeight(int newHeight);
 	void actionsOpacityCallback();
 	void repaintText();
-	void paintTitle(Painter &p);
-	void paintText(Painter &p);
+	void paintTitle(QPainter &p);
+	void paintText(QPainter &p);
 	void paintActionsBackdrop(QPainter &p, float64 shown) const;
 	void paintStackCount(QPainter &p) const;
 	[[nodiscard]] float64 stackLevel() const;

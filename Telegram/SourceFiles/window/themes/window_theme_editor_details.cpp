@@ -40,7 +40,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		const auto hq = PainterHighQualityEnabler(p);
 		auto path = QPainterPath();
 		path.addRoundedRect(rect().adjusted(1, 1, -1, -1),
@@ -333,7 +333,7 @@ int EditorDetails::resizeGetHeight(int newWidth) {
 }
 
 void EditorDetails::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(e->rect(), st::boxBg);
 	{
 		const auto hq = PainterHighQualityEnabler(p);
@@ -352,7 +352,7 @@ void EditorDetails::paintEvent(QPaintEvent *e) {
 	paintPreview(p, _previewRect);
 }
 
-void EditorDetails::paintPreview(Painter &p, QRect rect) {
+void EditorDetails::paintPreview(QPainter &p, QRect rect) {
 	const auto hq = PainterHighQualityEnabler(p);
 	p.save();
 	auto clip = QPainterPath();

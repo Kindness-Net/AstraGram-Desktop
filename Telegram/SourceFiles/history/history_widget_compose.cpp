@@ -571,14 +571,14 @@ void HistoryWidget::sendTextAsFile(
 			_stash->takeFromBox(std::move(stashed));
 		}));
 	box->setCancelledCallback(crl::guard(this, [=] {
-		_field->setTextWithTags(restoreText);
-		auto cursor = _field->textCursor();
-		cursor.setPosition(restoreAnchor);
-		if (restorePosition != restoreAnchor) {
-			cursor.setPosition(restorePosition, QTextCursor::KeepAnchor);
-		}
-		_field->setTextCursor(cursor);
+		restoreFieldText(restoreText, restoreAnchor, restorePosition, QString());
 	}));
+	box->takeTextWithTagsRequests(
+	) | rpl::on_next(crl::guard(this, [=](TextWithTags &&caption) {
+		const auto joined = JoinDraftTexts(restoreText, caption);
+		const auto length = int(joined.text.size());
+		restoreFieldText(joined, length, length, QString());
+	}), box->lifetime());
 
 	Window::ActivateWindow(controller());
 	controller()->show(std::move(box));
@@ -709,7 +709,7 @@ void HistoryWidget::supportShareContact(Support::Contact contact) {
 			.sendAs = prepareSendAction({}).options.sendAs,
 		};
 		auto action = Api::SendAction(history);
-		send(options);
+		send(options, false);
 		options.handleSupportSwitch = Support::HandleSwitch(modifiers);
 		action.options = options;
 		session().api().shareContact(

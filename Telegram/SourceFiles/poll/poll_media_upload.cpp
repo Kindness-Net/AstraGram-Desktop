@@ -165,7 +165,7 @@ PollMediaButton::~PollMediaButton() {
 }
 
 void PollMediaButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	paintRipple(
 		p,
 		_st.rippleAreaPosition,
@@ -307,7 +307,7 @@ QPoint PollMediaButton::prepareRippleStartPosition() const {
 }
 
 void PollMediaButton::paintCover(
-		Painter &p,
+		QPainter &p,
 		QRect target,
 		QImage image,
 		bool rounded) const {

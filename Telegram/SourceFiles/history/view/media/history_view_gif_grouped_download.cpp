@@ -57,7 +57,7 @@ QRect Gif::smallGroupDownloadRect(const QRect &geometry) const {
 		: QRect();
 }
 
-void Gif::clipSmallGroupDownload(Painter &p, const QRect &geometry) const {
+void Gif::clipSmallGroupDownload(QPainter &p, const QRect &geometry) const {
 	const auto inner = smallGroupDownloadRect(geometry);
 	if (inner.isEmpty()) {
 		return;
@@ -71,7 +71,7 @@ void Gif::clipSmallGroupDownload(Painter &p, const QRect &geometry) const {
 }
 
 void Gif::drawSmallGroupDownload(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) const {
 	const auto inner = smallGroupDownloadRect(geometry);

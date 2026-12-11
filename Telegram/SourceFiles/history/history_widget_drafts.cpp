@@ -158,6 +158,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/tabbed_section.h"
 #include "chat_helpers/bot_keyboard.h"
 #include "chat_helpers/message_field.h"
+#include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/rich_paste_toast.h"
 #include "menu/menu_send.h"
 #include "menu/menu_timecode_action.h"
@@ -346,9 +347,6 @@ void HistoryWidget::saveFieldToHistoryLocalDraft() {
 			suggestOptions(true),
 			_preview->draft(),
 			_saveEditMsgRequestId));
-	} else if (shouldShowRichDraftPreview()) {
-		_history->clearLocalDraft(topicRootId, monoforumPeerId);
-		_history->clearLocalEditDraft(topicRootId, monoforumPeerId);
 	} else {
 		const auto suggest = suggestOptions();
 		if (_replyTo || suggest.exists || !_field->empty()) {
@@ -396,7 +394,7 @@ bool HistoryWidget::bypassNormalDraftHandling() const {
 }
 
 bool HistoryWidget::localDraftHeld() const {
-	if (_draftHeldByRecording) {
+	if (_draftHeldByRecording || shouldShowRichDraftPreview()) {
 		return true;
 	} else if (!_history || _editMsgId || !_field->empty()) {
 		return false;
@@ -428,36 +426,72 @@ bool HistoryWidget::shouldShowRichDraftPreview() const {
 		&& draft->hasRichMessage();
 }
 
+void HistoryWidget::restoreFieldText(
+		const TextWithTags &text,
+		int anchor,
+		int position,
+		const QString &insertTextOnCancel) {
+	const auto pending = _history
+		&& !_editMsgId
+		&& !bypassNormalDraftHandling()
+		&& session().changes().cloudDraftAwaitsField(_history);
+	const auto stored = pending
+		? _history->localDraft(MsgId(), PeerId())
+		: nullptr;
+	const auto reload = (stored != nullptr);
+	const auto arrived = reload
+		? stored->textWithTags
+		: pending
+		? TextWithTags()
+		: _field->getTextWithTags();
+	const auto restored = RestoreFieldText(
+		_field,
+		text,
+		anchor,
+		position,
+		insertTextOnCancel,
+		arrived);
+	if (pending && !reload && !restored) {
+		_field->setTextWithTags({});
+	}
+	if (restored && reload && !localDraftHeld()) {
+		if (const auto draft = _history->localDraft(MsgId(), PeerId())) {
+			draft->textWithTags = _field->getTextWithTags();
+			draft->cursor = MessageCursor(_field);
+		}
+	}
+	if (reload) {
+		applyDraft(FieldHistoryAction::NewEntry);
+	}
+}
+
 void HistoryWidget::clearRichDraft() {
 	if (!_history) {
 		return;
 	}
 	const auto reply = _replyTo;
+	const auto discard = Data::PrepareRichDraftDiscard(
+		_history,
+		Data::DraftKey::Local(MsgId(), PeerId()),
+		reply,
+		shouldShowRichDraftPreview());
 	clearFieldText();
-	if (reply.messageId) {
-		_history->setLocalDraft(std::make_unique<Data::Draft>(
-			TextWithTags(),
-			reply,
-			SuggestOptions(),
-			MessageCursor(),
-			Data::WebPageDraft()));
-	} else {
-		_history->clearLocalDraft(MsgId(), PeerId());
+	if (!discard.keepLocal) {
+		if (reply.messageId) {
+			_history->setLocalDraft(
+				std::make_unique<Data::Draft>(discard.cloud));
+		} else {
+			_history->clearLocalDraft(MsgId(), PeerId());
+		}
 	}
 	_history->clearCloudDraft(MsgId(), PeerId());
 	applyDraft(Ui::InputField::HistoryAction::NewEntry);
 	updateControlsVisibility();
 	updateControlsGeometry();
-	auto draft = Data::Draft(
-		TextWithTags(),
-		reply,
-		SuggestOptions(),
-		MessageCursor(),
-		Data::WebPageDraft());
 	if (const auto cloudDraft = _history->createCloudDraft(
 			MsgId(),
 			PeerId(),
-			&draft)) {
+			&discard.cloud)) {
 		session().api().saveDraftToCloud(
 			not_null{ _history },
 			*cloudDraft);
@@ -487,7 +521,7 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 					data.document))) {
 			showPremiumToast(data.document);
 		} else if (!_field->isHidden()) {
-			Data::InsertCustomEmoji(_field.data(), data.document);
+			ChatHelpers::InsertEmojiFromPicker(_field.data(), data);
 		}
 	} else if (_history) {
 		if (data.needsCaption) {
@@ -808,7 +842,7 @@ void HistoryWidget::setupComposeStash() {
 			return showSendingFilesError(list);
 		},
 		.menuDetails = [=] { return sendMenuDetails(); },
-		.send = [=](Api::SendOptions options) { send(options); },
+		.send = [=](Api::SendOptions options) { send(options, false); },
 	});
 }
 

@@ -10,6 +10,8 @@
 #include "ui/effects/animations.h"
 #include "ui/widgets/tooltip.h"
 
+class QPainter;
+
 struct ChatRestrictionsInfo;
 
 namespace Main {
@@ -222,7 +224,7 @@ private:
 	void updateSize();
 	void updateMinMaxIds();
 	void updateEmptyText();
-	void paintEmpty(Painter &p, not_null<const Ui::ChatStyle*> st);
+	void paintEmpty(QPainter &p, not_null<const Ui::ChatStyle*> st);
 	void addMessages(Direction direction, const std::vector<ExtrasMessageBase> &messages);
 	Element *viewForItem(const HistoryItem *item);
 

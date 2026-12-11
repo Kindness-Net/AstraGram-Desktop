@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_key.h"
 #include "ui/effects/animations.h"
 
-class Painter;
+class QPainter;
 
 namespace Dialogs {
 
@@ -102,11 +102,11 @@ private:
 
 // 先铺底色，再按不透明度逐像素替换为行内容，只保留顶部 height 高的部分。
 void PaintShiftedRow(
-		Painter &p,
+		QPainter &p,
 		QSize size,
 		int height,
 		float64 shown,
 		const QBrush &bg,
-		Fn<void(Painter&)> paint);
+		Fn<void(QPainter&)> paint);
 
 } // namespace Dialogs

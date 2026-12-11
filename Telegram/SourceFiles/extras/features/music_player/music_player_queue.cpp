@@ -61,7 +61,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *event) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto s = [](int value) { return style::ConvertScale(value); };
 		p.setPen(Qt::NoPen);
@@ -81,11 +81,11 @@ protected:
 		const auto available = width() - s(146);
 		p.setPen(_current ? accentColor() : st::windowFg->c);
 		p.setFont(st::extrasMusicQueueTitle);
-		p.drawTextLeft(s(84), s(10), width(), st::extrasMusicQueueTitle->elided(_title, available));
+		Ui::DrawTextLeft(p, s(84), s(10), width(), st::extrasMusicQueueTitle->elided(_title, available));
 		p.setPen(_current ? accentColor() : st::windowSubTextFg->c);
 		p.setFont(st::extrasMusicCompactSmall);
-		p.drawTextLeft(s(84), s(30), width(), st::extrasMusicCompactSmall->elided(_artist, available));
-		p.drawTextRight(s(12), s(20), width(), _duration);
+		Ui::DrawTextLeft(p, s(84), s(30), width(), st::extrasMusicCompactSmall->elided(_artist, available));
+		Ui::DrawTextRight(p, s(12), s(20), width(), _duration);
 	}
 
 private:

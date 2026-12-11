@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ui/effects/animations.h"
 
+class QPainter;
 
 namespace Data {
 class Media;
@@ -40,12 +41,12 @@ public:
 	bool hideMessageText() const override;
 
 	void drawHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const Ui::SimpleBubble &bubble,
 		QPoint mediaPosition,
 		QRect action) const override;
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	PointState pointState(QPoint point) const override;
 	TextState textState(
 		QPoint point,
@@ -124,12 +125,14 @@ private:
 	struct Part {
 		Part(
 			not_null<Element*> parent,
-			not_null<Data::Media*> media);
+			not_null<Data::Media*> media,
+			int groupIndex);
 
 		not_null<HistoryItem*> item;
 		std::unique_ptr<Media> content;
 
 		RectParts sides = RectPart::None;
+		int groupIndex = 0;
 		QRect initialGeometry;
 		QRect geometry;
 		mutable uint64 cacheKey = 0;
@@ -140,11 +143,7 @@ private:
 
 	[[nodiscard]] static Mode DetectMode(not_null<Data::Media*> media);
 
-	template <typename DataMediaRange>
-	bool applyGroup(const DataMediaRange &medias);
-
-	template <typename DataMediaRange>
-	bool validateGroupParts(const DataMediaRange &medias) const;
+	void appendPart(not_null<Data::Media*> media, int groupIndex);
 
 	QSize countOptimalSize() override;
 	QSize countCurrentSize(int newWidth) override;

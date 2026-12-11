@@ -153,7 +153,7 @@ void SetRowItemAmount(
 	SetAmountColor(major, minor, RowAmountColor(incoming, false, failed));
 }
 
-void PaintRowAvatar(Painter &p, QRect rect, RowAvatar avatar) {
+void PaintRowAvatar(QPainter &p, QRect rect, RowAvatar avatar) {
 	auto hq = PainterHighQualityEnabler(p);
 	const auto in = (avatar == RowAvatar::In);
 	const auto flat = (avatar == RowAvatar::KeyChange)
@@ -356,14 +356,14 @@ void PaintRowAvatar(Painter &p, QRect rect, RowAvatar avatar) {
 	};
 }
 
-void HistoryRowButton::addPaintUnderRipple(Fn<void(Painter&)> paint) {
+void HistoryRowButton::addPaintUnderRipple(Fn<void(QPainter&)> paint) {
 	_paintUnderRipple.push_back(std::move(paint));
 	update();
 }
 
 void HistoryRowButton::paintEvent(QPaintEvent *e) {
 	const auto scope = WindowPaletteScope(this);
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto over = (isOver() || isDown()) && !isDisabled();
 	paintBg(p, e->rect(), over);
 	for (const auto &paint : _paintUnderRipple) {
@@ -376,7 +376,7 @@ void HistoryRowButton::paintEvent(QPaintEvent *e) {
 }
 
 void PaintHistoryRowChipPlate(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const HistoryRowChipState &state) {
 	const auto side = st::walletRowIconSize;
@@ -393,7 +393,7 @@ void PaintHistoryRowChipPlate(
 }
 
 void PaintHistoryRowChipArtwork(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const HistoryRowChipState &state,
 		const std::shared_ptr<CollectibleMedia> &media) {
@@ -422,7 +422,7 @@ void PaintHistoryRowChipArtwork(
 }
 
 void PaintHistoryRowChipText(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const HistoryRowChipState &state) {
 	const auto side = st::walletRowIconSize;
@@ -530,11 +530,11 @@ void AddHistoryRowChip(
 	};
 	chip->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(chip);
+		auto p = QPainter(chip);
 		PaintHistoryRowChipArtwork(p, chip->width(), *state, media);
 		PaintHistoryRowChipText(p, chip->width(), *state);
 	}, chip->lifetime());
-	button->addPaintUnderRipple([=](Painter &p) {
+	button->addPaintUnderRipple([=](QPainter &p) {
 		const auto origin = Ui::MapFrom(button, chip, QPoint());
 		p.translate(origin);
 		PaintHistoryRowChipPlate(p, chip->width(), *state);
@@ -630,7 +630,7 @@ not_null<Ui::RpWidget*> AddHistoryRow(
 		}, circle->lifetime());
 		circle->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(circle);
+			auto p = QPainter(circle);
 			peer->paintUserpicLeft(
 				p,
 				*userpic,
@@ -643,7 +643,7 @@ not_null<Ui::RpWidget*> AddHistoryRow(
 		const auto avatar = content.avatar;
 		circle->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(circle);
+			auto p = QPainter(circle);
 			PaintRowAvatar(p, circle->rect(), avatar);
 		}, circle->lifetime());
 	}

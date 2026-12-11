@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/painter.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
 
@@ -33,6 +32,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+
+#include <QtGui/QPainter>
 
 namespace Settings {
 namespace {
@@ -82,7 +83,7 @@ public:
 		Fn<void()> updateCallback) override;
 	void elementsStopLastRipple() override;
 	void elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) override;
@@ -215,7 +216,7 @@ QString Row::generateShortName() {
 PaintRoundImageCallback Row::generatePaintUserpicCallback(bool forceRound) {
 	const auto peer = _data.bot;
 	auto userpic = _userpic = peer->createUserpicView();
-	return [=](Painter &p, int x, int y, int outerWidth, int size) mutable {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) mutable {
 		peer->paintUserpic(p, _userpic, {
 			.position = QPoint(x, y),
 			.size = size,
@@ -268,7 +269,7 @@ void Row::elementsStopLastRipple() {
 }
 
 void Row::elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) {
@@ -455,7 +456,7 @@ void Content::resizeEvent(QResizeEvent *e) {
 void Content::paintEvent(QPaintEvent *e) {
 	RpWidget::paintEvent(e);
 
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (_loading.current()) {
 		p.setFont(st::noContactsFont);

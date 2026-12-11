@@ -595,19 +595,19 @@ void Card::validateCache(float64 angle) {
 	_cache = QImage(size, QImage::Format_ARGB32_Premultiplied);
 	_cache.setDevicePixelRatio(ratio);
 	_cache.fill(Qt::transparent);
-	auto q = Painter(&_cache);
+	auto q = QPainter(&_cache);
 	auto hq = PainterHighQualityEnabler(q);
 	paintContent(q, angle);
 }
 
 void Card::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.translate(-x(), -y());
 	paintFold(p, _fold, this);
 }
 
 void Card::paintFold(
-		Painter &p,
+		QPainter &p,
 		const CardFold &fold,
 		not_null<QWidget*> paintOwner) {
 	if (!fold.valid || fold.opacity <= 0.) {
@@ -630,7 +630,7 @@ void Card::paintFold(
 	p.restore();
 }
 
-void Card::paintForeground(Painter &p, const CardFold &fold) {
+void Card::paintForeground(QPainter &p, const CardFold &fold) {
 	if (!_lifted || !fold.valid || fold.opacity <= 0.) {
 		return;
 	}
@@ -643,18 +643,18 @@ void Card::paintForeground(Painter &p, const CardFold &fold) {
 	p.restore();
 }
 
-void Card::paintContent(Painter &p, float64 angle) {
+void Card::paintContent(QPainter &p, float64 angle) {
 	_look.paint(p, QRect(QPoint(), restRect().size()), angle);
 	if (!_lifted) {
 		paintFace(p);
 	}
 }
 
-void Card::paintFace(Painter &p) {
+void Card::paintFace(QPainter &p) {
 	const auto size = restRect().size();
 	const auto qr = CardQrRect(size.width());
 	const auto layout = ComputeCardTextLayout(size, _nameStyle.font);
-	const auto foreground = [&](Painter &q, QColor ink) {
+	const auto foreground = [&](QPainter &q, QColor ink) {
 		PaintCardQrPlate(q, qr);
 		st::walletCardQrIcon.paintInCenter(q, qr, CardQrIconFg());
 

@@ -30,6 +30,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "extras/ui/extras_userpic.h"
 
+#include <QtGui/QPainter>
+
 
 namespace HistoryView::Reactions {
 namespace {

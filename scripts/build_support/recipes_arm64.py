@@ -1,35 +1,12 @@
-"""winarm64 配方相对 win64 的差异。
-
-由上游 prepare.py 的 winarm 作用域求值得到（win64 自检 21/32 阶段逐字一致）。
-"""
+"""winarm64 配方相对 win64 的差异。"""
 
 from build_support.paths import ROOT
-from build_support.recipe import Stage
 
 OVERRIDES: dict[str, str] = {
-	"breakpad": r"""git clone https://chromium.googlesource.com/breakpad/breakpad
-cd breakpad
-git checkout dfcb7b6799
-git apply ../patches/breakpad.diff
-git clone -b release-1.11.0 https://github.com/google/googletest src/testing
-SET "FolderPostfix="
-SET ToolsetProp=/property:PlatformToolset=%MSBUILD_TOOLSET%
-SET "FolderPostfix=_ARM64"
-%THIRDPARTY_DIR%\python\Scripts\activate.bat
-cd src\client\windows
-gyp --no-circular-check breakpad_client.gyp --format=ninja
-cd ..\..
-ninja -j%ASTRAGRAM_BUILD_JOBS% -C out/Debug%FolderPostfix% common crash_generation_client exception_handler
-ninja -j%ASTRAGRAM_BUILD_JOBS% -C out/Release%FolderPostfix% common crash_generation_client exception_handler
-cd tools\windows\dump_syms
-gyp dump_syms.gyp --format=msvs -Dmsvs_multi_core_compile=0
-if not "%SKIP_DUMPSYMS%"=="1" msbuild -m:1 dump_syms.vcxproj /property:CL_MP=true /property:CL_MPCount=%ASTRAGRAM_BUILD_JOBS% /property:Configuration=Release /property:Platform="x64" %ToolsetProp%
-deactivate
-""",
 	"libvpx": rf"""git clone https://github.com/webmproject/libvpx.git
 cd libvpx
 git checkout v1.14.1
-for /r %%i in (..\patches\libvpx\*) do git apply %%i
+for /f "delims=" %%i in ('dir /b /a-d /on ..\patches\libvpx\*.patch') do (git apply "..\patches\libvpx\%%i" || exit /b 1)
 git apply "{ROOT}/scripts/build_support/patches/libvpx_parallel.diff"
 SET PATH=%THIRDPARTY_DIR%\msys64\usr\bin;%PATH%
 SET CHERE_INVOKING=enabled_from_arguments
@@ -37,10 +14,8 @@ SET MSYS2_PATH_TYPE=inherit
 SET "TOOLCHAIN=arm64-win64-vs17-v145"
 bash --login ../patches/build_libvpx_win.sh
 """,
-	"dav1d": rf"""git clone -b 1.5.4 https://code.videolan.org/videolan/dav1d.git
+	"dav1d": r"""git clone -b 1.5.5 https://code.videolan.org/videolan/dav1d.git
 cd dav1d
-git apply ../patches/dav1d.patch
-git apply "{ROOT}/scripts/build_support/patches/dav1d_msvc.diff"
 SET "TARGET=aarch64"
 SET "DAV1D_ASM_DISABLE="
 SET "PATH=%LIBS_DIR%\gas-preprocessor;%PATH%"
@@ -69,7 +44,7 @@ deactivate
 """,
 	"ffmpeg": r"""git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
 cd ffmpeg
-git checkout e22a4510c982b048945052bd6a503475014b7ba0
+git checkout b591b1fc0f69af869a2462963b96ef8aeeb456b6
 for /f "delims=" %%i in ('dir /b /a-d /on ..\patches\ffmpeg\*.patch') do (git apply "..\patches\ffmpeg\%%i" || exit /b 1)
 git apply ../patches/ffmpeg.patch
 SET PATH=%THIRDPARTY_DIR%\msys64\usr\bin;%PATH%
@@ -79,7 +54,7 @@ SET "ARCH_PARAM="
 SET "ARCH_PARAM=--arch=aarch64"
 bash --login ../patches/build_ffmpeg_win.sh
 """,
-	"openh264": r"""git clone -b v2.6.0 https://github.com/cisco/openh264.git
+	"openh264": r"""git clone -b v2.7.0 https://github.com/cisco/openh264.git
 cd openh264
 SET "TARGET=aarch64"
 SET "PATH=%LIBS_DIR%\gas-preprocessor;%PATH%"
@@ -104,7 +79,7 @@ meson install --no-rebuild -C builddir-release
 copy %LIBS_DIR%\local\lib\libopenh264.a %LIBS_DIR%\local\lib\openh264.lib
 deactivate
 """,
-	"openssl3": r"""git clone -b openssl-3.5.9 https://github.com/openssl/openssl openssl3
+	"openssl3": r"""git clone -b openssl-3.5.10 https://github.com/openssl/openssl openssl3
 cd openssl3
 perl Configure no-shared no-tests debug-VC-WIN64-ARM /FS
 jom -j%ASTRAGRAM_BUILD_JOBS% build_libs

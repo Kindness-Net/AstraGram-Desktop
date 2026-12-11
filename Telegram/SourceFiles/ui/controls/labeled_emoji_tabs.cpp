@@ -131,7 +131,7 @@ const QString &LabeledEmojiTabs::Button::id() const {
 }
 
 void LabeledEmojiTabs::Button::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 
 	const auto foreground = ExtrasUi::HorizontalTabs::foreground(
@@ -427,7 +427,7 @@ rpl::producer<ScrollToRequest> LabeledEmojiTabs::requestShown() const {
 }
 
 void LabeledEmojiTabs::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::aiComposeStyleTabsBg);

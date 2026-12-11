@@ -269,7 +269,7 @@ const QImage &MemberListRow::ensurePillCircle(const QColor &color) const {
 }
 
 void MemberListRow::paintPill(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int width,
@@ -298,7 +298,7 @@ void MemberListRow::paintPill(
 }
 
 void MemberListRow::paintTag(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		int outerWidth,
 		bool over) {
@@ -354,7 +354,8 @@ void MemberListRow::paintTag(
 		: _tagText;
 	p.setFont(font);
 	p.setPen(fg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		geometry.x() + pad.left(),
 		geometry.y() + pad.top(),
 		outerWidth,
@@ -362,7 +363,7 @@ void MemberListRow::paintTag(
 }
 
 void MemberListRow::paintRemove(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		int outerWidth,
 		bool over) {
@@ -396,7 +397,8 @@ void MemberListRow::paintRemove(
 	}
 	p.setFont(st::normalFont);
 	p.setPen(over ? st::lightButtonFgOver : st::lightButtonFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		x + (w - _removeTextWidth) / 2,
 		y + pad.top(),
 		outerWidth,
@@ -407,7 +409,7 @@ void MemberListRow::paintRemove(
 }
 
 int MemberListRow::paintNameIconGetWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
@@ -450,7 +452,7 @@ int MemberListRow::paintNameIconGetWidth(
 }
 
 int MemberListRow::paintNameIconGetLeadingWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
@@ -471,7 +473,7 @@ int MemberListRow::paintNameIconGetLeadingWidth(
 }
 
 void MemberListRow::elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) {

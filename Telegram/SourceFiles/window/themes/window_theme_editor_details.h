@@ -36,7 +36,7 @@ private:
 	void openPicker();
 	void updateColor(QColor color);
 	void refreshControls();
-	void paintPreview(Painter &p, QRect rect);
+	void paintPreview(QPainter &p, QRect rect);
 
 	EditorColor _row;
 	std::vector<EditorColor> _sources;

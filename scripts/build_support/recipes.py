@@ -14,14 +14,14 @@ from build_support import qt_text_caret_patch
 from build_support.paths import ROOT
 
 # Qt 版本决定补丁目录与产物前缀，随上游 qt_version 的 Qt 6 分支同步
-QT_VERSION = "6.12.0"
+QT_VERSION = "6.12.1"
 
 # venv 绑定创建它的解释器，Python 版本变动必须重建，故版本号在运行时填入
 PYTHON_VERSION_PLACEHOLDER = "__PYTHON_VERSION__"
 
 _QT_ANGLE_CMAKE = ROOT / "cmake/external/angle/qt.cmake"
-_QT_ANGLE_PATCHES = r"""for %%i in (..\..\qt6_windows7\*.patch) do (
-git apply %%i --ignore-whitespace -v
+_QT_ANGLE_PATCHES = r"""for /f "delims=" %%i in ('dir /b /a-d /on ..\..\qt6_windows7\*.patch') do (
+git apply "..\..\qt6_windows7\%%i" --ignore-whitespace -v
 if errorlevel 1 (
 echo ERROR: Applying patch %%~nxi failed!
 exit /b 1
@@ -35,6 +35,13 @@ _QT_ANGLE_FLAGS = (
 )
 
 
+def _enter_physical_directory(python: str) -> str:
+    return (
+        rf"""for /f "delims=" %%d in ('{python} -c "import os; """
+        '''print(os.path.realpath('.'))"') do cd /d "%%d"'''
+    )
+
+
 STAGES: list[Stage] = [
     Stage(
         name="patches",
@@ -43,7 +50,7 @@ STAGES: list[Stage] = [
         dependencies=[],
         commands=r"""git clone https://github.com/desktop-app/patches.git
 cd patches
-git checkout cb0462cbe5e54f7db94d91a5986ecd32ce65943b
+git checkout 4f7bfe7f831859ab0d7e5955fda39acece29d783
 """,
     ),
     Stage(
@@ -135,10 +142,12 @@ msbuild -m:1 LzmaLib.sln /property:CL_MPCount=%ASTRAGRAM_BUILD_JOBS% /property:C
         name="zlib",
         location="Libraries",
         version="0",
-        dependencies=[],
+        dependencies=["patches/minizip/*.patch"],
         commands=r"""git clone https://github.com/madler/zlib.git
 cd zlib
 git checkout e3dc0a85b7032e98380dec011bc8f2c2ee0d8fca
+git apply ../patches/minizip/0001-bound-zip64-extra-fields.patch
+git apply ../patches/minizip/0002-require-adjacent-zip64-locator.patch
 cmake . ^
 -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>" ^
 -DCMAKE_C_FLAGS="/DZLIB_WINAPI" ^
@@ -171,7 +180,7 @@ cmake --build . --config Release
         location="Libraries",
         version="0",
         dependencies=[],
-        commands=r"""git clone -b openssl-3.5.9 https://github.com/openssl/openssl openssl3
+        commands=r"""git clone -b openssl-3.5.10 https://github.com/openssl/openssl openssl3
 cd openssl3
 perl Configure no-shared no-tests debug-VC-WIN64A /FS
 jom -j%ASTRAGRAM_BUILD_JOBS% build_libs
@@ -244,15 +253,9 @@ echo cl %%%%%%** >> cpp.bat
         name="dav1d",
         location="Libraries",
         version="0",
-        dependencies=[
-            "patches/dav1d.patch",
-            "python/Scripts/activate.bat",
-            str(ROOT / "scripts/build_support/patches/dav1d_msvc.diff"),
-        ],
-        commands=rf"""git clone -b 1.5.4 https://code.videolan.org/videolan/dav1d.git
+        dependencies=["python/Scripts/activate.bat"],
+        commands=r"""git clone -b 1.5.5 https://code.videolan.org/videolan/dav1d.git
 cd dav1d
-git apply ../patches/dav1d.patch
-git apply "{ROOT}/scripts/build_support/patches/dav1d_msvc.diff"
 SET "TARGET=x86_64"
 SET "DAV1D_ASM_DISABLE="
 set FILE=cross-file.txt
@@ -282,7 +285,7 @@ deactivate
         location="Libraries",
         version="0",
         dependencies=["python/Scripts/activate.bat"],
-        commands=r"""git clone -b v2.6.0 https://github.com/cisco/openh264.git
+        commands=r"""git clone -b v2.7.0 https://github.com/cisco/openh264.git
 cd openh264
 SET "TARGET=x86_64"
 set FILE=cross-file.txt
@@ -311,7 +314,7 @@ deactivate
         name="libavif",
         location="Libraries",
         version="0",
-        dependencies=[],
+        dependencies=["cache_keys/dav1d"],
         commands=r"""git clone -b v1.4.2 https://github.com/AOMediaCodec/libavif.git
 cd libavif
 cmake . ^
@@ -332,10 +335,14 @@ cmake --install . --config Release
         name="libwebp",
         location="Libraries",
         version="0",
-        dependencies=[str(ROOT / "scripts/build_support/patches/libwebp_parallel.diff")],
+        dependencies=[
+            "patches/libwebp.patch",
+            str(ROOT / "scripts/build_support/patches/libwebp_parallel.diff"),
+        ],
         # Makefile.vc 靠 cl 横幅探测架构，本地化横幅与 GNU find 都会让它失败，故显式给 ARCH
         commands=rf"""git clone -b v1.6.0 https://github.com/webmproject/libwebp.git
 cd libwebp
+git apply ../patches/libwebp.patch
 git apply "{ROOT}/scripts/build_support/patches/libwebp_parallel.diff"
 nmake /f Makefile.vc CFG=debug-static OBJDIR=out RTLIBCFG=static ARCH=$X8664 all
 nmake /f Makefile.vc CFG=release-static OBJDIR=out RTLIBCFG=static ARCH=$X8664 all
@@ -348,9 +355,10 @@ copy out\release-static\$X8664\lib\libwebpmux.lib out\release-static\$X8664\lib\
         name="libjxl",
         location="Libraries",
         version="0",
-        dependencies=[],
-        commands=r"""git clone -b v0.12.0 --recursive https://github.com/libjxl/libjxl.git
+        dependencies=["patches/libjxl.patch"],
+        commands=r"""git clone -b v0.13.0 --recursive https://github.com/libjxl/libjxl.git
 cd libjxl
+git apply ../patches/libjxl.patch
 git -C third_party/brotli checkout v1.2.1
 SET "cmake_defines=-DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DJPEGXL_ENABLE_FUZZERS=OFF -DJPEGXL_ENABLE_DEVTOOLS=OFF -DJPEGXL_ENABLE_TOOLS=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF -DJPEGXL_ENABLE_MANPAGES=OFF -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_SJPEG=OFF -DJPEGXL_ENABLE_OPENEXR=OFF -DJPEGXL_ENABLE_SKCMS=ON -DJPEGXL_ENABLE_VIEWERS=OFF -DJPEGXL_ENABLE_TCMALLOC=OFF -DJPEGXL_ENABLE_PLUGINS=OFF -DJPEGXL_ENABLE_COVERAGE=OFF -DJPEGXL_WARNINGS_AS_ERRORS=OFF"
 cmake . ^
@@ -376,7 +384,7 @@ cmake --install . --config Release
         commands=rf"""git clone https://github.com/webmproject/libvpx.git
 cd libvpx
 git checkout v1.14.1
-for /r %%i in (..\patches\libvpx\*) do git apply %%i
+for /f "delims=" %%i in ('dir /b /a-d /on ..\patches\libvpx\*.patch') do (git apply "..\patches\libvpx\%%i" || exit /b 1)
 git apply "{ROOT}/scripts/build_support/patches/libvpx_parallel.diff"
 rem x86_64 缺 v145 target，照 0005 补丁的 arm64 先例补一行；\x22 是引号，避开 cmd 引号嵌套
 %THIRDPARTY_DIR%\msys64\usr\bin\sed.exe -i "s/x86_64-win64-vs17\x22/x86_64-win64-vs17 x86_64-win64-vs17-v145\x22/" configure
@@ -392,7 +400,7 @@ bash --login ../patches/build_libvpx_win.sh
         location="Libraries",
         version="0",
         dependencies=["python/Scripts/activate.bat"],
-        commands=r"""git clone -b lcms2.16 https://github.com/mm2/Little-CMS.git liblcms2
+        commands=r"""git clone -b lcms2.20 https://github.com/mm2/Little-CMS.git liblcms2
 cd liblcms2
 %THIRDPARTY_DIR%\python\Scripts\activate.bat
 meson setup --default-library=static --buildtype=debug -Db_vscrt=mtd out/Debug
@@ -422,10 +430,14 @@ deactivate
         name="ffmpeg",
         location="Libraries",
         version="0",
-        dependencies=["cache_keys/opus", "patches/ffmpeg/*.patch", "patches/ffmpeg.patch", "patches/build_ffmpeg_win.sh"],
+        dependencies=[
+            "cache_keys/opus", "cache_keys/gas-preprocessor", "cache_keys/dav1d",
+            "cache_keys/openh264", "cache_keys/libvpx", "cache_keys/nv-codec-headers",
+            "patches/ffmpeg/*.patch", "patches/ffmpeg.patch", "patches/build_ffmpeg_win.sh",
+        ],
         commands=r"""git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
 cd ffmpeg
-git checkout e22a4510c982b048945052bd6a503475014b7ba0
+git checkout b591b1fc0f69af869a2462963b96ef8aeeb456b6
 for /f "delims=" %%i in ('dir /b /a-d /on ..\patches\ffmpeg\*.patch') do (git apply "..\patches\ffmpeg\%%i" || exit /b 1)
 git apply ../patches/ffmpeg.patch
 SET PATH=%THIRDPARTY_DIR%\msys64\usr\bin;%PATH%
@@ -439,8 +451,8 @@ bash --login ../patches/build_ffmpeg_win.sh
         name="libheif",
         location="Libraries",
         version="0",
-        dependencies=["patches/libheif.patch"],
-        commands=r"""git clone -b v1.23.5 https://github.com/strukturag/libheif.git
+        dependencies=["cache_keys/ffmpeg", "patches/libheif.patch"],
+        commands=r"""git clone -b v1.23.7 https://github.com/strukturag/libheif.git
 cd libheif
 git apply ../patches/libheif.patch
 %THIRDPARTY_DIR%\msys64\usr\bin\sed.exe -i 's/HAVE_VISIBILITY/LIBHEIF_STATIC_BUILD/g' libheif/CMakeLists.txt
@@ -495,18 +507,18 @@ cmake --build build --config RelWithDebInfo
         location="Libraries",
         version="0",
         dependencies=["patches/breakpad.diff", "python/Scripts/activate.bat"],
-        # 上游此处设 PYTHONUTF8=1，但中文 Windows 下 gyp 会按 UTF-8 解码 reg.exe
-        # 查询 DirectX SDK 时返回的 GBK 报错而崩溃，故不再设置，交给系统默认编码
+        # GYP 按系统编码读取 reg.exe 输出。
+        # 从物理目录生成 Ninja 文件，避免跨盘联接触发绝对路径。
         commands=r"""git clone https://chromium.googlesource.com/breakpad/breakpad
 cd breakpad
 git checkout dfcb7b6799
 git apply ../patches/breakpad.diff
 git clone -b release-1.11.0 https://github.com/google/googletest src/testing
-SET "FolderPostfix="
 SET ToolsetProp=/property:PlatformToolset=%MSBUILD_TOOLSET%
-SET "FolderPostfix=_x64"
+SET "FolderPostfix=_%X8664%"
 %THIRDPARTY_DIR%\python\Scripts\activate.bat
 cd src\client\windows
+__ENTER_PHYSICAL_DIRECTORY__
 gyp --no-circular-check breakpad_client.gyp --format=ninja
 cd ..\..
 ninja -j%ASTRAGRAM_BUILD_JOBS% -C out/Debug%FolderPostfix% common crash_generation_client exception_handler
@@ -515,22 +527,23 @@ cd tools\windows\dump_syms
 gyp dump_syms.gyp --format=msvs -Dmsvs_multi_core_compile=0
 if not "%SKIP_DUMPSYMS%"=="1" msbuild -m:1 dump_syms.vcxproj /property:CL_MP=true /property:CL_MPCount=%ASTRAGRAM_BUILD_JOBS% /property:Configuration=Release /property:Platform="x64" %ToolsetProp%
 deactivate
-""",
+""".replace("__ENTER_PHYSICAL_DIRECTORY__", _enter_physical_directory("python")),
     ),
     Stage(
         name="qt6_windows7",
         location="Libraries",
         commands=r"""git clone https://github.com/desktop-app/qt6_windows7_patches.git qt6_windows7
 cd qt6_windows7
-git checkout fd8d5035b25bce04b849b6f87818ad3a2ba66c7d
+git checkout b62c36f7ab27a325527fc7c0a3e0741628b19e24
 """,
     ),
     Stage(
         name="tg_angle",
         location="Libraries",
+        dependencies=["cache_keys/zlib"],
         commands=r"""git clone https://github.com/desktop-app/tg_angle.git
 cd tg_angle
-git checkout 9fd174a91e6155d1006c5f427366b23006f5d899
+git checkout a8b62c556e9d0674f3811192b88edfef30974328
 cmake -B out ^
 -DTG_ANGLE_SPECIAL_TARGET=%SPECIAL_TARGET% ^
 -DTG_ANGLE_ZLIB_INCLUDE_PATH=%LIBS_DIR%/zlib
@@ -546,18 +559,25 @@ cmake --build out --config Release
             f"patches/qtsvg_{QT_VERSION}/*.patch",
             "qt6_windows7/*.patch",
             "cache_keys/tg_angle",
+            "cache_keys/mozjpeg",
+            "cache_keys/zlib",
+            "cache_keys/libwebp",
+            "cache_keys/liblcms2",
             str(_QT_ANGLE_CMAKE),
             str(PATCH_SCRIPT),
             str(qt_text_caret_patch.PATCH_SCRIPT),
         ],
+        # Qt 不允许源码或构建目录经过符号链接，安装和依赖路径也使用同一物理目录。
         commands=r"""git clone -b v$QT https://github.com/qt/qt5.git qt_$QT
 cd qt_$QT
+__ENTER_PHYSICAL_DIRECTORY__
+for %%d in (..) do set "LIBS_DIR=%%~fd"
 git submodule update --init --recursive --progress qtbase qtimageformats qtshadertools qtsvg
 cd qtbase
 setlocal enabledelayedexpansion
 __QT_ANGLE_PATCHES__
-for /r %%i in (..\..\patches\qtbase_%QT%\*) do (
-git apply %%i --ignore-whitespace -v
+for /f "delims=" %%i in ('dir /b /a-d /on ..\..\patches\qtbase_%QT%\*.patch') do (
+git apply "..\..\patches\qtbase_%QT%\%%i" --ignore-whitespace -v
 if errorlevel 1 (
 echo ERROR: Applying patch %%~nxi failed!
 exit /b 1
@@ -566,8 +586,8 @@ exit /b 1
 __QT_NATIVE_BACKDROP_PATCH__
 __QT_TEXT_CARET_PATCH__
 cd ..\qtsvg
-for /r %%i in (..\..\patches\qtsvg_%QT%\*) do (
-git apply %%i --ignore-whitespace -v
+for /f "delims=" %%i in ('dir /b /a-d /on ..\..\patches\qtsvg_%QT%\*.patch') do (
+git apply "..\..\patches\qtsvg_%QT%\%%i" --ignore-whitespace -v
 if errorlevel 1 (
 echo ERROR: Applying patch %%~nxi failed!
 exit /b 1
@@ -623,7 +643,9 @@ cmake --build . --config Debug
 cmake --install . --config Debug
 cmake --build .
 cmake --install .
-""".replace("__QT_NATIVE_BACKDROP_PATCH__", patch_command()).replace(
+""".replace("__ENTER_PHYSICAL_DIRECTORY__", _enter_physical_directory(
+        r'call "%THIRDPARTY_DIR%\python\Scripts\python.exe"')).replace(
+        "__QT_NATIVE_BACKDROP_PATCH__", patch_command()).replace(
         "__QT_TEXT_CARET_PATCH__", qt_text_caret_patch.patch_command()).replace(
         "__QT_ANGLE_PATCHES__\n", _QT_ANGLE_PATCHES).replace(
         "__QT_ANGLE_FEATURES__\n", _QT_ANGLE_FEATURES).replace(
@@ -633,10 +655,13 @@ cmake --install .
         name="tg_owt",
         location="Libraries",
         version="0",
-        dependencies=["cache_keys/opus"],
+        dependencies=[
+            "cache_keys/mozjpeg", "cache_keys/opus", "cache_keys/openssl3",
+            "cache_keys/libvpx", "cache_keys/openh264", "cache_keys/ffmpeg",
+        ],
         commands=r"""git clone https://github.com/desktop-app/tg_owt.git
 cd tg_owt
-git checkout a9aea5d1b0bb02a9646941906d671186e9b8bace
+git checkout 3c0cd50d09e268004a9b83702692760da415e3e4
 git submodule update --init --recursive
 SET MOZJPEG_PATH=$LIBS_DIR/mozjpeg
 SET OPUS_PATH=$USED_PREFIX/include/opus
@@ -653,7 +678,7 @@ cmake --build out --config Release
         name="tde2e",
         location="Libraries",
         version="0",
-        dependencies=[],
+        dependencies=["cache_keys/openssl3", "cache_keys/zlib"],
         commands=r"""git clone https://github.com/tdlib/td.git tde2e
 cd tde2e
 git checkout 51743df

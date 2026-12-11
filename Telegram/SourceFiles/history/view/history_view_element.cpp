@@ -543,6 +543,12 @@ const style::TextStyle &ElementDelegate::elementTextStyle() {
 	return st::messageTextStyle;
 }
 
+Fn<bool(QRect)> ElementDelegate::elementEmojiRepaint(
+		not_null<const Element*> view,
+		const QPainter &p) const {
+	return nullptr;
+}
+
 Api::ReadMetricTag ElementDelegate::elementReadMetricTag(
 		not_null<HistoryItem*> item) {
 	return { .surface = ChatReadSurface(item->history()->peer) };
@@ -816,7 +822,7 @@ int UnreadBar::marginTop() {
 }
 
 void UnreadBar::paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int y,
 		int w,
@@ -900,7 +906,7 @@ int DateBadge::height() const {
 }
 
 void DateBadge::paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int y,
 		int w,
@@ -950,7 +956,7 @@ int ForumThreadBar::height() const {
 }
 
 void ForumThreadBar::paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int y,
 		int w,
@@ -972,7 +978,7 @@ void ForumThreadBar::paint(
 }
 
 int ForumThreadBar::PaintForGetWidth(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		not_null<Element*> itemView,
 		Ui::PeerUserpicView &userpicView,
@@ -1022,7 +1028,7 @@ int ForumThreadBar::PaintForGetWidth(
 }
 
 void ForumThreadBar::Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		not_null<Data::Thread*> thread,
 		const Ui::Text::String &text,
@@ -1170,7 +1176,7 @@ int ServicePreMessage::resizeToWidth(int newWidth, ElementChatMode mode) {
 }
 
 void ServicePreMessage::paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect g,
 		ElementChatMode mode) const {
@@ -1482,15 +1488,11 @@ void Element::clearCustomEmojiRepaint() const {
 	data()->_flags &= ~MessageFlag::CustomEmojiRepainting;
 }
 
-void Element::prepareCustomEmojiPaint(
-		Painter &p,
-		const PaintContext &context,
-		const Ui::Text::String &text) const {
+void Element::prepareCustomEmojiPaint(const Ui::Text::String &text) const {
 	if (!text.hasPersistentAnimation()) {
 		return;
 	}
 	clearCustomEmojiRepaint();
-	p.setInactive(context.paused);
 	if (!(_flags & Flag::HeavyCustomEmoji)) {
 		_flags |= Flag::HeavyCustomEmoji;
 		history()->owner().registerHeavyViewPart(const_cast<Element*>(this));
@@ -1498,14 +1500,11 @@ void Element::prepareCustomEmojiPaint(
 }
 
 void Element::prepareCustomEmojiPaint(
-		Painter &p,
-		const PaintContext &context,
 		const Reactions::InlineList &reactions) const {
 	if (!reactions.hasCustomEmoji()) {
 		return;
 	}
 	clearCustomEmojiRepaint();
-	p.setInactive(context.paused);
 	if (!(_flags & Flag::HeavyCustomEmoji)) {
 		_flags |= Flag::HeavyCustomEmoji;
 		history()->owner().registerHeavyViewPart(const_cast<Element*>(this));
@@ -1581,7 +1580,7 @@ Ui::Animations::Simple Element::takeDeletedAnimation() {
 }
 
 void Element::paintSwipeReplyIcon(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect g) const {
 	constexpr auto kShiftRatio = 1.5;
@@ -2360,7 +2359,7 @@ void Element::validateText() {
 		_textItem = item;
 		clearRichPage();
 		if (!storyMention) {
-			if (_text.isEmpty()) {
+			if (_text.isEmpty() || unavailableReasonShown()) {
 				setTextWithLinks(tr::italic(storyUnsupported
 					? tr::lng_stories_unsupported(tr::now)
 					: tr::lng_forwarded_story_expired(tr::now)));
@@ -2372,6 +2371,19 @@ void Element::validateText() {
 	// Albums may show text of a different item than the parent one.
 	// Media::itemForText may initialize data within the object.
 	_textItem = _media ? _media->itemForText() : item.get();
+
+	const auto unavailable = (_textItem && !(_flags & Flag::ServiceMessage))
+		? item->computeUnavailableReason()
+		: QString();
+	if (!unavailable.isEmpty()) {
+		if (!unavailableReasonShown()) {
+			setTextWithLinks(tr::italic(unavailable));
+			_flags |= Flag::UnavailableReasonShown;
+		}
+		_flags &= ~Flag::SummaryShown;
+		clearRichPage();
+		return;
+	}
 
 	const auto &summary = item->summaryEntry();
 	const auto summaryShownWas = (_flags & Flag::SummaryShown) != 0;
@@ -2398,8 +2410,9 @@ void Element::validateText() {
 	const auto &text = (_flags & Flag::ServiceMessage)
 		? _textItem->_text
 		: _textItem->translatedText();
-	auto richPage = std::shared_ptr<const Iv::RichPage>();
-	if (!summaryShownChanged && _text.isEmpty() == text.empty()) {
+	if (!summaryShownChanged
+		&& !unavailableReasonShown()
+		&& _text.isEmpty() == text.empty()) {
 	} else if (_flags & Flag::ServiceMessage) {
 		const auto contextDependentText = contextDependentServiceText();
 		const auto &markedText = contextDependentText.text.empty()
@@ -2429,25 +2442,17 @@ void Element::validateText() {
 			}
 		}
 	} else {
-		const auto unavailable = item->computeUnavailableReason();
-		if (!unavailable.isEmpty()) {
-			setTextWithLinks(tr::italic(unavailable));
-		} else {
-			setTextWithLinks(_textItem->translatedTextWithLocalEntities());
-			richPage = _textItem->translatedRichPage();
-		}
+		setTextWithLinks(_textItem->translatedTextWithLocalEntities());
 	}
-	if (!richPage
-		&& !(_flags & Flag::ServiceMessage)
-		&& item->computeUnavailableReason().isEmpty()) {
-		richPage = _textItem->translatedRichPage();
-	}
-	ensureRichPage(std::move(richPage));
+	ensureRichPage((_flags & Flag::ServiceMessage)
+		? nullptr
+		: _textItem->translatedRichPage());
 }
 
 void Element::setTextWithLinks(
 		const TextWithEntities &text,
 		const std::vector<ClickHandlerPtr> &links) {
+	_flags &= ~Flag::UnavailableReasonShown;
 	const auto context = Core::TextContext({
 		.session = &history()->session(),
 		.repaint = [=] { customEmojiRepaint(); },
@@ -3064,7 +3069,7 @@ std::optional<QSize> Element::rightActionSize() const {
 }
 
 void Element::drawRightAction(
-	Painter &p,
+	QPainter &p,
 	const PaintContext &context,
 	int left,
 	int top,
@@ -3441,7 +3446,7 @@ Element *Element::nextDisplayedInBlocks() const {
 }
 
 void Element::drawInfo(
-	Painter &p,
+	QPainter &p,
 	const PaintContext &context,
 	int right,
 	int bottom,

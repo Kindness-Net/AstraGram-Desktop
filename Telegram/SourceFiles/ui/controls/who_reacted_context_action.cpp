@@ -108,7 +108,7 @@ protected:
 	int contentHeight() const override;
 
 private:
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	void updateUserpicsFromContent();
 	void resolveMinWidth();
@@ -151,7 +151,7 @@ protected:
 	int contentHeight() const override;
 
 private:
-	void paint(Painter &p);
+	void paint(QPainter &p);
 	void resizeEvent(QResizeEvent *e) override;
 
 	void resolveMinWidth();
@@ -225,7 +225,7 @@ struct CloseBadgeCache {
 	badge.setDevicePixelRatio(ratio);
 	badge.fill(Qt::transparent);
 	{
-		Painter p(&badge);
+		auto p = QPainter(&badge);
 		auto hq = PainterHighQualityEnabler(p);
 		auto shadow = shadowColor->c;
 		shadow.setAlphaF(shadow.alphaF() * 0.18);
@@ -236,7 +236,7 @@ struct CloseBadgeCache {
 	badge = Images::Blur(std::move(badge), true);
 	badge.setDevicePixelRatio(ratio);
 	{
-		Painter p(&badge);
+		auto p = QPainter(&badge);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(fill);
@@ -343,7 +343,7 @@ Action::Action(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -446,7 +446,7 @@ void Action::populateSubmenu() {
 	_parentMenu->checkSubmenuShow();
 }
 
-void Action::paint(Painter &p) {
+void Action::paint(QPainter &p) {
 	const auto enabled = isEnabled();
 	const auto selected = isSelected();
 	Ui::Menu::PaintItemBackground(
@@ -634,7 +634,7 @@ WhenAction::WhenAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -687,7 +687,7 @@ void WhenAction::resolveMinWidth() {
 	setMinWidth(maxWidth);
 }
 
-void WhenAction::paint(Painter &p) {
+void WhenAction::paint(QPainter &p) {
 	const auto loading = !isEnabled() && _content.participants.empty();
 	const auto selected = isSelected();
 	Ui::Menu::PaintItemBackground(p, _st, QRect(0, 0, width(), _height), false);
@@ -823,9 +823,7 @@ WhoReactedEntryAction::WhoReactedEntryAction(
 	setData(std::move(data));
 
 	paintRequest(
-	) | rpl::on_next([=] {
-		paint(Painter(this));
-	}, lifetime());
+	) | rpl::on_next([=] { paint(QPainter(this)); }, lifetime());
 
 	enableMouseSelecting();
 	selects(
@@ -1073,7 +1071,7 @@ void WhoReactedEntryAction::setScrollBarSkip(int skip) {
 	update();
 }
 
-void WhoReactedEntryAction::paint(Painter &&p) {
+void WhoReactedEntryAction::paint(QPainter &&p) {
 	const auto enabled = isEnabled();
 	const auto badgeShown = closeAffordanceActive();
 	const auto closeHovered = badgeShown && _closeHovered;

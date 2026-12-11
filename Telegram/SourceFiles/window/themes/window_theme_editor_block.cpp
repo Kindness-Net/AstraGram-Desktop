@@ -174,7 +174,7 @@ void EditorBlock::leaveEventHook(QEvent *e) {
 }
 
 void EditorBlock::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(e->rect(), st::boxBg);
 	if (_visible.empty()) {
 		p.setFont(st::boxTextFont);
@@ -219,13 +219,13 @@ void EditorBlock::paintEvent(QPaintEvent *e) {
 		const auto available = width() - left - margin;
 		p.setFont(st::themeEditorNameFont);
 		p.setPen(st::windowFg);
-		p.drawTextLeft(left, top + style::ConvertScale(11), width(),
+		Ui::DrawTextLeft(p, left, top + style::ConvertScale(11), width(),
 			st::themeEditorNameFont->elided(row.title, available));
 		p.setFont(st::boxTextFont);
 		p.setPen(st::windowSubTextFg);
-		p.drawTextLeft(left, top + style::ConvertScale(30), width(),
+		Ui::DrawTextLeft(p, left, top + style::ConvertScale(30), width(),
 			st::boxTextFont->elided(row.name, available));
-		p.drawTextLeft(left, top + style::ConvertScale(47), width(),
+		Ui::DrawTextLeft(p, left, top + style::ConvertScale(47), width(),
 			st::boxTextFont->elided(row.description, available));
 		if (row.modified) {
 			p.setPen(Qt::NoPen);

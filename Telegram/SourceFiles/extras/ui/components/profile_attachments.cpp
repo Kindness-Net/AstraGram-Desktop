@@ -97,7 +97,7 @@ private:
 		if (!height()) {
 			return;
 		}
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto tint = _warning
 			? QColor(173, 123, 47)
@@ -133,7 +133,7 @@ void addHeading(
 		label->moveToLeft(px(20), px(14));
 	}, label->lifetime());
 	row->paintRequest() | rpl::on_next([=, &icon] {
-		auto p = Painter(row);
+		auto p = QPainter(row);
 		p.translate(0, px(14) + (st::infoLabel.style.font->height - px(14)) / 2);
 		const auto factor = float64(px(14)) / std::max(icon.width(), icon.height());
 		p.scale(factor, factor);
@@ -187,7 +187,7 @@ private:
 	}
 
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		paintRipple(p, QPoint());
 		const auto size = px(34);
 		_peer->paintUserpicLeft(p, _userpic, 0, (height() - size) / 2, width(), size);
@@ -262,7 +262,7 @@ private:
 	}
 
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setBrush(st::windowBg);
 		p.setPen(Ui::WindowDividerColor());

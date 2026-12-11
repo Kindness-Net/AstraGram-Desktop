@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/message_bubble.h"
 #include "ui/rect_part.h"
 
+class QPainter;
 class History;
 struct HistoryMessageEdited;
 struct TextSelection;
@@ -139,7 +140,7 @@ public:
 	virtual void refreshParentId(not_null<HistoryItem*> realParent) {
 	}
 	virtual void drawHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const Ui::SimpleBubble &bubble,
 		QPoint mediaPosition,
@@ -148,7 +149,7 @@ public:
 	[[nodiscard]] virtual QRect groupItemRect(int index) const {
 		return {};
 	}
-	virtual void draw(Painter &p, const PaintContext &context) const = 0;
+	virtual void draw(QPainter &p, const PaintContext &context) const = 0;
 	[[nodiscard]] virtual PointState pointState(QPoint point) const;
 	[[nodiscard]] virtual TextState textState(
 		QPoint point,
@@ -247,7 +248,7 @@ public:
 		Unexpected("Grouping method call.");
 	}
 	virtual void drawGrouped(
-			Painter &p,
+			QPainter &p,
 			const PaintContext &context,
 			const QRect &geometry,
 			RectParts sides,
@@ -263,7 +264,7 @@ public:
 		StateRequest request) const;
 
 	virtual void drawSpoilerTag(
-			Painter &p,
+			QPainter &p,
 			QRect rthumb,
 			const PaintContext &context,
 			Fn<QImage()> generateBackground) const {
@@ -398,7 +399,7 @@ public:
 		return false;
 	}
 	virtual void paintBubbleFireworks(
-		Painter &p,
+		QPainter &p,
 		const QRect &bubble,
 		crl::time ms) const {
 	}
@@ -425,7 +426,7 @@ public:
 
 	[[nodiscard]] bool hasPurchasedTag() const;
 	void drawPurchasedTag(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		const PaintContext &context) const;
 
@@ -461,7 +462,7 @@ protected:
 		QRect rect,
 		const PaintContext &context) const;
 	void drawSpoilerTag(
-		Painter &p,
+		QPainter &p,
 		not_null<MediaSpoiler*> spoiler,
 		std::unique_ptr<MediaSpoilerTag> &tag,
 		QRect rthumb,

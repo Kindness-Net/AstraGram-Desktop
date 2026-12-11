@@ -156,7 +156,7 @@ void AddDetailsCollectibleHeader(
 	artwork->show();
 	artwork->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(artwork);
+		auto p = QPainter(artwork);
 		media->paint(
 			p,
 			key,
@@ -347,7 +347,7 @@ int ActionRow::resizeGetHeight(int newWidth) {
 }
 
 void ActionRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto size = st::walletRowIconSize;
 	PaintRowAvatar(
 		p,

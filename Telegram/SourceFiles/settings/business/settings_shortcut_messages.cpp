@@ -59,7 +59,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/painter.h"
 #include "ui/screen_reader_mode.h"
 #include "window/themes/window_theme.h"
 #include "window/section_widget.h"
@@ -74,6 +73,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 
 #include <QtWidgets/QScrollBar>
+#include <QtGui/QPainter>
 
 namespace Settings {
 namespace {
@@ -170,7 +170,7 @@ private:
 		FullMsgId context,
 		bool showInMediaView) override;
 	void listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) override;
 	QString listElementAuthorRank(not_null<const Element*> view) override;
 	bool listElementHideTopicButton(not_null<const Element*> view) override;
@@ -246,7 +246,8 @@ private:
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
 		bool spoilered,
-		Api::VideoCoverEdit videoCover);
+		Api::VideoCoverEdit videoCover,
+		std::shared_ptr<Api::AlbumOrder> albumOrder);
 	void chooseAttach(std::optional<bool> overrideSendImagesAsPhotos);
 	[[nodiscard]] FullReplyTo replyTo() const;
 	void doSetInnerFocus();
@@ -710,6 +711,7 @@ void ShortcutMessages::setupComposeControls() {
 	});
 	_composeControls->setHistory({
 		.history = _history.get(),
+		.lookupView = _inner->viewLookup(),
 		.sendActionFactory = [=] { return prepareSendAction({}); },
 		.writeRestriction = std::move(writeRestriction),
 	});
@@ -745,7 +747,8 @@ void ShortcutMessages::setupComposeControls() {
 					data.options,
 					saveEditMsgRequestId,
 					spoiler,
-					data.videoCover);
+					data.videoCover,
+					data.albumOrder);
 			}
 		}
 	}, lifetime());
@@ -1107,7 +1110,7 @@ void ShortcutMessages::listOpenDocument(
 }
 
 void ShortcutMessages::listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) {
 	Expects(_emptyIcon != nullptr);
 
@@ -1287,6 +1290,7 @@ void ShortcutMessages::sendVoice(ComposeControls::VoiceToSend &&data) {
 }
 
 void ShortcutMessages::send(Api::SendOptions options) {
+	options.fromStickerSet = _composeControls->hasEmojiFromPack();
 	if (showPremiumRequired()) {
 		return;
 	}
@@ -1308,7 +1312,8 @@ void ShortcutMessages::edit(
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
 		bool spoilered,
-		Api::VideoCoverEdit videoCover) {
+		Api::VideoCoverEdit videoCover,
+		std::shared_ptr<Api::AlbumOrder> albumOrder) {
 	if (*saveEditMsgRequestId) {
 		return;
 	}
@@ -1358,7 +1363,10 @@ void ShortcutMessages::edit(
 			*saveEditMsgRequestId = 0;
 		}
 
-		if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
+		if (error == Api::kAlbumOrderFailed) {
+			_controller->showToast(
+				tr::lng_unconfirmed_auth_review_failed(tr::now));
+		} else if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
 			_controller->showToast(tr::lng_edit_error(tr::now));
 		} else if (error == u"MESSAGE_NOT_MODIFIED"_q) {
 			_composeControls->cancelEditMessage();
@@ -1379,7 +1387,8 @@ void ShortcutMessages::edit(
 		crl::guard(this, done),
 		crl::guard(this, fail),
 		spoilered,
-		videoCover);
+		videoCover,
+		albumOrder);
 
 	_composeControls->hidePanelsAnimated();
 	doSetInnerFocus();

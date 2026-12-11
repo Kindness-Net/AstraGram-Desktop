@@ -1,5 +1,7 @@
 #include "wallet/wallet_content_internal.h"
 
+#include "ui/painter.h"
+
 namespace Wallet {
 using namespace ContentDetails;
 
@@ -151,7 +153,7 @@ rpl::producer<Ui::ScrollToRequest> CurrencyListWidget::mustScrollTo() const {
 }
 
 void CurrencyListWidget::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto clip = e->rect();
 	p.setClipRect(clip);
 
@@ -200,7 +202,7 @@ void CurrencyListWidget::paintEvent(QPaintEvent *e) {
 		const auto textTop = y + st::walletCurrencyRowPadding.top();
 		p.setFont(st::walletCurrencyRowCodeFont);
 		p.setPen(st::walletCurrencyRowCodeFg);
-		p.drawTextLeft(left, textTop, width(), row.code);
+		Ui::DrawTextLeft(p, left, textTop, width(), row.code);
 		if (!row.name.isEmpty()) {
 			const auto codeWidth = st::walletCurrencyRowCodeFont->width(
 				row.code);
@@ -214,7 +216,8 @@ void CurrencyListWidget::paintEvent(QPaintEvent *e) {
 				- st::walletCurrencyRowNameSkip;
 			p.setFont(st::normalFont);
 			p.setPen(st::walletCurrencyRowNameFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				nameLeft,
 				textTop,
 				width(),

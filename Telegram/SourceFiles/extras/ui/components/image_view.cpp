@@ -98,7 +98,7 @@ QImage ImageView::getImage() const {
 }
 
 void ImageView::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	QPainter p(this);
 
 	const auto brush = QBrush(ExtrasFeatures::MessageShot::makeDefaultBackgroundColor());
 

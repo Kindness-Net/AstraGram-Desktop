@@ -60,7 +60,7 @@ void PlayerButton::setLabel(const QString &label) {
 }
 
 void PlayerButton::paintEvent(QPaintEvent *event) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	if (isDisabled()) {
 		p.setOpacity(0.35);
@@ -360,7 +360,7 @@ void CoverButton::animate() {
 }
 
 void CoverButton::paintEvent(QPaintEvent *event) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	_painter.paint(p, rect(), _image, _video, _voice, 10,
 		_animation.value(_zoom), _expanded && !_playing, _expanded);

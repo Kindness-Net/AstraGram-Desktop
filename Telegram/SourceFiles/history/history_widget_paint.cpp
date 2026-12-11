@@ -233,7 +233,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 using namespace HistoryWidgetDetails;
 
-void HistoryWidget::drawField(Painter &p, const QRect &rect) {
+void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 	_repaintFieldScheduled = false;
 
 	auto backy = _field->y() - st::historySendPadding;
@@ -247,14 +247,16 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 		|| _suggestOptions) {
 		backy -= st::historyReplyHeight;
 	}
-	p.setInactive(
-		controller()->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
+	const auto paused = controller()->isGifPausedAtLeastFor(
+		Window::GifPauseReason::Any);
 	const auto capsuleMargin = st::historyComposeCapsuleMargin;
 	// 回复/编辑/转发条的内容整体右移,落进胶囊内部
 	p.translate(capsuleMargin, 0);
 	const auto fullWidth = width() - 2 * capsuleMargin;
 
-	const auto media = (!_previewDrawPreview && drawMsgText)
+	const auto media = (!_previewDrawPreview
+			&& drawMsgText
+			&& drawMsgText->computeUnavailableReason().isEmpty())
 		? drawMsgText->media()
 		: nullptr;
 	const auto poll = media ? media->poll() : nullptr;
@@ -310,20 +312,21 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 			- _fieldBarCancel->width()
 			- st::msgReplyPadding.right();
 
-		_previewTitle.drawElided(
-			p,
-			previewLeft,
-			textTop,
-			elidedWidth);
+		_previewTitle.draw(p, {
+			.position = { previewLeft, textTop },
+			.availableWidth = elidedWidth,
+			.paused = paused,
+			.elisionLines = 1,
+		});
 		p.setPen(st::historyComposeAreaFg);
-		_previewDescription.drawElided(
-			p,
-			previewLeft,
-			textTop + st::msgServiceNameFont->height,
-			elidedWidth);
+		_previewDescription.draw(p, {
+			.position = { previewLeft, textTop + st::msgServiceNameFont->height },
+			.availableWidth = elidedWidth,
+			.paused = paused,
+			.elisionLines = 1,
+		});
 	} else if (_editMsgId || _replyTo || (!hasForward && _kbReplyTo)) {
 		const auto now = crl::now();
-		const auto paused = p.inactive();
 		const auto pausedSpoiler = paused || On(PowerSaving::kChatSpoiler);
 		auto replyLeft = st::historyReplySkip;
 		if (_suggestOptions) {
@@ -386,14 +389,15 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 				if (_editMsgId) {
 					paintEditHeader(p, rect, replyLeft, backy);
 				} else {
-					_replyToName.drawElided(
-						p,
-						replyLeft,
-						backy + st::msgReplyPadding.top(),
-						fullWidth
+					_replyToName.draw(p, {
+						.position = { replyLeft, backy + st::msgReplyPadding.top() },
+						.availableWidth = fullWidth
 							- replyLeft
 							- _fieldBarCancel->width()
-							- st::msgReplyPadding.right());
+							- st::msgReplyPadding.right(),
+						.paused = paused,
+						.elisionLines = 1,
+					});
 				}
 				p.setPen(st::historyComposeAreaFg);
 				_replyEditMsgText.draw(p, {
@@ -438,14 +442,14 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 			- x
 			- _fieldBarCancel->width()
 			- st::msgReplyPadding.right();
-		_forwardPanel->paint(p, x, backy, available, fullWidth);
+		_forwardPanel->paint(p, x, backy, available, fullWidth, paused);
 	} else if (_suggestOptions) {
 		_suggestOptions->paintBar(p, 0, backy, fullWidth);
 	}
 }
 
 void HistoryWidget::paintEditHeader(
-		Painter &p,
+		QPainter &p,
 		const QRect &rect,
 		int left,
 		int top) const {
@@ -455,7 +459,8 @@ void HistoryWidget::paintEditHeader(
 	}
 
 	p.setFont(st::msgServiceNameFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		top + st::msgReplyPadding.top(),
 		width(),
@@ -543,7 +548,7 @@ void HistoryWidget::paintContent(QPaintEvent *e) {
 	}
 	invalidateFrostedBackground(e->rect());
 
-	Painter p(_content.data());
+	auto p = QPainter(_content.data());
 	if (!_list) {
 		const auto w = 0
 			+ st::msgServiceFont->width(tr::lng_willbe_history(tr::now))
@@ -567,7 +572,8 @@ void HistoryWidget::paintContent(QPaintEvent *e) {
 
 		p.setPen(st->msgServiceFg());
 		p.setFont(st::msgServiceFont->f);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			tr.left() + st::msgPadding.left(),
 			tr.top() + st::msgServicePadding.top(),
 			width(),

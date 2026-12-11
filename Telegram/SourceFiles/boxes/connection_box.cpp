@@ -643,7 +643,7 @@ public:
 
 private:
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		st::menuIconReorder.paintInCenter(p, rect());
 	}
 
@@ -692,10 +692,10 @@ private:
 	void setupControls(View &&view);
 	int countAvailableWidth() const;
 	void radialAnimationCallback();
-	void paintCheck(Painter &p);
-	void paintRadio(Painter &p);
-	void paintChosen(Painter &p);
-	void paintMenuToggle(Painter &p);
+	void paintCheck(QPainter &p);
+	void paintRadio(QPainter &p);
+	void paintChosen(QPainter &p);
+	void paintMenuToggle(QPainter &p);
 	void showMenu();
 	void fillMenu(const AddAction &addAction);
 
@@ -1081,7 +1081,7 @@ void ProxyRow::onStateChanged(
 }
 
 void ProxyRow::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto left = _skipLeft;
 	const auto availableWidth = countAvailableWidth();
@@ -1096,8 +1096,20 @@ void ProxyRow::paintEvent(QPaintEvent *e) {
 
 	p.setPen(st::proxyRowTitleFg);
 	p.setFont(st::semiboldFont);
-	p.setTextPalette(st::proxyRowTitlePalette);
-	_title.drawLeftElided(p, left, top, availableWidth, width());
+	const auto titleRect = style::rtlrect(
+		left,
+		top,
+		availableWidth,
+		st::semiboldFont->height,
+		width());
+	_title.draw(
+		p,
+		{
+			.position = titleRect.topLeft(),
+			.availableWidth = availableWidth,
+			.palette = &st::proxyRowTitlePalette,
+			.elisionLines = 1,
+		});
 	top += st::semiboldFont->height + st::proxyRowSkip;
 
 	const auto statusFg = [&] {
@@ -1165,10 +1177,10 @@ void ProxyRow::paintEvent(QPaintEvent *e) {
 		+ st::proxyCheckingSkip;
 	p.setPen(color);
 	p.setFont(st::normalFont);
-	p.drawTextLeft(statusLeft, top, width(), status);
+	Ui::DrawTextLeft(p, statusLeft, top, width(), status);
 }
 
-void ProxyRow::paintCheck(Painter &p) {
+void ProxyRow::paintCheck(QPainter &p) {
 	const auto selecting = _selectingAnimation.value(_selecting ? 1. : 0.);
 	const auto opacity = p.opacity();
 	if (selecting < 1.) {
@@ -1182,7 +1194,7 @@ void ProxyRow::paintCheck(Painter &p) {
 	p.setOpacity(opacity);
 }
 
-void ProxyRow::paintChosen(Painter &p) {
+void ProxyRow::paintChosen(QPainter &p) {
 	const auto &radio = st::defaultRadio;
 	const auto size = st::proxyRowCheck.size;
 	const auto left = st::proxyRowPadding.left()
@@ -1202,7 +1214,7 @@ void ProxyRow::paintChosen(Painter &p) {
 	_check.paint(p, left, top, width());
 }
 
-void ProxyRow::paintMenuToggle(Painter &p) {
+void ProxyRow::paintMenuToggle(QPainter &p) {
 	if (!_menuToggle->isHidden()) {
 		return;
 	}
@@ -1220,7 +1232,7 @@ void ProxyRow::paintMenuToggle(Painter &p) {
 	p.setOpacity(opacity);
 }
 
-void ProxyRow::paintRadio(Painter &p) {
+void ProxyRow::paintRadio(QPainter &p) {
 	const auto loading = _progress
 		? _progress->computeState()
 		: Ui::RadialState{ 0., 0, arc::kFullLength };
@@ -1356,7 +1368,7 @@ void SystemProxyRow::onStateChanged(State was, StateChangeSource source) {
 }
 
 void SystemProxyRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto &padding = st::proxyRowPadding;
 	_radio.paint(
@@ -1370,7 +1382,8 @@ void SystemProxyRow::paintEvent(QPaintEvent *e) {
 	auto top = padding.top();
 	p.setPen(st::proxyRowTitleFg);
 	p.setFont(st::semiboldFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		top,
 		width(),
@@ -1379,7 +1392,8 @@ void SystemProxyRow::paintEvent(QPaintEvent *e) {
 
 	p.setPen(st::proxyRowStatusFg);
 	p.setFont(st::normalFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		top,
 		width(),

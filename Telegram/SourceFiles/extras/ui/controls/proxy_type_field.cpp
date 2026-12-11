@@ -80,7 +80,7 @@ protected:
 	int contentHeight() const override;
 
 private:
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	const style::Menu &_st;
 	const TypeInfo _info;
@@ -110,7 +110,7 @@ TypeItem::TypeItem(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -128,7 +128,7 @@ TypeItem::TypeItem(
 	enableMouseSelecting();
 }
 
-void TypeItem::paint(Painter &p) {
+void TypeItem::paint(QPainter &p) {
 	const auto selected = isSelected();
 	Ui::Menu::PaintItemBackground(
 		p,
@@ -159,7 +159,8 @@ void TypeItem::paint(Painter &p) {
 	auto top = st::proxyTypeMenuItemSkip;
 	p.setPen(selected ? _st.itemFgOver : _st.itemFg);
 	p.setFont(_st.itemStyle.font);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		top,
 		width(),
@@ -168,7 +169,8 @@ void TypeItem::paint(Painter &p) {
 
 	p.setPen(selected ? _st.itemFgShortcutOver : _st.itemFgShortcut);
 	p.setFont(st::proxyTypeFieldAboutFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		top,
 		width(),
@@ -226,7 +228,7 @@ int ProxyTypeField::resizeGetHeight(int newWidth) {
 }
 
 void ProxyTypeField::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	// 展开菜单时与聚焦的输入框同色，悬停时略深。
 	const auto opened = (_menu.get() != nullptr);
@@ -269,7 +271,8 @@ void ProxyTypeField::paintEvent(QPaintEvent *e) {
 	auto top = padding.top();
 	p.setPen(st::windowFg);
 	p.setFont(st::proxyTypeFieldNameFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		top,
 		width(),
@@ -278,7 +281,8 @@ void ProxyTypeField::paintEvent(QPaintEvent *e) {
 
 	p.setPen(st::windowSubTextFg);
 	p.setFont(st::proxyTypeFieldAboutFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		top,
 		width(),

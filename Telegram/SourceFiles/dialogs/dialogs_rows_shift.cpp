@@ -368,12 +368,12 @@ void RowsShift::startAnimation() {
 }
 
 void PaintShiftedRow(
-		Painter &p,
+		QPainter &p,
 		QSize size,
 		int height,
 		float64 shown,
 		const QBrush &bg,
-		Fn<void(Painter&)> paint) {
+		Fn<void(QPainter&)> paint) {
 	p.save();
 	p.setClipRect(0, 0, size.width(), height, Qt::IntersectClip);
 	if (shown >= 1.) {
@@ -386,8 +386,7 @@ void PaintShiftedRow(
 	layer.setDevicePixelRatio(ratio);
 	layer.fill(Qt::transparent);
 	{
-		auto q = Painter(&layer);
-		q.setInactive(p.inactive());
+		auto q = QPainter(&layer);
 		paint(q);
 	}
 	auto frame = QImage(size * ratio, QImage::Format_ARGB32_Premultiplied);

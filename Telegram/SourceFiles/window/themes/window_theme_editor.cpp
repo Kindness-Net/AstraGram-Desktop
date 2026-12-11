@@ -1041,7 +1041,7 @@ void Editor::setInnerFocus() {
 }
 
 void Editor::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(e->rect(), st::boxBg);
 	if (!showingDetails()) {
 		p.fillRect(0, _listScroll->y(), _listScroll->width(),

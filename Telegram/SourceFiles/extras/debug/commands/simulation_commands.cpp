@@ -8,7 +8,10 @@
 #include "extras/debug/simulation_music.h"
 #include "extras/debug/simulation_widget.h"
 #include "extras/debug/simulation_scenarios.h"
+#include "extras/debug/simulation_news.h"
 #include "extras/debug/simulation_voice.h"
+#include "extras/extras_settings.h"
+#include "api/api_news_feed.h"
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -20,6 +23,7 @@
 #include "data/data_forum_topic.h"
 #include "data/data_session.h"
 #include "data/components/credits.h"
+#include "data/components/sponsored_messages.h"
 #include "data/stickers/data_stickers.h"
 #include "dialogs/dialogs_widget.h"
 #include "lang/lang_keys.h"
@@ -35,6 +39,7 @@
 #include "data/data_user.h"
 #include <QtCore/QElapsedTimer>
 #include <QtWidgets/QApplication>
+#include <gsl/util>
 #include "wallet/wallet_panel.h"
 #include "wallet/wallet_address.h"
 #include "wallet/wallet_own_card.h"
@@ -51,6 +56,119 @@ constexpr auto kWalletBalance = int64(123456789000);
 constexpr auto kStickerSetId = uint64(9800000000);
 constexpr auto kEmojiSetId = uint64(9800000100);
 constexpr auto kEmojiSetCount = 3;
+
+Result simulationNewsAds(const QStringList &args) {
+	if (args.size() > 1
+		|| (!args.empty() && args.front() != u"verify"_q)) {
+		return Result::Err(u"usage: simulation.news-ads [verify]"_q);
+	}
+	const auto session = ActiveSession();
+	if (!cDebugProfile() || !cDebugOffline()
+		|| !session || !isSimulationSession(session)) {
+		return Result::Err(u"an isolated offline simulation profile is required"_q);
+	}
+	if (newsSampleActive(session)) {
+		return Result::Err(u"close the news sample before verifying ad requests"_q);
+	}
+	using Flag = MTPDmessages_sponsoredMessages::Flag;
+	const auto payload = MTP_messages_sponsoredMessages(
+		MTP_flags(Flag::f_posts_between | Flag::f_first_after_posts),
+		MTP_int(5), MTPint(), MTPint(), MTP_int(2),
+		MTP_vector<MTPSponsoredMessage>({ MTP_sponsoredMessage(
+			MTP_flags(0),
+			MTP_bytes(QByteArray("simulation-news-ads")),
+			MTP_string("https://example.invalid/news-ads"),
+			MTP_string("News ads sample"),
+			MTP_string("Local news ads verification."),
+			MTP_vector<MTPMessageEntity>(),
+			MTPPhoto(), MTPMessageMedia(), MTPPeerColor(),
+			MTP_string("Open"), MTPstring(), MTPstring(),
+			MTPint(), MTPint()) }),
+		MTP_vector<MTPChat>(), MTP_vector<MTPUser>());
+	auto &settings = ExtrasSettings::getInstance();
+	const auto originalDisableAds = settings.disableAds();
+	const auto setDisabled = [&](bool disabled) {
+		// 沿正式反序列化通知切换，仅改快照中的广告开关，不触发保存。
+		auto value = json(settings);
+		value["disableAds"] = disabled;
+		from_json(value, settings);
+	};
+	auto result = json{ { "originalDisableAds", originalDisableAds } };
+	auto checks = json::object();
+	auto passed = true;
+	const auto check = [&](const char *name, bool value) {
+		checks[name] = value;
+		passed = passed && value;
+	};
+	auto callbackCount = 0;
+	auto deliveredAds = size_t(0);
+	const auto onAds = [&](Data::SponsoredForNews &&batch) {
+		++callbackCount;
+		deliveredAds = batch.list.size();
+	};
+	{
+		const auto restore = gsl::finally([&] {
+			setDisabled(originalDisableAds);
+		});
+		auto feed = Api::NewsFeed(session, Api::NewsFeedType::Added, QString());
+		const auto snapshot = [&] {
+			const auto parsed = session->sponsoredMessages().parseForNews(payload);
+			return json{
+				{ "disableAds", settings.disableAds() },
+				{ "adsLoading", feed.adsLoading() },
+				{ "parsedAds", parsed.list.size() },
+				{ "firstAfter", parsed.firstAfter },
+				{ "postsBetween", parsed.postsBetween },
+			};
+		};
+		// 在离线配置将旧回包和当前回包交给正式处理入口。
+		setDisabled(false);
+		feed.requestAds(onAds);
+		const auto allowed = snapshot();
+		const auto oldRequest = feed.adsRequestIdForDebug();
+		setDisabled(true);
+		const auto loadingAfterDisable = feed.adsLoading();
+		feed.requestAds(onAds);
+		const auto disabled = snapshot();
+		feed.simulateAdsReplyForDebug(oldRequest, payload, onAds);
+		check("ignoreCancelledReplyWhileDisabled",
+			oldRequest && !feed.adsLoading() && callbackCount == 0);
+		setDisabled(false);
+		feed.requestAds(onAds);
+		const auto reenabled = snapshot();
+		const auto currentRequest = feed.adsRequestIdForDebug();
+		feed.simulateAdsReplyForDebug(oldRequest, payload, onAds);
+		check("ignoreCancelledReplyAfterReenable",
+			currentRequest && currentRequest != oldRequest
+			&& feed.adsRequestIdForDebug() == currentRequest
+			&& callbackCount == 0);
+		feed.simulateAdsReplyForDebug(currentRequest, payload, onAds);
+		check("acceptCurrentReply",
+			!feed.adsLoading() && callbackCount == 1 && deliveredAds == 1);
+		result["allowed"] = allowed;
+		result["loadingAfterDisable"] = loadingAfterDisable;
+		result["disabled"] = disabled;
+		result["reenabled"] = reenabled;
+		check("requestWhenAllowed", allowed["adsLoading"] == true);
+		check("parseWhenAllowed", allowed["parsedAds"] == 1
+			&& allowed["firstAfter"] == 2 && allowed["postsBetween"] == 5);
+		check("cancelOnDisable", allowed["adsLoading"] == true
+			&& !loadingAfterDisable);
+		check("blockWhileDisabled", disabled["adsLoading"] == false);
+		check("parseWhileDisabled", disabled["parsedAds"] == 0
+			&& disabled["firstAfter"] == 0 && disabled["postsBetween"] == 0);
+		check("requestAfterReenable", reenabled["adsLoading"] == true);
+		check("parseAfterReenable", reenabled["parsedAds"] == 1
+			&& reenabled["firstAfter"] == 2 && reenabled["postsBetween"] == 5);
+	}
+	result["restoredDisableAds"] = settings.disableAds();
+	result["callbackCount"] = callbackCount;
+	result["deliveredAds"] = deliveredAds;
+	check("settingsRestored", settings.disableAds() == originalDisableAds);
+	result["checks"] = std::move(checks);
+	result["passed"] = passed;
+	return Result::Ok(Compact(result));
+}
 
 Result simulationComposeAi(const QStringList &args) {
 	if (args.size() > 1
@@ -679,6 +797,8 @@ void applyWalletLists(
 
 const HandlerMap &simulationHandlers() {
 	static const auto result = HandlerMap{
+		{ u"simulation.news-ads"_q, &simulationNewsAds },
+		{ u"simulation.news"_q, &simulateNews },
 		{ u"simulation.voice"_q, &simulateVoice },
 		{ u"simulation.remove-topic"_q, &simulationRemoveTopic },
 		{ u"simulation.secret"_q, &simulationSecret },

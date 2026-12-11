@@ -296,7 +296,7 @@ void ChatSearchIn::showMenu() {
 }
 
 void ChatSearchIn::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(rect(), ExtrasFeatures::WindowMaterial::surfaceColor(
 		this,
 		st::dialogsBg->c));

@@ -114,6 +114,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h" // GetErrorForSending.
 #include "history/history_drag_area.h"
 #include "history/history_inner_widget.h"
+#include "history/history_view_timed_video.h"
 #include "history/history_item_components.h"
 #include "history/history_streamed_drafts.h"
 #include "history/history_unread_things.h"
@@ -1587,18 +1588,11 @@ void HistoryWidget::updateHistoryGeometry(
 	if (initial && _showAtMsgId) {
 		const auto timestamp = base::take(_showAtMsgParams.videoTimestamp);
 		if (timestamp.has_value()) {
-			const auto item = session().data().message(_peer, _showAtMsgId);
-			const auto media = item ? item->media() : nullptr;
-			const auto document = media ? media->document() : nullptr;
-			if (document && document->isVideoFile()) {
-				const auto draw = canWriteMessage();
-				controller()->openDocument(
-					document,
-					true,
-					{ .id = item->fullId(), .showDrawButton = draw },
-					nullptr,
-					timestamp);
-			}
+			HistoryView::OpenTimedVideo(
+				controller(),
+				FullMsgId(_peer->id, _showAtMsgId),
+				canWriteMessage(),
+				*timestamp);
 		}
 	}
 }

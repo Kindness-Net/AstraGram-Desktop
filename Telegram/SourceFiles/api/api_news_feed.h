@@ -70,8 +70,21 @@ public:
 	[[nodiscard]] bool full() const;
 	[[nodiscard]] rpl::producer<NewsFeedPage> pages() const;
 
+#ifdef _DEBUG
+	[[nodiscard]] mtpRequestId adsRequestIdForDebug() const;
+	void simulateAdsReplyForDebug(
+		mtpRequestId id,
+		const MTPmessages_SponsoredMessages &result,
+		const Fn<void(Data::SponsoredForNews&&)> &done);
+#endif // _DEBUG
+
 private:
 	void requestForYou(int limit);
+	void applyAdsReply(
+		mtpRequestId id,
+		const MTPmessages_SponsoredMessages &result,
+		const Fn<void(Data::SponsoredForNews&&)> &done);
+	void applyAdded(const MTPfeed_FeedMessages &result, int revision);
 	void applyPage(const MTPDfeed_feedMessages &data);
 	void applyForYou(const MTPDfeed_forYouFeed &data);
 
@@ -85,7 +98,11 @@ private:
 	mtpRequestId _adsRequestId = 0;
 	bool _full = false;
 	bool _adsFinished = false;
+#ifdef _DEBUG
+	int _debugPage = 0;
+#endif // _DEBUG
 	rpl::event_stream<NewsFeedPage> _pages;
+	rpl::lifetime _lifetime;
 
 };
 
@@ -107,6 +124,17 @@ public:
 	void revokePending();
 	void notifyExistingPostsLoaded(HistoryItemsList items);
 
+#ifdef _DEBUG
+	struct DebugState {
+		bool pending = false;
+		bool sending = false;
+		bool retry = false;
+		Data::MessagePosition readTill;
+		Data::MessagePosition issuedTill;
+	};
+	[[nodiscard]] DebugState debugState() const;
+#endif // _DEBUG
+
 private:
 	struct Read {
 		Data::MessagePosition till;
@@ -122,30 +150,36 @@ private:
 	using SentUnread = base::flat_map<PeerId, Unread>;
 
 	[[nodiscard]] static Unread CurrentUnread(not_null<History*> history);
+	[[nodiscard]] bool isReadGenerationCurrent(uint64 generation) const;
 
 	void applyMark(Data::MessagePosition mark);
 	void send();
-	void sendDone(const MTPUpdates &result);
-	void requestConfirmation(Data::MessagePosition till);
-	void finishSent(Data::MessagePosition till);
-	void sendFail();
-	void requestRefresh(const base::flat_set<PeerId> &channels);
+	void sendDone(const MTPUpdates &result, uint64 generation);
+	void requestConfirmation(Data::MessagePosition till, uint64 generation);
+	void finishSent(Data::MessagePosition till, uint64 generation);
+	void sendFail(uint64 generation, const MTP::Error *error = nullptr);
+	void requestRefresh(
+		const base::flat_set<PeerId> &channels,
+		uint64 generation);
 	void refreshDone(
 		const SentUnread &sent,
-		const MTPmessages_PeerDialogs &result);
-	void finishRefresh();
+		const MTPmessages_PeerDialogs &result,
+		uint64 generation);
+	void finishRefresh(mtpRequestId requestId, uint64 generation);
 
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
 	Data::MessagePosition _mark;
 	Read _pending;
 	Read _sent;
+	uint64 _readGeneration = 0;
 	mtpRequestId _requestId = 0;
-	int _refreshesLeft = 0;
+	base::flat_set<mtpRequestId> _refreshRequests;
 	base::Timer _retryTimer;
 	crl::time _retryDelay = 0;
 	rpl::event_stream<Data::MessagePosition> _readTillChanges;
 	rpl::event_stream<HistoryItemsList> _existingPostsLoaded;
+	rpl::lifetime _lifetime;
 
 };
 

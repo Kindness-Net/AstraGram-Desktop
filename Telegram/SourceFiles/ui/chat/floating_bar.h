@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/slide_wrap.h"
 #include "base/basic_types.h"
 #include "styles/palette.h"
+#include "styles/style_basic.h"
 #include "styles/style_window.h"
 
 #include <QtGui/QRegion>

@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/round_rect.h"
 #include "ui/userpic_view.h"
 
+class QPainter;
+
 namespace Ui {
 class InputField;
 class CrossButton;
@@ -152,7 +154,7 @@ public:
 	[[nodiscard]] rpl::producer<> openSettingsRequests() const;
 
 	void paintExpanding(
-		Painter &p,
+		QPainter &p,
 		QRect clip,
 		float64 radius,
 		RectPart origin);
@@ -258,10 +260,10 @@ private:
 	bool finishDragging(ScrollState &state);
 	bool finishDragging();
 
-	void paint(Painter &p, const ExpandingContext &context) const;
+	void paint(QPainter &p, const ExpandingContext &context) const;
 	void paintStickerSettingsIcon(QPainter &p) const;
 	void paintSetIcon(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context,
 		const IconInfo &info,
 		crl::time now,
@@ -272,13 +274,13 @@ private:
 		crl::time now,
 		bool paused) const;
 	void paintSetIconToCache(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context,
 		const IconInfo &info,
 		crl::time now,
 		bool paused) const;
 	void paintEmojiCategory(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int itemWidth,
 		int outerWidth,

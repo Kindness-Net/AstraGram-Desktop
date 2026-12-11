@@ -10,13 +10,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "layout/layout_selection.h"
 #include "storage/storage_shared_media.h"
 #include "ui/image/image_prepare.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/rows_scroll_cache.h"
 
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
 #include "styles/style_overview.h"
+
+#include <QtGui/QPainter>
 
 namespace Info::Media {
 namespace {
@@ -295,7 +296,7 @@ const ListSection::Items &ListSection::items() const {
 }
 
 void ListSection::paint(
-		Painter &p,
+		QPainter &p,
 		const ListContext &context,
 		QRect clip,
 		int outerWidth) const {
@@ -365,7 +366,7 @@ void ListSection::paint(
 					ratio,
 					[&](QImage &image) {
 						image.fill(context.bg->c);
-						auto q = Painter(&image);
+						auto q = QPainter(&image);
 						item->paint(
 							q,
 							QRect(QPoint(), rect.size()),
@@ -390,7 +391,7 @@ void ListSection::paint(
 }
 
 void ListSection::paintItem(
-		Painter &p,
+		QPainter &p,
 		not_null<BaseLayout*> item,
 		QRect rect,
 		QRect clip,
@@ -420,7 +421,7 @@ void ListSection::paintItem(
 	}
 	_galleryTile.fill(Qt::transparent);
 	{
-		auto q = Painter(&_galleryTile);
+		auto q = QPainter(&_galleryTile);
 		item->paint(q, QRect(QPoint(), rect.size()), selection, context);
 	}
 	_galleryTile = Images::Round(std::move(_galleryTile), _galleryCorners);
@@ -428,7 +429,7 @@ void ListSection::paintItem(
 }
 
 void ListSection::paintFloatingHeader(
-		Painter &p,
+		QPainter &p,
 		int visibleTop,
 		int outerWidth) {
 	if (!_hasFloatingHeader) {

@@ -164,7 +164,7 @@ void ShapeAction::setFilled(bool filled) {
 }
 
 void ShapeAction::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto selected = isSelected();
 	paintBackground(p, selected);
@@ -259,7 +259,7 @@ void RoundCheckAction::setChecked(bool checked) {
 }
 
 void RoundCheckAction::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto selected = isSelected();
 	paintBackground(p, selected);
@@ -345,7 +345,7 @@ void EdgeButton::init() {
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 
 		if (isOver()) {
 			p.drawImage(_rippleRect.topLeft(), bg);
@@ -515,7 +515,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		paintRipple(p, st().rippleAreaPosition);
 		const auto last = std::max(_icon->framesCount() - 1, 1);
 		const auto progress = _icon->frameIndex() / float64(last);

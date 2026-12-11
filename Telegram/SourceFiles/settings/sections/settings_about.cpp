@@ -147,7 +147,7 @@ const auto kMeta = Builder::BuildHelper({
 		logo->setObjectName(u"about-app-icon"_q);
 		logo->resize(0, st::settingsAboutLogoSize);
 		logo->paintRequest() | rpl::on_next([=] {
-			auto p = Painter(logo);
+			auto p = QPainter(logo);
 			auto hq = PainterHighQualityEnabler(p);
 			const auto size = st::settingsAboutLogoSize;
 			const auto rect = QRect((logo->width() - size) / 2, 0, size, size);

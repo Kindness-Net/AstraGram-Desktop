@@ -48,6 +48,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 
+#include <QtGui/QPainter>
+
 namespace HistoryView {
 namespace {
 
@@ -257,6 +259,7 @@ void WelcomeMessagesWidget::setupComposeControls() {
 	_composeControls->setPasteToastParent(_scroll.data());
 	_composeControls->setHistory({
 		.history = _history.get(),
+		.lookupView = _inner->viewLookup(),
 		.sendActionFactory = [=] { return Api::SendAction(_history); },
 		.writeRestriction = std::move(writeRestriction),
 	});
@@ -1199,7 +1202,7 @@ void WelcomeMessagesWidget::listOpenDocument(
 }
 
 void WelcomeMessagesWidget::listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) {
 	const auto &icon = st::welcomeEmptyIcon;
 	const auto fg = context.st->msgServiceFg();

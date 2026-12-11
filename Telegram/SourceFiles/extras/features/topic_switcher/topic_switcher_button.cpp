@@ -72,7 +72,7 @@ void Button::refreshNaturalWidth() {
 }
 
 void Button::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto opened = _openedAnimation.value(_opened ? 1. : 0.);
 
 	const auto &padding = st::topicSwitcherPadding;

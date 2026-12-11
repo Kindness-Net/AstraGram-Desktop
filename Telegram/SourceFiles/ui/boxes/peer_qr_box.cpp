@@ -321,7 +321,7 @@ void AboutAction::handleKeyPress(not_null<QKeyEvent*> e) {
 }
 
 void AboutAction::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto selected = isSelected();
 	Ui::Menu::PaintItemBackground(p, _st, QRect(0, 0, width(), _height), selected);
 	paintRipple(p, 0, 0);
@@ -338,7 +338,8 @@ void AboutAction::paintEvent(QPaintEvent *e) {
 	p.setFont(font);
 	p.setPen(ResolveWidgetColor(this,
 		(selected ? _st.itemFgOver : _st.itemFg)->c));
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		padding.left(),
 		padding.top(),
 		width(),
@@ -347,7 +348,8 @@ void AboutAction::paintEvent(QPaintEvent *e) {
 	p.setFont(aboutFont);
 	p.setPen(ResolveWidgetColor(this,
 		(selected ? _st.itemFgShortcutOver : _st.itemFgShortcut)->c));
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		padding.left(),
 		padding.top() + font->height,
 		width(),

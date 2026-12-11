@@ -131,11 +131,11 @@ private:
 	void setSelected(int index);
 	void showMenu(not_null<Data::Thread*> thread, QPoint globalPosition);
 	void paintRow(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		not_null<Data::Thread*> thread,
 		bool selected);
-	void paintEmpty(Painter &p);
+	void paintEmpty(QPainter &p);
 	[[nodiscard]] const Ui::Text::String &label(
 		not_null<Data::Thread*> thread);
 
@@ -412,7 +412,7 @@ void Panel::List::showMenu(
 }
 
 void Panel::List::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto clip = e->rect();
 	p.fillRect(clip, st::emojiPanBg);
 	const auto rows = count();
@@ -453,7 +453,7 @@ const Ui::Text::String &Panel::List::label(not_null<Data::Thread*> thread) {
 }
 
 void Panel::List::paintRow(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		not_null<Data::Thread*> thread,
 		bool selected) {
@@ -510,7 +510,7 @@ void Panel::List::paintRow(
 	});
 }
 
-void Panel::List::paintEmpty(Painter &p) {
+void Panel::List::paintEmpty(QPainter &p) {
 	p.setPen(st::windowSubTextFg);
 	p.setFont(st::normalFont);
 	p.drawText(

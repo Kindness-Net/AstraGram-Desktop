@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_keyboard_text_selection.h"
+#include "history/view/history_view_link_preview.h"
 #include "history/view/history_view_touch_scroll.h"
 #include "history/history_inner_widget_accessibility.h"
 #include "history/history_view_highlight_manager.h"
@@ -26,6 +27,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/tooltip.h"
 #include "ui/dragging_scroll_manager.h"
 #include "ui/rp_widget.h"
+
+class QPainter;
 
 struct ClickHandlerContext;
 struct HistorySelectedTextParts;
@@ -201,7 +204,7 @@ public:
 		FullMsgId context,
 		bool showInMediaView) = 0;
 	virtual void listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) = 0;
 	virtual QString listElementAuthorRank(not_null<const Element*> view) = 0;
 	virtual bool listElementHideTopicButton(not_null<const Element*> view) = 0;
@@ -248,11 +251,13 @@ public:
 	virtual void listLaunchDrag(
 		std::unique_ptr<QMimeData> data,
 		Fn<void()> finished) = 0;
+	virtual PreviewDestination listSendDestination() { return {}; }
 	virtual Ui::ElasticScroll *listScrollArea() const { return nullptr; }
 	virtual bool listThanosEffectEnabled() const { return true; }
 	virtual bool listShowForumThreadBars() const { return false; }
 	virtual AboutView *listAboutView() { return nullptr; }
 	virtual bool listInvertedOrder() { return false; }
+
 };
 
 class WindowListDelegate : public ListDelegate {
@@ -368,7 +373,7 @@ public:
 	// 底部留白被浮动输入区覆盖，可见区不含这部分。
 	[[nodiscard]] bool setBottomPadding(int padding);
 	// 只绘制内容供磨砂背景采样，不改变已读、翻译或播放状态。
-	bool paintBackdrop(Painter &p, const QRect &clip);
+	bool paintBackdrop(QPainter &p, const QRect &clip);
 	void shiftScrollBaseline(int delta);
 
 	// 新消息插入时保持底部位置，用户主动滚动后结束。
@@ -381,6 +386,7 @@ public:
 	void restoreState(not_null<ListMemento*> memento);
 	std::optional<int> scrollTopForPosition(
 		Data::MessagePosition position) const;
+	[[nodiscard]] Fn<Element*(const HistoryItem*)> viewLookup() const;
 	Element *viewByPosition(Data::MessagePosition position) const;
 	[[nodiscard]] int itemTop(not_null<const Element*> view) const;
 	std::optional<int> scrollTopForView(not_null<Element*> view) const;
@@ -587,6 +593,9 @@ public:
 	void elementShowHiddenSenderTooltip(
 		FullMsgId itemId,
 		const TextWithEntities &text) override;
+	Fn<bool(QRect)> elementEmojiRepaint(
+		not_null<const Element*> view,
+		const QPainter &p) const override;
 	bool elementAnimationsPaused() override;
 	bool elementHideReply(not_null<const Element*> view) override;
 	bool elementShownUnread(not_null<const Element*> view) override;
@@ -835,7 +844,17 @@ private:
 	void itemRemoved(not_null<const HistoryItem*> item);
 	QPoint mapPointToItem(QPoint point, const Element *view) const;
 
-	void showContextMenu(QContextMenuEvent *e, bool showFromTouch = false);
+	struct HighlightedMenuTarget {
+		not_null<Element*> view;
+		QRect bounds;
+	};
+
+	void setupHighlightedMenuShortcut();
+	void showHighlightedMenu(not_null<Element*> view);
+	void showContextMenu(
+		QContextMenuEvent *e,
+		bool showFromTouch = false,
+		std::optional<HighlightedMenuTarget> highlighted = std::nullopt);
 	void reactionChosen(ChosenReaction reaction);
 
 	void touchResetSpeed();
@@ -998,18 +1017,18 @@ private:
 	void showPremiumStickerTooltip(
 		not_null<const HistoryView::Element*> view);
 
-	void paintList(Painter &p, QRect clip, bool backdrop);
+	void paintList(QPainter &p, QRect clip, bool backdrop);
 	void paintUserpics(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip);
 	VideoUserpic *validateVideoUserpic(not_null<PeerData*> peer);
 	void paintDates(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip);
 	void paintForumThreadBars(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip);
 
@@ -1144,6 +1163,7 @@ private:
 	FullMsgId _barItemId;
 	rpl::variable<QString> _barText;
 
+	LinkPreview _linkPreview;
 	MouseAction _mouseAction = MouseAction::None;
 	TextSelectType _mouseSelectType = TextSelectType::Letters;
 	QPoint _mousePosition;

@@ -23,6 +23,12 @@ simulation.open group + screenshot.take
 重启后身份和场景消息消失，重新进入即可重建。设置和草稿仍保存在独立配置中；模拟编辑、删除不写入消息留档。
 后台授权请求不能成功，因此模拟模式用于本地数据、控件和布局验证；联网业务使用已授权的测试账号。
 
+## 资讯样本
+
+`simulation.news [show|empty|interests|state|close]` 使用独立离线模拟配置。`show` 与 `empty` 打开有内容和空列表样本；`interests` 打开资讯设置，`state` 查询当前样本，`close` 结束样本。
+
+`simulation.news-ads [verify]` 检查广告请求、取消、解析和恢复，并通过正式回包路径验证关闭前的旧响应在关闭期间及重新开启后均被丢弃。先执行 `simulation.news close` 退出资讯样本，再运行广告检查；用 [隐身模式](ghost.md#资讯已读与阅读统计) 的指令单独核对已读与阅读统计。
+
 ## 固定场景
 
 以下样本要求 `app.start --no-focus --offline --profile <名称>` 以及 `simulation.enter`。
