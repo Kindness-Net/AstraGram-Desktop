@@ -2963,7 +2963,8 @@ void Widget::startChatsFilterSlide(
 }
 
 void Widget::startChatsFilterCrossFade(QPixmap wasCache, QPixmap nowCache) {
-	_chatsFilterSlideCanvas = base::make_unique_q<Ui::RpWidget>(this);
+	_chatsFilterSlideCanvas = base::make_unique_q<Ui::RpWidget>(
+		_scroll.data());
 	const auto canvas = _chatsFilterSlideCanvas.get();
 #ifdef _DEBUG
 	canvas->setObjectName(u"dialogs.filter-transition"_q);
@@ -2971,7 +2972,7 @@ void Widget::startChatsFilterCrossFade(QPixmap wasCache, QPixmap nowCache) {
 	canvas->setAttribute(Qt::WA_TransparentForMouseEvents);
 	canvas->setAttribute(Qt::WA_OpaquePaintEvent);
 	ExtrasFeatures::WindowMaterial::watchSurface(canvas);
-	canvas->setGeometry(_scroll->geometry());
+	canvas->setGeometry(_scroll->rect());
 	const auto animation
 		= canvas->lifetime().make_state<Window::SlideAnimation>();
 	// 各文件夹常有相同的对话，原地叠加淡入，相同的行全程不动。
