@@ -400,8 +400,8 @@ void ReportProgress(const char *message) {
 	};
 	return Core::Updates::VerifyUpdate(
 		bytes,
-		Core::BuildUpdateChannel,
-		AppBetaVersion || beta,
+		Core::RunningUpdateChannel(),
+		beta,
 		target,
 		Core::RunningUpdateVersion(),
 		held,

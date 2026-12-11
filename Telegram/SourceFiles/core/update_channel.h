@@ -37,9 +37,7 @@ namespace Core {
 inline constexpr auto BuildUpdateChannel = Updates::Channel(
 	TDESKTOP_UPDATE_CHANNEL);
 inline constexpr auto CanaryBuildCounter = quint32(TDESKTOP_CANARY_COUNTER);
-inline constexpr auto BuildIsCanary
-	= (BuildUpdateChannel == Updates::Channel::CanaryPublic)
-	|| (BuildUpdateChannel == Updates::Channel::CanaryPrivate);
+inline constexpr auto BuildIsCanary = Updates::IsCanaryChannel(BuildUpdateChannel);
 
 static_assert(!BuildIsCanary || CanaryBuildCounter > 0);
 static_assert(BuildIsCanary || CanaryBuildCounter == 0);
@@ -64,6 +62,12 @@ inline constexpr auto CanaryPrivateChannelId
 	= qint64(TDESKTOP_CANARY_PRIVATE_CHANNEL_ID);
 inline constexpr auto CanaryMetadataMessageId
 	= int(TDESKTOP_CANARY_METADATA_MSG_ID);
+
+[[nodiscard]] inline Updates::Channel RunningUpdateChannel() {
+	return (BuildUpdateChannel == Updates::Channel::Stable && AppBetaVersion)
+		? Updates::Channel::Beta
+		: BuildUpdateChannel;
+}
 
 [[nodiscard]] inline quint64 RunningUpdateVersion() {
 	return Updates::MakeUpdateVersion(

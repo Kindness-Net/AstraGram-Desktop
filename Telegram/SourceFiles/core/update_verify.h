@@ -32,6 +32,25 @@ enum class Channel : uchar {
 	CanaryPrivate = 3,
 };
 
+struct UpdateVersion {
+	quint64 number = 0;
+	Channel channel = Channel::Stable;
+};
+
+[[nodiscard]] constexpr bool IsNewerUpdate(
+		UpdateVersion candidate,
+		UpdateVersion current) {
+	return (candidate.number > current.number)
+		|| ((candidate.number == current.number)
+			&& (candidate.channel == Channel::Stable)
+			&& (current.channel == Channel::Beta));
+}
+
+[[nodiscard]] constexpr bool IsCanaryChannel(Channel channel) {
+	return (channel == Channel::CanaryPublic)
+		|| (channel == Channel::CanaryPrivate);
+}
+
 [[nodiscard]] QByteArray ChannelName(Channel channel);
 [[nodiscard]] std::optional<Channel> ChannelFromName(const QByteArray &name);
 

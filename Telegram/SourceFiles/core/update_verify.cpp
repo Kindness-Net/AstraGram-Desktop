@@ -649,7 +649,11 @@ std::optional<Envelope> ParseEnvelope(
 	result.target = Target{ Os(*os), Arch(*arch) };
 
 	const auto version = reader.readU64();
-	if (!version) {
+	if (!version
+		|| (UpdateVersionBase(*version) <= 1016)
+		|| (UpdateVersionBase(*version) > 999999999)
+		|| (IsCanaryChannel(result.channel)
+			!= (UpdateVersionCounter(*version) != 0))) {
 		SetError(error, QStringLiteral("Bad envelope version."));
 		return std::nullopt;
 	}
@@ -918,7 +922,9 @@ std::optional<VerifiedUpdate> VerifyUpdate(
 		return std::nullopt;
 	}
 
-	if (envelope->version <= runningVersion) {
+	if (!IsNewerUpdate(
+			{ envelope->version, envelope->channel },
+			{ runningVersion, buildChannel })) {
 		SetError(error, QStringLiteral("Package version is not newer."));
 		return std::nullopt;
 	}

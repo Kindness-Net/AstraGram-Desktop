@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""为 main、beta 推送和手动补发选择版本，保持更新码严格递增。"""
+"""为 main、beta 推送和手动补发选择版本，同码正式版排在测试版之后。"""
 
 from __future__ import annotations
 
@@ -26,6 +26,10 @@ def command(*args: str) -> str:
     return subprocess.check_output(args, text=True, encoding="utf-8").strip()
 
 
+def release_order(version: Version) -> tuple[int, bool]:
+    return version.update, not version.beta
+
+
 def release_versions(releases: list[dict]) -> list[tuple[Version, dict]]:
     result = []
     for release in releases:
@@ -36,7 +40,7 @@ def release_versions(releases: list[dict]) -> list[tuple[Version, dict]]:
         if version.beta != release["prerelease"]:
             raise ValueError(f"Release channel does not match its tag: {tag}")
         result.append((version, release))
-    return sorted(result, key=lambda pair: pair[0].update, reverse=True)
+    return sorted(result, key=lambda pair: release_order(pair[0]), reverse=True)
 
 
 def published_versions() -> list[tuple[Version, dict]]:
@@ -68,8 +72,10 @@ def choose_version(
         existing = tags.get(tag)
         if existing and existing != sha:
             raise ValueError(f"{tag} already belongs to another commit; bump the version")
-        if not existing and published and current.update <= published[0][0].update:
-            raise ValueError("Stable update code must exceed every published stable and beta version")
+        if published and release_order(current) <= release_order(published[0][0]):
+            already_published = existing and any(release["tag_name"] == tag for _, release in published)
+            if not already_published:
+                raise ValueError("Stable release must follow every published stable and beta version")
         return current
     if branch != "beta":
         raise ValueError(f"Unsupported release branch: {branch}")
@@ -134,7 +140,7 @@ def main() -> None:
         return
     previous = ""
     for candidate, release in published:
-        if candidate.update >= version.update:
+        if release_order(candidate) >= release_order(version):
             continue
         tag = release["tag_name"]
         if subprocess.run(["git", "merge-base", "--is-ancestor", tag, sha], check=False).returncode == 0:
