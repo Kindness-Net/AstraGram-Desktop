@@ -2931,8 +2931,7 @@ void Widget::startChatsFilterSlide(
 		QPixmap nowCache,
 		bool slideLeft,
 		crl::time duration) {
-	_chatsFilterSlideCanvas = base::make_unique_q<Ui::RpWidget>(
-		_scroll.data());
+	_chatsFilterSlideCanvas = base::make_unique_q<Ui::RpWidget>(this);
 	const auto canvas = _chatsFilterSlideCanvas.get();
 #ifdef _DEBUG
 	canvas->setObjectName(u"dialogs.filter-transition"_q);
@@ -2940,7 +2939,7 @@ void Widget::startChatsFilterSlide(
 	canvas->setAttribute(Qt::WA_TransparentForMouseEvents);
 	canvas->setAttribute(Qt::WA_OpaquePaintEvent);
 	ExtrasFeatures::WindowMaterial::watchSurface(canvas);
-	canvas->setGeometry(_scroll->rect());
+	canvas->setGeometry(_scroll->geometry());
 	const auto animation
 		= canvas->lifetime().make_state<Window::SlideAnimation>();
 	animation->setDirection(slideLeft
@@ -5391,7 +5390,7 @@ void Widget::updateControlsGeometry() {
 			_musicPlayer->raise();
 		}
 		if (_chatsFilterSlideCanvas) {
-			_chatsFilterSlideCanvas->setGeometry(_scroll->rect());
+			_chatsFilterSlideCanvas->setGeometry(_scroll->geometry());
 		}
 		if (scrollHeight != wasScrollHeight) {
 			controller()->floatPlayerAreaUpdated();
