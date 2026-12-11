@@ -59,18 +59,17 @@ AstraGram 是 Telegram Desktop 的 fork，前身为 AyuGram Desktop，在上游�
 
 `.codex/skills` 为主源，`.claude/skills` 为镜像，两者均由 Git 追踪，不创建修改前技能备份。Pi 只引用 `../.codex/skills`，Claude 通过单行 `CLAUDE.md` 读取本文件。首次修改技能前，在两侧一致时先执行一次同步建立本地基线；每批主源修改后立即同步并只读检查，关联改动一起提交。镜像独立修改先归入主源，再同步。
 
-| 场景 | 阅读技能 |
-|---|---|
-| 编写、修改、重构或审查代码 | [code-style](.codex/skills/code-style/SKILL.md) |
-| 新增、翻译或审查界面文案、翻译键和语言资源 | [translation](.codex/skills/translation/SKILL.md) |
-| 独立修改完成且必要验证通过后及时创建本地提交，或整理、修改提交 | [commit](.codex/skills/commit/SKILL.md) |
-| 推送提交、分支或标签 | [git-push](.codex/skills/git-push/SKILL.md) |
-| 查看或更新版本、整理更新日志、准备发布 | [version-bump](.codex/skills/version-bump/SKILL.md) |
-| 回应或回复 Git issue | [issue-reply](.codex/skills/issue-reply/SKILL.md) |
-| 准备、创建、更新、描述或审查 PR | [pull-request](.codex/skills/pull-request/SKILL.md) |
-| 审查隐私性或本机独特路径 | [privacy-review](.codex/skills/privacy-review/SKILL.md) |
-| 业务逻辑变化或补充调试指令；应用调试、功能验证、切页、控件操作、启停与截图 | [app-debug](.codex/skills/app-debug/SKILL.md) |
-| 检查官方版本、比较改动、同步适配或登记上游基线 | [upstream-sync](.codex/skills/upstream-sync/SKILL.md) |
+- 编写、修改、重构或审查代码时，阅读 code-style skill。
+- 新增、翻译或审查界面文案、翻译键或语言资源时，阅读 translation skill。
+- 独立修改完成且必要验证通过后及时创建本地提交，或整理、修改提交时，阅读 commit skill。
+- 推送 Git 提交、分支或标签到远端时，阅读 git-push skill。
+- 查看或更新版本号、整理更新日志或准备发布时，阅读 version-bump skill。
+- 回应或回复 Git issue 时，阅读 issue-reply skill。
+- 准备、创建、更新、描述或审查 PR 时，阅读 pull-request skill。
+- 审查隐私性或检查本机独特路径时，阅读 privacy-review skill。
+- 调试应用、验证功能、切换页面、操作控件、启停调试应用或截图时，阅读 app-debug skill。
+- 业务逻辑新增、变更或移除，或缺少所需业务调试命令时，阅读 app-debug skill，按实际入口同步维护调试能力与指引。
+- 检查官方版本、比较改动、同步适配或登记上游基线时，阅读 upstream-sync skill。
 
 专项规则与完整操作步骤由技能维护；脚本入口、用途和调用方式统一保存在下方“工程入口”。
 
