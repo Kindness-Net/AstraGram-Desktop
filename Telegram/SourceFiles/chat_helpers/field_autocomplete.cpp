@@ -137,8 +137,8 @@ public:
 
 private:
 	void paintEvent(QPaintEvent *e) override;
-	void paintStickers(Painter &p, QRect clip);
-	void paintRows(Painter &p, QRect clip);
+	void paintStickers(QPainter &p, QRect clip);
+	void paintRows(QPainter &p, QRect clip);
 	void resizeEvent(QResizeEvent *e) override;
 
 	void enterEventHook(QEnterEvent *e) override;
@@ -372,7 +372,7 @@ FieldAutocomplete::~FieldAutocomplete() = default;
 
 void FieldAutocomplete::paintEvent(QPaintEvent *e) {
 	if (!_foregroundCache.isNull()) {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		p.drawPixmap(0, 0, _foregroundCache);
 	}
 }
@@ -1089,7 +1089,7 @@ FieldAutocomplete::Inner::Inner(
 }
 
 void FieldAutocomplete::Inner::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	if (clip != rect()) {
@@ -1103,7 +1103,7 @@ void FieldAutocomplete::Inner::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void FieldAutocomplete::Inner::paintStickers(Painter &p, QRect clip) {
+void FieldAutocomplete::Inner::paintStickers(QPainter &p, QRect clip) {
 	_pathGradient->startFrame(
 		0,
 		width(),
@@ -1203,7 +1203,7 @@ void FieldAutocomplete::Inner::paintStickers(Painter &p, QRect clip) {
 	}
 }
 
-void FieldAutocomplete::Inner::paintRows(Painter &p, QRect clip) {
+void FieldAutocomplete::Inner::paintRows(QPainter &p, QRect clip) {
 	const auto mentionLeft = 2 * st::mentionPadding.left()
 		+ st::mentionPhotoSize;
 	const auto mentionWidth = width()

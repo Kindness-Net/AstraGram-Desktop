@@ -68,6 +68,9 @@ Result simulationNewsAds(const QStringList &args) {
 		|| !session || !isSimulationSession(session)) {
 		return Result::Err(u"an isolated offline simulation profile is required"_q);
 	}
+	if (newsSampleActive(session)) {
+		return Result::Err(u"close the news sample before verifying ad requests"_q);
+	}
 	using Flag = MTPDmessages_sponsoredMessages::Flag;
 	const auto payload = MTP_messages_sponsoredMessages(
 		MTP_flags(Flag::f_posts_between | Flag::f_first_after_posts),
@@ -99,16 +102,16 @@ Result simulationNewsAds(const QStringList &args) {
 		passed = passed && value;
 	};
 	auto callbackCount = 0;
+	auto deliveredAds = size_t(0);
+	const auto onAds = [&](Data::SponsoredForNews &&batch) {
+		++callbackCount;
+		deliveredAds = batch.list.size();
+	};
 	{
 		const auto restore = gsl::finally([&] {
 			setDisabled(originalDisableAds);
 		});
 		auto feed = Api::NewsFeed(session, Api::NewsFeedType::Added, QString());
-		const auto request = [&] {
-			feed.requestAds([&](Data::SponsoredForNews &&) {
-				++callbackCount;
-			});
-		};
 		const auto snapshot = [&] {
 			const auto parsed = session->sponsoredMessages().parseForNews(payload);
 			return json{
@@ -119,17 +122,30 @@ Result simulationNewsAds(const QStringList &args) {
 				{ "postsBetween", parsed.postsBetween },
 			};
 		};
-		// 同步观察在途请求；离线屏障阻止连接，离开作用域时取消剩余请求。
+		// 在离线配置将旧回包和当前回包交给正式处理入口。
 		setDisabled(false);
-		request();
+		feed.requestAds(onAds);
 		const auto allowed = snapshot();
+		const auto oldRequest = feed.adsRequestIdForDebug();
 		setDisabled(true);
 		const auto loadingAfterDisable = feed.adsLoading();
-		request();
+		feed.requestAds(onAds);
 		const auto disabled = snapshot();
+		feed.simulateAdsReplyForDebug(oldRequest, payload, onAds);
+		check("ignoreCancelledReplyWhileDisabled",
+			oldRequest && !feed.adsLoading() && callbackCount == 0);
 		setDisabled(false);
-		request();
+		feed.requestAds(onAds);
 		const auto reenabled = snapshot();
+		const auto currentRequest = feed.adsRequestIdForDebug();
+		feed.simulateAdsReplyForDebug(oldRequest, payload, onAds);
+		check("ignoreCancelledReplyAfterReenable",
+			currentRequest && currentRequest != oldRequest
+			&& feed.adsRequestIdForDebug() == currentRequest
+			&& callbackCount == 0);
+		feed.simulateAdsReplyForDebug(currentRequest, payload, onAds);
+		check("acceptCurrentReply",
+			!feed.adsLoading() && callbackCount == 1 && deliveredAds == 1);
 		result["allowed"] = allowed;
 		result["loadingAfterDisable"] = loadingAfterDisable;
 		result["disabled"] = disabled;
@@ -148,7 +164,7 @@ Result simulationNewsAds(const QStringList &args) {
 	}
 	result["restoredDisableAds"] = settings.disableAds();
 	result["callbackCount"] = callbackCount;
-	check("noCallbacks", callbackCount == 0);
+	result["deliveredAds"] = deliveredAds;
 	check("settingsRestored", settings.disableAds() == originalDisableAds);
 	result["checks"] = std::move(checks);
 	result["passed"] = passed;

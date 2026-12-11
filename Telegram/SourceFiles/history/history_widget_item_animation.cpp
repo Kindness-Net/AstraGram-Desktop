@@ -7,6 +7,8 @@
 #include "ui/chat/chat_style.h"
 #include "styles/style_chat_helpers.h"
 
+#include <QtGui/QPainter>
+
 HistoryView::ItemRevealState HistoryWidget::itemRevealState(
 		not_null<HistoryItem*> item) const {
 	if (anim::Disabled()) {
@@ -51,7 +53,7 @@ QRect HistoryWidget::itemRevealClip(QRect clip) const {
 }
 
 void HistoryWidget::paintRevealingItem(
-		Painter &p,
+		QPainter &p,
 		not_null<HistoryView::Element*> view,
 		const Ui::ChatPaintContext &context) const {
 	const auto extension = composeOverlap()

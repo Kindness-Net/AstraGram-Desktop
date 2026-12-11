@@ -10,7 +10,7 @@ TINYLID_REVISION = "dc720ee2289ff0cbf5959a888294be1b928ac072"
 TMATH_REVISION = "07d318749f99f6fb876d94191fb816595eb32eb3"
 TMARKDOWN_REVISION = "dd7cf4866be733acc1e22becc257143f4720c198"
 
-# 源码版本与钱包补丁共同决定静态库的缓存键。
+# 源码版本、钱包补丁和 Cargo 锁定输入共同决定静态库的缓存键。
 RUST_STAGES = [
     Stage(
         name="tlottie",
@@ -72,7 +72,11 @@ git checkout FETCH_HEAD
             f"3.{TLOTTIE_REVISION}.{WALLET_ENGINE_REVISION}.{TINYASR_REVISION}."
             f"{TINYLID_REVISION}.{TMATH_REVISION}.{TMARKDOWN_REVISION}"
         ),
-        dependencies=["patches/wallet-engine.patch"],
+        dependencies=[
+            "patches/wallet-engine.patch",
+            "patches/tdesktop_rust/Cargo.toml",
+            "patches/tdesktop_rust/Cargo.lock",
+        ],
         commands=r"""SET "RUSTUP_HOME=%THIRDPARTY_DIR%\rust\rustup"
 SET "CARGO_HOME=%THIRDPARTY_DIR%\rust\cargo"
 SET RUSTUP_TOOLCHAIN=1.96.1
@@ -90,13 +94,9 @@ echo pub use ::tinyasr;>> src\lib.rs
 echo pub use ::tinylid;>> src\lib.rs
 echo pub use ::tmath_c;>> src\lib.rs
 echo pub use ::tmarkdown_c;>> src\lib.rs
-cargo add --path ..\tlottie --features c-api
-cargo add --path ..\wallet-engine
-cargo add --path ..\tinyasr --features c-api
-cargo add --path ..\tinylid --features c-api
-cargo add --path ..\tmath\ffi
-cargo add --path ..\tmarkdown\ffi
-cargo rustc --lib --release ^
+copy /Y ..\patches\tdesktop_rust\Cargo.toml .
+copy /Y ..\patches\tdesktop_rust\Cargo.lock .
+cargo rustc --locked --lib --release ^
 --crate-type staticlib --crate-type cdylib ^
 %RUST_BUILD_STD% ^
 --target %RUST_TARGET% ^

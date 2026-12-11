@@ -30,7 +30,7 @@ description: 调试 AstraGram 开发版，验证页面、控件和业务，维�
 | 独立模拟配置、固定场景、样本与对话框 | [模拟模式](guides/simulation.md) |
 | 设置值、主题、设置页面 | [设置](guides/settings.md) |
 | 过滤、文本、翻译、表情包、转发和消息截图 | [定制业务](guides/features.md) |
-| 隐身状态 | [隐身模式](guides/ghost.md) |
+| 隐身状态、资讯已读与被动阅读统计 | [隐身模式](guides/ghost.md) |
 | 已删除消息和编辑历史 | [存储](guides/storage.md) |
 
 指南中的代码块表示传给调试入口的命令参数；完整参数通过本地 `<命令> --help` 查询。维护焦点实现时再查 [Windows](guides/focus/windows.md) 与 [Qt](guides/focus/qt.md) 接入依据。

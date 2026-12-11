@@ -169,7 +169,7 @@ QImage addPadding(const QImage &original) {
 	paddedImage.setDevicePixelRatio(style::DevicePixelRatio());
 	paddedImage.fill(Qt::transparent);
 
-	Painter painter(&paddedImage);
+	QPainter painter(&paddedImage);
 	painter.drawImage(st::messageShotPadding, st::messageShotPadding, original);
 	painter.end();
 
@@ -293,7 +293,7 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 
 		base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> userpics;
 
-		Painter p(&image);
+		QPainter p(&image);
 
 		// draw the messages
 		int y = 0;
@@ -357,7 +357,7 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 		newResult.setDevicePixelRatio(style::DevicePixelRatio());
 		newResult.fill(makeDefaultBackgroundColor());
 
-		Painter painter(&newResult);
+		QPainter painter(&newResult);
 		painter.drawImage(0, 0, result);
 
 		callback(newResult, final);

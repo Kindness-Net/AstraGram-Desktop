@@ -36,7 +36,6 @@ constexpr auto kMaxListViews = 10000;
 [[nodiscard]] QString ActionString(FeedAction action) {
 	switch (action) {
 	case FeedAction::OpenPost: return u"open_post"_q;
-	case FeedAction::HideChannel: return u"hide_channel"_q;
 	case FeedAction::OpenLink: return u"open_link"_q;
 	case FeedAction::OpenIv: return u"open_iv"_q;
 	case FeedAction::Forward: return u"forward"_q;
@@ -203,6 +202,7 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 	ExtrasSettings::ghost(_session).sendReadMessagesChanges(
 	) | rpl::on_next([=](bool enabled) {
 		if (!enabled) {
+			++_passiveReportingGeneration;
 			discardPassiveEvents();
 			checkQuit();
 		}
@@ -211,6 +211,12 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 
 FeedEvents::~FeedEvents() {
 	writeOutbox();
+}
+
+std::optional<uint64> FeedEvents::passiveReportingGeneration() const {
+	return ExtrasSettings::ghost(_session).sendReadMessages()
+		? std::make_optional(_passiveReportingGeneration)
+		: std::nullopt;
 }
 
 bool FeedEvents::canReport(FeedAction action) const {

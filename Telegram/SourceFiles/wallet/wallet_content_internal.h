@@ -317,6 +317,7 @@ class BalanceInk;
 
 class Card;
 
+
 class SendingHistoryRow;
 
 struct SendingRow;
@@ -500,11 +501,11 @@ public:
 	void setFold(const CardFold &fold);
 	[[nodiscard]] const CardFold &fold() const;
 	void paintFold(
-		Painter &p,
+		QPainter &p,
 		const CardFold &fold,
 		not_null<QWidget*> paintOwner);
 	void liftForeground();
-	void paintForeground(Painter &p, const CardFold &fold);
+	void paintForeground(QPainter &p, const CardFold &fold);
 	void invalidateCache();
 	[[nodiscard]] rpl::producer<> invalidations() const;
 	void followCursor();
@@ -520,8 +521,8 @@ private:
 	[[nodiscard]] float64 paintAngle(
 		not_null<QWidget*> paintOwner,
 		QRectF rect);
-	void paintContent(Painter &p, float64 angle);
-	void paintFace(Painter &p);
+	void paintContent(QPainter &p, float64 angle);
+	void paintFace(QPainter &p);
 	void validateCache(float64 angle);
 	void setAddress(const QString &address);
 
@@ -774,7 +775,7 @@ void SetRowItemAmount(
 		bool incoming,
 		bool failed);
 
-void PaintRowAvatar(Painter &p, QRect rect, RowAvatar avatar);
+void PaintRowAvatar(QPainter &p, QRect rect, RowAvatar avatar);
 
 [[nodiscard]] int LabelLineHeight(const style::FlatLabel &st);
 
@@ -861,29 +862,29 @@ class HistoryRowButton final : public Ui::SettingsButton {
 public:
 	using Ui::SettingsButton::SettingsButton;
 
-	void addPaintUnderRipple(Fn<void(Painter&)> paint);
+	void addPaintUnderRipple(Fn<void(QPainter&)> paint);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
 
 private:
-	std::vector<Fn<void(Painter&)>> _paintUnderRipple;
+	std::vector<Fn<void(QPainter&)>> _paintUnderRipple;
 
 };
 
 void PaintHistoryRowChipPlate(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const HistoryRowChipState &state);
 
 void PaintHistoryRowChipArtwork(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const HistoryRowChipState &state,
 		const std::shared_ptr<CollectibleMedia> &media);
 
 void PaintHistoryRowChipText(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const HistoryRowChipState &state);
 
@@ -994,26 +995,26 @@ private:
 	void updateSurfaceGeometry();
 	void paintSurface();
 	void paintAvatar(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		float64 cutout,
 		float64 swap);
 	void paintTexts(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		const SendingRowSettleTarget &target,
 		const SendingRowSettleProgress &progress);
 	void paintSettleAmount(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		const SendingRowSettleTarget &target,
 		const SendingRowSettleProgress &progress,
 		crl::time now);
 	void paintItemAmount(
-		Painter &p,
+		QPainter &p,
 		const SendingRowSettleProgress &progress,
 		crl::time now);
-	void paintChip(Painter &p);
+	void paintChip(QPainter &p);
 	void paintDiamond(QPainter &p, QRectF canvas, crl::time now);
 	void startAnimation();
 	void startSettle(HistoryRowContent content, bool burst, Fn<void()> done);
@@ -1681,7 +1682,7 @@ public:
 	PaintRoundImageCallback generatePaintUserpicCallback(
 		bool forceRound) override;
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,

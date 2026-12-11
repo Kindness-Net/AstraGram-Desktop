@@ -18,9 +18,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_premium.h"
 #include "settings/sections/settings_privacy_security.h"
 #include "settings/settings_common.h"
+#include "settings/settings_common_session.h"
 #include "ui/boxes/dialog_layout.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/checkbox.h"
+#include "ui/widgets/labels.h"
 #include "ui/widgets/settings_toggle.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
@@ -34,12 +35,78 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "extras/ui/settings/settings_extras_utils.h"
 
+namespace Settings {
+
+PreviewRow AbstractSectionFactory::buildPreview(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		const QString &controlId,
+		Fn<void(Type)> showOther) const {
+	const auto &registry = Builder::SearchRegistry::Instance();
+	const auto builder = registry.builder(this);
+	return builder
+		? builder->buildPreview(
+			container,
+			controller,
+			controlId,
+			std::move(showOther))
+		: PreviewRow();
+}
+
+} // namespace Settings
 
 namespace Settings::Builder {
 namespace {
 
 [[nodiscard]] bool UseCardLayout(Type type) {
 	return type != CurrencyId();
+}
+
+not_null<Ui::SettingsButton*> AddPreviewAction(
+		not_null<Ui::VerticalLayout*> container,
+		const HighlightEntry &entry) {
+	const auto original = entry.previewButton.data();
+	const auto button = AddButtonWithIcon(
+		container,
+		rpl::single(entry.previewActionTitle),
+		st::settingsButtonNoIcon,
+		{});
+	button->setClickedCallback(crl::guard(original, [=] {
+		original->clicked(Qt::NoModifier, Qt::LeftButton);
+	}));
+	QObject::connect(
+		original,
+		&QObject::destroyed,
+		button.get(),
+		&QObject::deleteLater);
+	return button;
+}
+
+void AddPreviewValue(
+		not_null<Ui::SettingsButton*> button,
+		rpl::producer<QString> value) {
+	const auto &st = button->st();
+	const auto height = st.rightLabel.style.font->height;
+	auto padding = st.padding;
+	padding.setBottom(padding.bottom() + height);
+	button->setPaddingOverride(padding);
+	const auto label = Ui::CreateChild<Ui::FlatLabel>(
+		button.get(),
+		st.rightLabel);
+	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	rpl::combine(
+		button->sizeValue(),
+		std::move(value)
+	) | rpl::on_next([=, &st](QSize size, const QString &text) {
+		label->setText(text);
+		const auto width = size.width()
+			- st.padding.left()
+			- st.padding.right();
+		label->resizeToWidth(std::max(width, 1));
+		label->moveToLeft(
+			st.padding.left(),
+			size.height() - padding.bottom());
+	}, label->lifetime());
 }
 
 [[nodiscard]] QString ResolveTitle(rpl::producer<QString> title) {
@@ -69,53 +136,127 @@ namespace {
 BuildHelper::BuildHelper(
 	SectionMeta &&meta,
 	FnMut<void(SectionBuilder&)> method)
-: build([=](
-		not_null<Ui::VerticalLayout*> container,
-		not_null<Window::SessionController*> controller,
-		Fn<void(Type)> showOther,
-		rpl::producer<> showFinished) {
-	auto &lifetime = container->lifetime();
-	const auto highlights = lifetime.make_state<HighlightRegistry>();
-	const auto isPaused = Window::PausedIn(
-		controller,
-		Window::GifPauseReason::Layer);
-	// 货币页保留独立封面，其余页面使用公共卡片。
-	const auto cards = UseCardLayout(_meta.id);
-	const auto content = cards
-		? container.get()
-		: static_cast<Ui::VerticalLayout*>(
-			container->add(object_ptr<Ui::OverrideMargins>(
-				container,
-				object_ptr<Ui::VerticalLayout>(container)))->entity());
-	auto builder = SectionBuilder(WidgetContext{
-		.container = content,
-		.controller = controller,
-		.showOther = std::move(showOther),
-		.isPaused = isPaused,
-		.highlights = highlights,
-		.cardLayout = cards,
-	});
-	_method(builder);
-	SetupCopyLinkMenus(controller, *highlights, lifetime);
-
-	std::move(showFinished) | rpl::on_next([=] {
-		for (const auto &[id, entry] : *highlights) {
-			if (entry.widget) {
-				controller->checkHighlightControl(
-					id,
-					entry.widget,
-					base::duplicate(entry.args));
-			}
-		}
-	}, lifetime);
-})
+: build(Build(
+	[this](SectionBuilder &builder) { _method(builder); },
+	UseCardLayout(meta.id)))
 , _meta(std::move(meta))
 , _method(std::move(method)) {
 	Expects(_method != nullptr);
 
-	SearchRegistry::Instance().add(
-		&_meta,
-		[=](not_null<::Main::Session*> session) { return index(session); });
+	SearchRegistry::Instance().add(&_meta, this);
+}
+
+PreviewRow BuildHelper::buildPreview(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		const QString &controlId,
+		Fn<void(Type)> showOther) const {
+	if (controlId.isEmpty()) {
+		return {};
+	}
+	const auto entries = index(&controller->session());
+	const auto entry = ranges::find_if(entries, [&](const SearchEntry &entry) {
+		return entry.id == controlId || entry.altIds.contains(controlId);
+	});
+	if (entry == entries.end()) {
+		return {};
+	}
+	return BuildPreview(
+		container,
+		controller,
+		entry->id,
+		title(),
+		std::move(showOther),
+		[=](SectionBuilder &builder) { _method(builder); });
+}
+
+PreviewRow BuildHelper::BuildPreview(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		const QString &controlId,
+		QString sectionTitle,
+		Fn<void(Type)> showOther,
+		FnMut<void(SectionBuilder&)> method) {
+	auto &lifetime = container->lifetime();
+	const auto highlights = lifetime.make_state<HighlightRegistry>(controlId);
+	auto content = object_ptr<Ui::VerticalLayout>(container);
+	auto wrapper = object_ptr<Ui::OverrideMargins>(
+		container,
+		std::move(content));
+	const auto inner = container->add(std::move(wrapper))->entity();
+	auto context = WidgetContext{
+		.container = static_cast<Ui::VerticalLayout*>(inner),
+		.controller = controller,
+		.showOther = std::move(showOther),
+		.isPaused = Window::PausedIn(
+			controller,
+			Window::GifPauseReason::Layer),
+		.highlights = highlights,
+		.cardLayout = false,
+	};
+	auto builder = SectionBuilder(std::move(context));
+	method(builder);
+	for (const auto &[id, entry] : *highlights) {
+		const auto widget = dynamic_cast<Ui::RpWidget*>(entry.widget.data());
+		if (widget
+			&& widget->isVisibleTo(container)
+			&& !dynamic_cast<Ui::FlatLabel*>(widget)) {
+			return {
+				(entry.previewButton
+					? AddPreviewAction(container, entry).get()
+					: widget),
+				(entry.previewTitle.isEmpty()
+					? sectionTitle
+					: entry.previewTitle),
+			};
+		}
+	}
+	return {};
+}
+
+SectionBuildMethod BuildHelper::Build(
+		Fn<void(SectionBuilder&)> method,
+		bool cardLayout) {
+	return [method = std::move(method), cardLayout](
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		Fn<void(Type)> showOther,
+		rpl::producer<> showFinished) {
+		auto &lifetime = container->lifetime();
+		const auto highlights = lifetime.make_state<HighlightRegistry>();
+		const auto isPaused = Window::PausedIn(
+			controller,
+			Window::GifPauseReason::Layer);
+		const auto content = cardLayout
+			? container.get()
+			: static_cast<Ui::VerticalLayout*>(
+				container->add(object_ptr<Ui::OverrideMargins>(
+					container,
+					object_ptr<Ui::VerticalLayout>(container)))->entity());
+		auto context = WidgetContext{
+			.container = content,
+			.controller = controller,
+			.showOther = std::move(showOther),
+			.isPaused = isPaused,
+			.highlights = highlights,
+			.cardLayout = cardLayout,
+			.showFinished = rpl::duplicate(showFinished),
+		};
+		auto builder = SectionBuilder(std::move(context));
+		method(builder);
+		SetupCopyLinkMenus(controller, *highlights, lifetime);
+
+		std::move(showFinished) | rpl::on_next([=] {
+			for (const auto &[id, entry] : *highlights) {
+				if (entry.widget) {
+					controller->checkHighlightControl(
+						id,
+						entry.widget,
+						base::duplicate(entry.args));
+				}
+			}
+		}, lifetime);
+	};
 }
 
 SearchRegistry &SearchRegistry::Instance() {
@@ -125,9 +266,16 @@ SearchRegistry &SearchRegistry::Instance() {
 
 void SearchRegistry::add(
 		not_null<const SectionMeta*> meta,
-		SearchEntriesIndexer indexer) {
+		not_null<const BuildHelper*> builder) {
 	_sections[meta->id] = meta;
-	_indexers.push_back({ meta->id, std::move(indexer) });
+	_builders[meta->id.get()] = builder;
+	_indexers.push_back(builder);
+}
+
+const BuildHelper *SearchRegistry::builder(
+		const AbstractSectionFactory *section) const {
+	const auto it = _builders.find(section);
+	return (it != _builders.end()) ? it->second : nullptr;
 }
 
 std::vector<SearchEntry> SearchRegistry::collectAll(
@@ -142,8 +290,8 @@ std::vector<SearchEntry> SearchRegistry::collectAll(
 			});
 		}
 	}
-	for (const auto &entry : _indexers) {
-		auto entries = entry.indexer(session);
+	for (const auto &builder : _indexers) {
+		auto entries = builder->index(session);
 		result.insert(result.end(), entries.begin(), entries.end());
 	}
 	return result;
@@ -179,6 +327,10 @@ QString SearchRegistry::sectionPath(Type sectionId, bool parentsOnly) const {
 		parts.pop_back();
 	}
 	return parts.join(u" > "_q);
+}
+
+QString BuildHelper::title() const {
+	return ResolveSectionTitle(_meta);
 }
 
 std::vector<SearchEntry> BuildHelper::index(
@@ -261,6 +413,9 @@ Ui::VerticalLayout *SectionBuilder::scope(
 	auto result = (Ui::VerticalLayout*)nullptr;
 	v::match(_context, [&](WidgetContext &wctx) {
 		const auto outer = wctx.container;
+		const auto title = wctx.highlights
+			? wctx.highlights->subsectionTitle
+			: QString();
 		const auto toggled = (shown || hook);
 		const auto wrap = toggled
 			? outer->add(
@@ -283,6 +438,9 @@ Ui::VerticalLayout *SectionBuilder::scope(
 			hook(wrap);
 		}
 		wctx.container = outer;
+		if (wctx.highlights) {
+			wctx.highlights->subsectionTitle = title;
+		}
 		result = inner;
 	}, [&](const SearchContext &sctx) {
 		if (shown) {
@@ -307,20 +465,20 @@ Ui::RpWidget *SectionBuilder::add(
 	if (widget) {
 		ensureCard();
 	}
-	const auto &ctx = _context;
-	v::match(ctx, [&](const WidgetContext &wctx) {
-		if (auto w = widget ? widget(wctx) : WidgetToAdd()) {
-			result = w.widget.data();
-			wctx.container->add(std::move(w.widget), w.margin, w.align);
+	v::match(_context, [&](const WidgetContext &wctx) {
+		auto w = widget ? widget(wctx) : WidgetToAdd();
+		if (!w) {
+			return;
+		}
+		result = w.widget.data();
+		wctx.container->add(std::move(w.widget), w.margin, w.align);
 
-			if (auto entry = search ? search() : SearchEntry()) {
-				if (wctx.highlights) {
-					wctx.highlights->push_back({
-						std::move(entry.id),
-						{ result, std::move(w.highlight) },
-					});
-				}
-			}
+		auto entry = search ? search() : SearchEntry();
+		if (entry && wctx.highlights) {
+			wctx.highlights->push_back({
+				std::move(entry.id),
+				{ result, std::move(w.highlight) },
+			});
 		}
 	}, [&](const SearchContext &sctx) {
 		if (auto entry = search ? search() : SearchEntry()) {
@@ -360,6 +518,10 @@ Ui::RpWidget *SectionBuilder::addControl(ControlArgs &&args) {
 
 Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
 	const auto &st = args.st ? *args.st : st::settingsButton;
+	const auto context = std::get_if<WidgetContext>(&_context);
+	const auto preview = context
+		&& !args.id.isEmpty()
+		&& context->previewControlId() == args.id;
 	auto iconForSearch = IconDescriptor{ args.icon.icon };
 	// id 先拷贝：ControlArgs 构造时会 move 走 args.id，而 factory 引用捕获 args
 	const auto id = args.id;
@@ -380,7 +542,9 @@ Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
 		if (button && args.onClick) {
 			button->addClickHandler(std::move(args.onClick));
 		}
-		if (args.label) {
+		if (args.label && preview) {
+			AddPreviewValue(button.data(), std::move(args.label));
+		} else if (args.label) {
 			if (!args.toggled && IsInCardGroup(button.data())) {
 				AddSectionRowDetails(button.data());
 			}
@@ -433,18 +597,18 @@ Ui::SettingsButton *SectionBuilder::addSectionButton(SectionArgs &&args) {
 }
 
 void SectionBuilder::addDivider() {
-	if (_cardRoot && !_scopeDepth) {
-		closeCard();
-		return;
-	}
-	v::match(_context, [&](const WidgetContext &ctx) {
-		if (Ui::IsDialogContent(ctx.container)) {
-			Ui::AddSkip(ctx.container, st::boxMediumSkip);
-			return;
+	if (const auto ctx = std::get_if<WidgetContext>(&_context)) {
+		if (ctx->highlights) {
+			ctx->highlights->subsectionTitle.clear();
 		}
-		Ui::AddDivider(ctx.container);
-	}, [](const SearchContext &) {
-	});
+		if (_cardRoot && !_scopeDepth) {
+			closeCard();
+		} else if (Ui::IsDialogContent(ctx->container)) {
+			Ui::AddSkip(ctx->container, st::boxMediumSkip);
+		} else {
+			Ui::AddDivider(ctx->container);
+		}
+	}
 }
 
 void SectionBuilder::addSkip() {
@@ -498,6 +662,12 @@ Ui::SettingsButton *SectionBuilder::addPremiumButton(PremiumButtonArgs &&args) {
 }
 
 Ui::SettingsButton *SectionBuilder::addPrivacyButton(PrivacyButtonArgs &&args) {
+	const auto context = std::get_if<WidgetContext>(&_context);
+	if (context
+		&& !context->previewControlId().isEmpty()
+		&& context->previewControlId() != args.id) {
+		return nullptr;
+	}
 	const auto controller = this->controller();
 	const auto session = this->session();
 
@@ -506,7 +676,9 @@ Ui::SettingsButton *SectionBuilder::addPrivacyButton(PrivacyButtonArgs &&args) {
 		.altIds = args.altIds,
 		.title = rpl::duplicate(args.title),
 		.st = &st::settingsButtonNoIcon,
-		.label = PrivacyButtonLabel(session, args.key),
+		.label = context
+			? PrivacyButtonLabel(session, args.key)
+			: nullptr,
 		.keywords = args.keywords,
 	});
 	if (button) {
@@ -571,6 +743,10 @@ Ui::SettingsToggle *SectionBuilder::addToggle(ToggleArgs &&args) {
 void SectionBuilder::addSubsectionTitle(SubsectionTitleArgs &&args) {
 	closeCard();
 	v::match(_context, [&](const WidgetContext &ctx) {
+		if (!ctx.previewControlId().isEmpty()) {
+			ctx.highlights->subsectionTitle = ResolveTitle(std::move(args.title));
+			return;
+		}
 		const auto title = (_cardPage && !_scopeDepth)
 			? AddCardTitle(ctx.container, rpl::duplicate(args.title))
 			: AddCardSubsectionTitle(ctx.container, rpl::duplicate(args.title));
@@ -588,21 +764,14 @@ void SectionBuilder::addSubsectionTitle(SubsectionTitleArgs &&args) {
 				.title = ResolveTitle(std::move(args.title)),
 				.keywords = std::move(args.keywords),
 				.section = ctx.sectionId,
+				.icon = std::move(args.icon),
 			});
 		}
 	});
 }
 
 void SectionBuilder::addSubsectionTitle(rpl::producer<QString> text) {
-	closeCard();
-	v::match(_context, [&](const WidgetContext &ctx) {
-		if (_cardPage && !_scopeDepth) {
-			AddCardTitle(ctx.container, std::move(text));
-		} else {
-			AddCardSubsectionTitle(ctx.container, std::move(text));
-		}
-	}, [](const SearchContext &) {
-	});
+	addSubsectionTitle({ .title = std::move(text) });
 }
 
 Ui::VerticalLayout *SectionBuilder::container() const {
@@ -611,6 +780,13 @@ Ui::VerticalLayout *SectionBuilder::container() const {
 	}, [](const SearchContext &) -> Ui::VerticalLayout* {
 		return nullptr;
 	});
+}
+
+bool SectionBuilder::needsControlData(QStringView id) const {
+	const auto ctx = std::get_if<WidgetContext>(&_context);
+	return ctx
+		&& (ctx->previewControlId().isEmpty()
+			|| ctx->previewControlId() == id);
 }
 
 Window::SessionController *SectionBuilder::controller() const {
@@ -637,26 +813,17 @@ Fn<void(Type)> SectionBuilder::showOther() const {
 	});
 }
 
+rpl::producer<> SectionBuilder::showFinishes() const {
+	return v::match(_context, [](const WidgetContext &ctx) {
+		return rpl::duplicate(ctx.showFinished);
+	}, [](const SearchContext &) { return rpl::producer<>(); });
+}
+
 HighlightRegistry *SectionBuilder::highlights() const {
 	return v::match(_context, [](const WidgetContext &ctx) {
 		return ctx.highlights;
 	}, [](const SearchContext &) -> HighlightRegistry* {
 		return nullptr;
-	});
-}
-
-void SectionBuilder::registerHighlight(
-		QString id,
-		QWidget *widget,
-		HighlightArgs &&args) {
-	v::match(_context, [&](const WidgetContext &ctx) {
-		if (ctx.highlights && widget) {
-			ctx.highlights->push_back({
-				std::move(id),
-				{ widget, std::move(args) },
-			});
-		}
-	}, [](const SearchContext &) {
 	});
 }
 

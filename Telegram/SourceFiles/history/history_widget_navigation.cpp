@@ -119,6 +119,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/compose_controls_common.h"
 #include "history/view/controls/history_view_characters_limit.h"
 #include "history/view/controls/history_view_compose_ai_button.h"
+#include "history/view/controls/history_view_compose_ai_rewrite.h"
 #include "history/view/controls/history_view_compose_ai_tooltip.h"
 #include "history/view/controls/history_view_compose_search.h"
 #include "history/view/controls/history_view_forward_panel.h"
@@ -374,6 +375,7 @@ void HistoryWidget::showHistory(
 
 	_cornerButtons.clearReplyReturns();
 	if (_history) {
+		_aiRewrite->cancel();
 		if (Ui::InFocusChain(this)) {
 			// Removing focus from list clears selected and updates top bar.
 			setFocus();
@@ -551,6 +553,7 @@ void HistoryWidget::showHistory(
 
 		_list = _scroll->setOwnedWidget(
 			object_ptr<HistoryInner>(this, _scroll, controller(), _history));
+		_joinChannel->bindVisit(_list.data());
 		_pullToNext->reset(anim::type::instant);
 		_list->sendIntroSticker(
 		) | rpl::on_next([=](not_null<DocumentData*> sticker) {
@@ -615,6 +618,7 @@ void HistoryWidget::showHistory(
 			clearFieldText();
 		}
 		checkCharsCount();
+		_aiRewrite->setPeer(_peer->isSecretChat() ? nullptr : _peer);
 		_send->finishAnimating();
 		finishComposeAnimations();
 
@@ -713,6 +717,7 @@ void HistoryWidget::setHistory(History *history) {
 	if (_history == history) {
 		return;
 	}
+	_aiRewrite->setPeer(nullptr);
 	_composeSurface->hide();
 	resetFrostedBackground();
 	_pullToNext->setHistory(history);
@@ -1002,6 +1007,13 @@ bool HistoryWidget::updateReplaceMediaButton() {
 	_replaceMedia->setAccessibleName(_canReplaceMedia
 		? tr::lng_attach_replace(tr::now)
 		: tr::lng_attach(tr::now));
+	if (_canReplaceMedia) {
+		_mediaEditManager.setupReplaceHover(
+			_replaceMedia.data(),
+			this,
+			[=] { return fieldHasSendText(); },
+			controller()->uiShow());
+	}
 	const auto hideDuration = st::historyReplaceMedia.ripple.hideDuration;
 	_replaceMedia->setClickedCallback([=] {
 		base::call_delayed(hideDuration, this, [=] {

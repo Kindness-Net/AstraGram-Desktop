@@ -333,6 +333,22 @@ void RevealWidget(not_null<QWidget*> target, int margin) {
 	}
 }
 
+HighlightRegistry::HighlightRegistry(QString controlId)
+: controlId(std::move(controlId)) {
+}
+
+void HighlightRegistry::push_back(Entry entry) {
+	if (!controlId.isEmpty()) {
+		if (entry.first != controlId) {
+			return;
+		}
+		if (!entry.second.previewButton) {
+			entry.second.previewTitle = subsectionTitle;
+		}
+	}
+	_entries.push_back(std::move(entry));
+}
+
 HighlightArgs SubsectionTitleHighlight() {
 	const auto radius = st::roundRadiusSmall;
 	return { .margin = { -radius, 0, -radius, 0 }, .radius = radius };
@@ -655,6 +671,12 @@ SeparatedToggle AddSeparatedToggle(
 		st.toggle,
 		checked,
 		[=] { toggle->update(); });
+	auto padding = st.padding;
+	padding.setRight(std::max(
+		padding.right(),
+		st.toggleSkip + checkView->getSize().width()));
+	button->setPaddingOverride(padding);
+
 	const auto checkWidget = Ui::CreateChild<Ui::RpWidget>(toggle);
 	checkWidget->setAttribute(Qt::WA_TransparentForMouseEvents);
 	checkWidget->resize(checkView->getSize());

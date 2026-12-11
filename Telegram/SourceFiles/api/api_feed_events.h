@@ -24,7 +24,6 @@ namespace Api {
 
 enum class FeedAction : uchar {
 	OpenPost,
-	HideChannel,
 	OpenLink,
 	OpenIv,
 	Forward,
@@ -60,6 +59,9 @@ class FeedEvents final : public base::has_weak_ptr {
 public:
 	explicit FeedEvents(not_null<ApiWrap*> api);
 	~FeedEvents();
+
+	// 延迟动作只在发起与完成时的非空代次一致时上报。
+	[[nodiscard]] std::optional<uint64> passiveReportingGeneration() const;
 
 	// A list_view goes once per post and session.
 	void add(
@@ -128,6 +130,7 @@ private:
 	base::flat_map<uint64, MTPInputFeedEvent> _held;
 	base::flat_set<FullMsgId> _listViews;
 	base::flat_map<uint64, rpl::lifetime> _timed;
+	uint64 _passiveReportingGeneration = 0;
 	rpl::lifetime _lifetime;
 
 };

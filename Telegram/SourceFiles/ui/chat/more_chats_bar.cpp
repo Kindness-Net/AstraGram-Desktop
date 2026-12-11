@@ -12,10 +12,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extras/features/window_material/window_material.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/shadow.h"
-#include "ui/painter.h"
 
 #include "styles/style_chat_helpers.h"
 #include "styles/style_window.h" // st::columnMinimalWidthLeft
+
+#include <QtGui/QPainter>
 
 namespace Ui {
 
@@ -91,7 +92,7 @@ void MoreChatsBar::setupInner() {
 	_inner->resize(0, st::moreChatsBarHeight);
 	_inner->paintRequest(
 	) | rpl::on_next([=](QRect rect) {
-		auto p = Painter(_inner);
+		auto p = QPainter(_inner);
 		paint(p);
 	}, _inner->lifetime());
 
@@ -118,7 +119,7 @@ void MoreChatsBar::setupInner() {
 	}, _inner->lifetime());
 }
 
-void MoreChatsBar::paint(Painter &p) {
+void MoreChatsBar::paint(QPainter &p) {
 	p.fillRect(_inner->rect(), ExtrasFeatures::WindowMaterial::surfaceColor(
 		_inner, st::historyComposeAreaBg->c));
 

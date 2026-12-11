@@ -37,7 +37,7 @@ void fillDonationBox(
 	avatar->setAccessibleName(u"KiritoXDone"_q);
 	const auto image = QImage(u":/gui/art/extras/donation/kiritoxdone.png"_q);
 	avatar->paintRequest() | rpl::on_next([=] {
-		auto painter = Painter(avatar);
+		auto painter = QPainter(avatar);
 		painter.setRenderHint(QPainter::Antialiasing);
 		painter.setRenderHint(QPainter::SmoothPixmapTransform);
 		auto clip = QPainterPath();

@@ -1257,10 +1257,6 @@ QString DocumentData::filepath(bool check) const {
 	return location(check).name();
 }
 
-bool DocumentData::saveFromData() {
-	return !filepath(true).isEmpty() || saveFromDataChecked();
-}
-
 bool DocumentData::saveFromDataSilent() {
 	if (hasLocalSource()) {
 		return !filepath(true).isEmpty();

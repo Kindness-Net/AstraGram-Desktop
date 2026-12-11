@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/transfer_gift_password.h"
 
 struct HistoryMessageSuggestion;
-class Painter;
+class QPainter;
 
 namespace Window {
 class SessionController;
@@ -115,7 +115,7 @@ void ShowActionLocked(
 	const QString &slug);
 
 void PaintGiftMoveUserpic(
-	Painter &p,
+	QPainter &p,
 	int x,
 	int y,
 	int outerWidth,

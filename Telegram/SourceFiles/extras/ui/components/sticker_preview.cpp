@@ -51,7 +51,7 @@ StickerPreview::StickerPreview(QWidget *parent)
 StickerPreview::~StickerPreview() = default;
 
 void StickerPreview::paintEvent(QPaintEvent *event) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.setClipRect(event->rect());
 	if (_frame.isNull()) {
 		return;

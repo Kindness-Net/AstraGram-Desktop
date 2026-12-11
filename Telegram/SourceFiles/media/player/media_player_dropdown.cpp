@@ -17,12 +17,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/dropdown_menu.h"
 #include "ui/cached_round_corners.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/painter.h"
 #include "ui/style/style_widget_color.h"
 #include "ui/ui_utility.h"
 
 #include "styles/style_media_player.h"
 #include "styles/style_widgets.h"
+
+#include <QtGui/QPainter>
 
 namespace Media::Player {
 namespace {
@@ -122,7 +123,7 @@ SpeedSliderItem::SpeedSliderItem(
 
 	paintRequest(
 	) | rpl::on_next([=](const QRect &clip) {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 
 		p.fillRect(clip, Ui::ResolveWidgetColor(this,
 			_st.dropdown.menu.itemBg->c, Ui::WidgetColorRole::Background));

@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_media.h"
 #include "ui/text/text.h"
 
+class QPainter;
+
 struct HistoryMessageVia;
 struct HistoryMessageReply;
 struct HistoryMessageForwarded;
@@ -29,7 +31,7 @@ public:
 		[[nodiscard]] virtual QSize countCurrentSize(int newWidth);
 
 		virtual void draw(
-			Painter &p,
+			QPainter &p,
 			const PaintContext &context,
 			const QRect &r) = 0;
 
@@ -67,13 +69,14 @@ public:
 			return false;
 		}
 		virtual ~Content() = default;
+
 	};
 
 	UnwrappedMedia(
 		not_null<Element*> parent,
 		std::unique_ptr<Content> content);
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	void continueImageTransition(const Media &previous) override;
 	void continuePlayback(UnwrappedMedia &previous);
 #ifdef _DEBUG
@@ -150,7 +153,7 @@ private:
 		const HistoryMessageForwarded *forwarded,
 		int outerw) const;
 	void drawSurrounding(
-		Painter &p,
+		QPainter &p,
 		const QRect &inner,
 		const PaintContext &context,
 		const TopicButton *topic,

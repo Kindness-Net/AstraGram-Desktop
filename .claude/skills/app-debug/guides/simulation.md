@@ -23,17 +23,18 @@ simulation.open group + screenshot.take
 重启后身份和场景消息消失，重新进入即可重建。设置和草稿仍保存在独立配置中；模拟编辑和删除后，消息留档保留原有记录。
 模拟模式用于本地数据、控件和布局验证；后台授权请求无法成功，联网业务使用已授权的测试账号。
 
-## 固定场景
+## 资讯样本
 
-`simulation.news-ads [verify]` 在独立离线模拟配置调用正式动态流广告请求和解析接口。
-检查允许时请求与解析、关闭时取消在途请求并拒绝新请求、重新开启后的恢复；检查只临时切换广告开关，结束时恢复原值。
-返回 `allowed`、`disabled`、`reenabled` 的请求及解析状态，`checks` 的每项和总 `passed` 都应为 `true`；验收以 `passed` 为准。
+`simulation.news [show|empty|interests|state|close]` 使用独立离线模拟配置。`show` 打开含搜索、兴趣与广告的两页帖子，`news.tabs` 切换推荐与已添加，`news.expand` 切换布局；右键帖子打开正式菜单。`empty` 打开空列表，`interests` 打开资讯设置，`state` 查询当前样本，`close` 结束样本。
+
+`simulation.news-ads [verify]` 通过正式回包入口检查广告请求、取消、解析和恢复。先执行 `simulation.news close`，再运行检查。关闭前的旧回包在关闭期间及重开后均被丢弃，当前回包只接收一次；`checks` 各项及 `passed` 均应为 `true`，原广告设置在结束时恢复。已读与阅读统计使用 [隐身模式](ghost.md#资讯已读与阅读统计) 的指令检查。
+
+## 固定场景
 
 以下样本要求 `app.start --no-focus --offline --profile <名称>` 以及 `simulation.enter`。
 
 | 指令 | 模拟范围 |
 |---|---|
-| `simulation.news [show\|empty\|interests\|state\|close]` | 正式动态流的两页帖子、搜索、兴趣和广告。`show` 用 `news.tabs` 切“为你推荐／已添加”，`news.expand` 切布局；右键帖子可打开正式菜单。`state` 报告页面和兴趣状态，`close` 退出样本。广告遵循当前广告设置。 |
 | `simulation.voice [show\|info\|recording [文字]\|paused [文字]\|ready [文字]\|state\|collapse\|expand\|text <文字>\|close]` | 正式听写设置、介绍、语音胶囊和文字面板；固定识别输入只在内存生成。`state` 报告文字几何、控件分离、裁切和两种发送动作的计数，发送动作只记在样本内。`close` 结束样本。 |
 | `simulation.call-volume [show\|state]` | 正式播放设备与音量菜单，只调音量。拖动 `menuVolume.slider`，用 `state` 核对归一化音量；`screenshot.take --popup` 抓菜单。 |
 | `simulation.bot-profile [show\|side\|warning\|state]` | 用原生外壳显示内存 HTML；`side` 请求侧栏，`warning` 显示正式安全提示。`state` 查询 `botProfileWidget` 是否可见。 |

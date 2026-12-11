@@ -81,7 +81,7 @@ public:
 		bool forceRound) override;
 
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -203,7 +203,7 @@ PaintRoundImageCallback ExceptionRow::generatePaintUserpicCallback(
 	if (forceRound && peer->isForum()) {
 		return ForceRoundUserpicCallback(peer);
 	}
-	return [=](Painter &p, int x, int y, int outerWidth, int size) mutable {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) mutable {
 		using namespace Ui;
 		if (saved) {
 			EmptyUserpic::PaintSavedMessages(p, x, y, outerWidth, size);
@@ -216,7 +216,7 @@ PaintRoundImageCallback ExceptionRow::generatePaintUserpicCallback(
 }
 
 void ExceptionRow::paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,

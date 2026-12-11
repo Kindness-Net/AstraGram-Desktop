@@ -314,16 +314,10 @@ void PaintBubblePiece(
 		bool tillBottom) {
 	auto simple = args;
 	simple.geometry = geometry;
-	if (!fromTop) {
-		simple.rounding.topLeft
-			= simple.rounding.topRight
-			= Corner::None;
-	}
-	if (!tillBottom) {
-		simple.rounding.bottomLeft
-			= simple.rounding.bottomRight
-			= Corner::None;
-	}
+	simple.rounding = BubbleRoundingForPiece(
+		args.rounding,
+		fromTop,
+		tillBottom);
 	PaintBubble(p, simple);
 }
 
@@ -602,6 +596,19 @@ void FinishBubblePatternOnMain(not_null<BubblePattern*> pattern) {
 	pattern->tailCache = QImage(
 		pattern->tailLeft.size(),
 		QImage::Format_ARGB32_Premultiplied);
+}
+
+BubbleRounding BubbleRoundingForPiece(
+		BubbleRounding rounding,
+		bool fromTop,
+		bool tillBottom) {
+	if (!fromTop) {
+		rounding.topLeft = rounding.topRight = Corner::None;
+	}
+	if (!tillBottom) {
+		rounding.bottomLeft = rounding.bottomRight = Corner::None;
+	}
+	return rounding;
 }
 
 void PaintBubble(QPainter &p, const SimpleBubble &args) {

@@ -22,8 +22,8 @@ GENERIC_COMMANDS = {
     "simulation.cache-files": "在独立模拟配置生成真实缓存文件：<1..50000> <会话数 1..5000> [shared]，返回异步任务",
     "simulation.stars": "在独立模拟配置中更新星星余额：<0..1000000000000>",
     "simulation.compose-ai": "查询或注入本地 AI 样式：[on|off]；on 重置 AI 与发送为文件提示，仅限独立模拟配置",
-    "simulation.news-ads": "验证动态流广告请求、取消、解析与恢复：[verify]；仅限独立离线模拟配置",
-    "simulation.news": "用正式动态流展示内存分页、兴趣及广告样本：[show|empty|interests|state|close]；仅限独立离线模拟配置",
+    "simulation.news": "在独立离线模拟配置打开资讯样本：[show|empty|interests|state|close]",
+    "simulation.news-ads": "在独立离线模拟配置检查资讯广告请求、取消、解析和恢复：[verify]",
     "simulation.voice": "用正式语音胶囊及实时听写样本：[show|info|recording [文字]|paused [文字]|ready [文字]|state|collapse|expand|text <文字>|close]；仅限独立离线模拟配置",
     "simulation.call-volume": "打开正式通话音量菜单并查询本地滑块：[show|state]；仅限独立离线模拟配置",
     "simulation.bot-profile": "打开本地机器人 HTML 资料页：[show|side|warning|state]；仅限独立离线模拟配置",
@@ -419,8 +419,8 @@ def register_commands(sub) -> None:
     sub.add_parser("ghost.status", help="查询当前账号独立保存的隐身模式状态")
     command = sub.add_parser(
         "ghost.feed-events",
-        help="查询信息流事件队列；变更动作仅限独立离线模拟配置",
-        description="逐步调用正式信息流事件接口，返回内存、持久队列与持有编号；省略动作时只读查询。",
+        help="查询资讯事件队列；变更动作仅限独立离线模拟配置",
+        description="调用正式资讯事件接口，返回内存、持久队列与持有编号；省略动作时只读查询。",
     )
     command.add_argument(
         "action", nargs="?", default="state",
@@ -428,9 +428,7 @@ def register_commands(sub) -> None:
         help="查询、加入媒体事件、开始或结束计时、持有媒体或点赞事件、释放、丢弃、最终发送检查",
     )
     command.add_argument("hold_id", nargs="?", type=int, help="release 或 drop 使用返回的 holdId，支持完整 uint64 范围")
-    command = sub.add_parser(
-        "ghost.news-read", help="查询动态流已读位置；read 仅限独立离线模拟配置",
-    )
+    command = sub.add_parser("ghost.news-read", help="查询资讯已读位置；read 仅限独立离线模拟配置")
     command.add_argument("action", nargs="?", default="state", choices=("state", "read"))
     command.add_argument("message_id", nargs="?", type=int, help="模拟频道消息编号，默认 1")
     command.add_argument("date", nargs="?", type=int, help="Unix 秒，默认当前时间")
@@ -606,12 +604,11 @@ def server_args(args: argparse.Namespace) -> list[str]:
     if command == "anim.speed":
         return [] if args.speed is None else [str(args.speed)]
     if command == "ghost.feed-events":
-        needs_id = args.action in ("release", "drop")
-        if needs_id != (args.hold_id is not None):
+        if (args.action in ("release", "drop")) != (args.hold_id is not None):
             raise ValueError("release and drop require a hold id; other actions do not accept one.")
         if args.hold_id is not None and not 0 < args.hold_id < (1 << 64):
             raise ValueError("Hold id must be a positive unsigned 64-bit integer.")
-        return [args.action, *([] if args.hold_id is None else [str(args.hold_id)])]
+        return [args.action] if args.hold_id is None else [args.action, str(args.hold_id)]
     if command == "ghost.news-read":
         values = [value for value in (args.message_id, args.date) if value is not None]
         if args.action == "state" and values:

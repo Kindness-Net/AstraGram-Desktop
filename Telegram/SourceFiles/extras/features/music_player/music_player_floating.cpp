@@ -58,7 +58,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *event) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto circle = rect().marginsRemoved(_shadow.extend());
 		p.setPen(Qt::NoPen);

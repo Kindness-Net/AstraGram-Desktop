@@ -23,6 +23,8 @@ struct RoundButton;
 
 namespace Ui {
 
+class SendAiStyleEffect;
+
 // 点击圆与发送圆同径同心，尺寸取缩放后的样式值，避免分别取整产生偏差。
 [[nodiscard]] style::IconButton SendCircleIconButtonStyle(
 	const style::IconButton &st,
@@ -64,6 +66,11 @@ public:
 	void setState(State state);
 	void finishAnimating();
 
+	void setAiStyleStars(bool shown);
+	void startAiStyleProgress();
+	crl::time stopAiStyleProgress();
+	void resetAiStyleEffect();
+
 protected:
 	void paintEvent(QPaintEvent *e) override;
 
@@ -91,6 +98,8 @@ private:
 	[[nodiscard]] RippleShape currentRippleShape() const;
 	[[nodiscard]] QRect sendEllipseRect() const;
 	[[nodiscard]] QRect scheduleEllipseRect() const;
+	[[nodiscard]] QRect scheduleIconRect() const;
+	[[nodiscard]] QRect sendIconRect() const;
 
 	void paintRecord(QPainter &p, bool over);
 	void paintRound(QPainter &p, bool over);
@@ -101,6 +110,10 @@ private:
 	void paintSchedule(QPainter &p, bool over);
 	void paintSlowmode(QPainter &p);
 	void paintStarsToSend(QPainter &p, bool over);
+	void paintAiStyle(QPainter &p, bool over, float64 changed);
+	[[nodiscard]] float64 aiStylePlane(float64 changed) const;
+	[[nodiscard]] float64 aiStyleProgress() const;
+	[[nodiscard]] not_null<SendAiStyleEffect*> aiStyle();
 
 	void initVoiceRoundIcon(int index);
 	void paintVoiceRoundIcon(QPainter &p, bool over);
@@ -119,7 +132,13 @@ private:
 	Ui::Text::String _starsToSendText;
 
 	std::array<std::unique_ptr<Lottie::Icon>, 2> _voiceRoundIcons;
+	std::unique_ptr<SendAiStyleEffect> _aiStyle;
 	bool _voiceRoundAnimating = false;
+	bool _grabbingContent = false;
+	bool _contentFromPaid = false;
+	bool _contentToPaid = false;
+	bool _contentFromSend = false;
+	bool _contentToSend = false;
 	RippleShape _lastRippleShape = RippleShape::SendEllipse;
 
 };

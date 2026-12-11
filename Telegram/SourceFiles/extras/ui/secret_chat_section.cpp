@@ -559,7 +559,7 @@ private:
 	void listShowPremiumToast(not_null<DocumentData*>) override {}
 	void listOpenPhoto(not_null<PhotoData*> photo, FullMsgId context) override { controller()->openPhoto(photo, { .id = context }); }
 	void listOpenDocument(not_null<DocumentData*> document, FullMsgId context, bool mediaView) override { controller()->openDocument(document, mediaView, { .id = context }); }
-	void listPaintEmpty(Painter &, const Ui::ChatPaintContext &) override {}
+	void listPaintEmpty(QPainter &, const Ui::ChatPaintContext &) override {}
 	QString listElementAuthorRank(not_null<const HistoryView::Element*>) override { return {}; }
 	bool listElementHideTopicButton(not_null<const HistoryView::Element*>) override { return true; }
 	History *listTranslateHistory() override { return nullptr; }

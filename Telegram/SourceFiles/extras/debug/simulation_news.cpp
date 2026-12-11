@@ -2,17 +2,19 @@
 #include "extras/debug/simulation_news.h"
 
 #include "api/api_news_interests.h"
+#include "api/api_news_settings.h"
 #include "apiwrap.h"
+#include "core/application.h"
 #include "data/data_channel.h"
 #include "data/data_session.h"
-#include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_news_section.h"
 #include "extras/debug/commands/commands_internal.h"
 #include "extras/debug/debug_login.h"
 #include "extras/debug/simulation_media.h"
 #include "main/main_session.h"
 #include "settings.h"
-#include "ui/layers/generic_box.h"
+#include "settings/sections/settings_news.h"
+#include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
 namespace ExtrasDebug {
@@ -23,7 +25,6 @@ constexpr auto kPageCount = 2;
 constexpr auto kPostId = 2'900'000;
 
 base::weak_ptr<Main::Session> SampleSession;
-Ui::BoxPointer InterestsBox;
 bool EmptySample = false;
 
 [[nodiscard]] not_null<ChannelData*> sampleChannel(
@@ -97,6 +98,41 @@ MTPmessages_SponsoredMessages newsSampleAds(
 		MTP_vector<MTPChat>(), MTP_vector<MTPUser>());
 }
 
+MTPFeedSettings newsSampleSettings(not_null<Main::Session*> session) {
+	using Flag = MTPDfeedSettings::Flag;
+	const auto &settings = session->api().newsSettings();
+	auto flags = (settings.openAdded() ? Flag::f_open_added : Flag())
+		| (settings.expandedView().value_or(false) ? Flag::f_expanded_view : Flag());
+	auto ids = QVector<MTPint>();
+	if (const auto &sources = settings.sources()) {
+		if (sources->excludeArchive) {
+			flags |= Flag::f_exclude_archive;
+		}
+		for (const auto id : sources->filterIds) {
+			ids.push_back(MTP_int(id));
+		}
+	}
+	auto to = MTPstring();
+	auto skip = QVector<MTPstring>();
+	if (const auto &forYou = settings.forYou()) {
+		if (!forYou->translateTo.isEmpty()) {
+			flags |= Flag::f_for_you_translate_to_lang;
+			to = MTP_string(forYou->translateTo);
+		}
+		for (const auto &code : forYou->doNotTranslate) {
+			skip.push_back(MTP_string(code));
+		}
+		if (!skip.isEmpty()) {
+			flags |= Flag::f_for_you_do_not_translate_langs;
+		}
+	}
+	return MTP_feedSettings(
+		MTP_flags(flags),
+		MTP_vector<MTPint>(std::move(ids)),
+		std::move(to),
+		MTP_vector<MTPstring>(std::move(skip)));
+}
+
 MTPfeed_InterestCategories newsSampleInterests(const base::flat_set<int> &selected) {
 	const auto labels = std::array{
 		u"摄影", u"城市与建筑", u"音乐", u"科技", u"设计", u"自然观察", u"旅行与户外",
@@ -131,24 +167,30 @@ Result simulateNews(const QStringList &args) {
 		|| !isSimulationSession(session) || !session->tryResolveWindow()) {
 		return Result::Err(u"an isolated offline simulation profile with a window is required"_q);
 	}
-	const auto window = session->tryResolveWindow();
 	if (mode == u"close"_q || mode == u"show"_q || mode == u"empty"_q) {
-		InterestsBox = nullptr;
-		if (Dialogs::FindNewsSection(session)) {
-			window->closeNews();
+		if (const auto section = Dialogs::FindNewsSection(session)) {
+			const auto controller = section->controller();
+			if (controller->windowId().type == Window::SeparateType::News) {
+				Core::App().closeWindow(&controller->window());
+			} else {
+				controller->closeNews();
+			}
 		}
 		SampleSession = (mode == u"close"_q)
 			? base::weak_ptr<Main::Session>() : base::make_weak(session);
 		EmptySample = (mode == u"empty"_q);
 		if (newsSampleActive(session)) {
-			window->openNews();
+			session->api().newsSettings().apply(newsSampleSettings(session));
+			if (const auto window = session->tryResolveWindow()) {
+				window->openNews();
+			}
 		}
 	} else if (mode == u"interests"_q) {
-		if (!newsSampleActive(session)) {
+		const auto section = Dialogs::FindNewsSection(session);
+		if (!newsSampleActive(session) || !section) {
 			return Result::Err(u"open the news sample first"_q);
 		}
-		InterestsBox = window->show(Box(Dialogs::NewsInterestsBox, window));
-		InterestsBox->setObjectName(u"news.interests.box"_q);
+		section->controller()->showSettings(Settings::NewsId());
 	}
 	const auto &interests = session->api().newsInterests();
 	return Result::Ok(Compact({

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/options.h"
 #include "boxes/compose_ai_box.h"
+#include "chat_helpers/message_field.h"
 #include "core/mime_type.h"
 #include "data/data_ai_compose_tones.h"
 #include "data/data_premium_limits.h"
@@ -37,15 +38,20 @@ base::options::toggle HideAiButtonOption({
 	.description = "Hide the AI Tools button in message compose fields.",
 });
 
+bool CanComposeWithAi(
+		not_null<Main::Session*> session,
+		not_null<Ui::InputField*> field) {
+	return !HideAiButtonOption.value()
+		&& !session->data().aiComposeTones().list().empty()
+		&& HasSendText(field);
+}
+
 bool CanShowAiComposeButton(
 		not_null<Main::Session*> session,
 		not_null<Ui::InputField*> field) {
-	if (HideAiButtonOption.value()
-		|| !ExtrasSettings::getInstance().showAiEditorButtonInMessageField()
-		|| session->data().aiComposeTones().list().empty()) {
-		return false;
-	}
-	return HasEnoughTextForComposeTools(field)
+	return ExtrasSettings::getInstance().showAiEditorButtonInMessageField()
+		&& CanComposeWithAi(session, field)
+		&& HasEnoughTextForComposeTools(field)
 		&& (field->getLastText().size()
 			<= Data::PremiumLimits(session).messageLengthCurrent());
 }

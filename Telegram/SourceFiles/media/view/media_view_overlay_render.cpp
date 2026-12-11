@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_overlay_widget_internal.h"
 
+#include "ui/painter.h"
+
 #include "apiwrap.h"
 #include "api/api_polls.h"
 #include "base/unixtime.h"
@@ -263,10 +265,11 @@ void OverlayWidget::updateControls() {
 		const auto left = std::max(
 			destroyAt - base::unixtime::now(),
 			TimeId(0));
-		_dateText += u" · %1"_q.arg(tr::lng_mediaview_ttl_in(
+		const auto ttl = tr::lng_mediaview_ttl_in(
 			tr::now,
 			lt_time,
-			tr::lng_seconds_tiny(tr::now, lt_count, left)));
+			tr::lng_seconds_tiny(tr::now, lt_count, left));
+		_dateText += u" \u00B7 %1"_q.arg(ttl);
 		_ttlTimer.callOnce(crl::time(1000));
 	} else {
 		_ttlTimer.cancel();
@@ -1066,7 +1069,7 @@ void OverlayWidget::paintRadialLoading(not_null<Renderer*> renderer) {
 }
 
 void OverlayWidget::paintRadialLoadingContent(
-		Painter &p,
+		QPainter &p,
 		QRect inner,
 		bool radial,
 		float64 radialOpacity) const {
@@ -1130,7 +1133,7 @@ void OverlayWidget::paintRadialLoadingContent(
 }
 
 void OverlayWidget::paintThemePreviewContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip) {
 	const auto fill = outer.intersected(clip);
@@ -1192,7 +1195,7 @@ void OverlayWidget::paintThemePreviewContent(
 		const auto elided = st::themePreviewTitleFont->elided(
 			title,
 			titleRect.width());
-		p.drawTextLeft(titleRect.x(), titleRect.y(), width(), elided);
+		Ui::DrawTextLeft(p, titleRect.x(), titleRect.y(), width(), elided);
 	}
 
 	auto buttonsRect = QRect(
@@ -1227,7 +1230,7 @@ void OverlayWidget::paintThemePreviewContent(
 }
 
 void OverlayWidget::paintDocumentBubbleContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect icon,
 		QRect clip) const {
@@ -1246,18 +1249,33 @@ void OverlayWidget::paintDocumentBubbleContent(
 		}
 	}
 	if (!icon.contains(clip)) {
+		const auto textLeft = outer.x()
+			+ 2 * st::mediaviewFilePadding
+			+ st::mediaviewFileIconSize;
 		p.setPen(st::mediaviewFileNameFg);
 		p.setFont(st::mediaviewFileNameFont);
-		p.drawTextLeft(outer.x() + 2 * st::mediaviewFilePadding + st::mediaviewFileIconSize, outer.y() + st::mediaviewFilePadding + st::mediaviewFileNameTop, width(), _docName, _docNameWidth);
+		Ui::DrawTextLeft(
+			p,
+			textLeft,
+			outer.y() + st::mediaviewFilePadding + st::mediaviewFileNameTop,
+			width(),
+			_docName,
+			_docNameWidth);
 
 		p.setPen(st::mediaviewFileSizeFg);
 		p.setFont(st::mediaviewFont);
-		p.drawTextLeft(outer.x() + 2 * st::mediaviewFilePadding + st::mediaviewFileIconSize, outer.y() + st::mediaviewFilePadding + st::mediaviewFileSizeTop, width(), _docSize, _docSizeWidth);
+		Ui::DrawTextLeft(
+			p,
+			textLeft,
+			outer.y() + st::mediaviewFilePadding + st::mediaviewFileSizeTop,
+			width(),
+			_docSize,
+			_docSizeWidth);
 	}
 }
 
 void OverlayWidget::paintSaveMsgContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip) {
 	p.setOpacity(_saveMsgAnimation.value(1.));
@@ -1338,7 +1356,7 @@ void OverlayWidget::showChapterIndicator(
 }
 
 void OverlayWidget::paintChapterContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip) {
 	const auto opacity = _chapterAnimation.value(1.);
@@ -1494,7 +1512,7 @@ void OverlayWidget::updateSpeedBoostRect() {
 }
 
 void OverlayWidget::paintSpeedBoostContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip) {
 	const auto opacity = _speedBoostAnimation.value(
@@ -1717,7 +1735,7 @@ float64 OverlayWidget::controlOpacity(
 }
 
 void OverlayWidget::paintFooterContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity) {
@@ -1821,7 +1839,7 @@ void OverlayWidget::updateTopBarHeaderGeometry() {
 }
 
 void OverlayWidget::paintTopBarHeaderContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity) {
@@ -1926,7 +1944,7 @@ bool OverlayWidget::topBarControlAt(QPoint point) const {
 }
 
 void OverlayWidget::paintCaptionContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity) {
@@ -1978,7 +1996,8 @@ void OverlayWidget::paintCaptionContent(
 			p.setFont(underline
 				? st::storiesShowMoreFont->underline()
 				: st::storiesShowMoreFont);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				showMoreLeft,
 				showMoreTop,
 				width(),
@@ -1995,7 +2014,7 @@ QRect OverlayWidget::captionGeometry() const {
 }
 
 void OverlayWidget::paintGroupThumbsContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity) {

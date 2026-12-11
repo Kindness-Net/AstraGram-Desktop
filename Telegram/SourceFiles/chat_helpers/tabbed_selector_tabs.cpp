@@ -144,7 +144,7 @@ int TabbedSelectorTabs::resizeGetHeight(int newWidth) {
 }
 
 void TabbedSelectorTabs::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	QPainter p(this);
 	const auto hq = PainterHighQualityEnabler(p);
 	const auto gap = style::ConvertScale(4);
 	auto index = 0;

@@ -9,7 +9,6 @@
 #include <QtGui/QImage>
 #include <vector>
 
-class Painter;
 class QPainter;
 class QWidget;
 
@@ -17,7 +16,7 @@ namespace ExtrasUi {
 
 class ChatFrostedBackground final : public QObject {
 public:
-	using Capture = Fn<bool(Painter &, QRect)>;
+	using Capture = Fn<bool(QPainter &, QRect)>;
 
 	ChatFrostedBackground(QWidget *root, Capture capture, Fn<void()> changed);
 	void setAreas(std::vector<QRect> areas);

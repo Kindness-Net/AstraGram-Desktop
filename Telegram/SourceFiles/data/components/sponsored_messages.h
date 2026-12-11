@@ -181,6 +181,7 @@ public:
 
 	void view(const FullMsgId &fullId);
 	void view(const QByteArray &randomId);
+	void viewForNews(const QByteArray &randomId);
 
 	[[nodiscard]] State state(not_null<History*> history) const;
 
@@ -229,6 +230,9 @@ private:
 		mtpRequestId requestId = 0;
 		crl::time lastReceived = 0;
 	};
+	struct ViewRequest : Request {
+		bool forNews = false;
+	};
 	struct RequestForVideo {
 		std::vector<Fn<void(SponsoredForVideo)>> callbacks;
 		mtpRequestId requestId = 0;
@@ -250,6 +254,8 @@ private:
 	[[nodiscard]] SponsoredForVideo prepareForVideo(
 		not_null<PeerData*> peer);
 	void clearOldRequests();
+	void cancelNewsViews();
+	void sendView(const QByteArray &randomId, bool forNews);
 
 	const Entry *find(const FullMsgId &fullId) const;
 
@@ -258,7 +264,7 @@ private:
 	base::Timer _clearTimer;
 	base::flat_map<not_null<History*>, List> _data;
 	base::flat_map<not_null<History*>, Request> _requests;
-	base::flat_map<RandomId, Request> _viewRequests;
+	base::flat_map<RandomId, ViewRequest> _viewRequests;
 
 	base::flat_map<not_null<PeerData*>, ListForVideo> _dataForVideo;
 	base::flat_map<not_null<PeerData*>, RequestForVideo> _requestsForVideo;
@@ -266,6 +272,7 @@ private:
 	rpl::event_stream<FullMsgId> _itemRemoved;
 
 	rpl::lifetime _lifetime;
+	rpl::lifetime _newsViewLifetime;
 
 };
 

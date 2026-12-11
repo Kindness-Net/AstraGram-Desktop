@@ -577,7 +577,7 @@ void CompactPanel::layoutContents() {
 }
 
 void CompactPanel::paintEvent(QPaintEvent *event) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto card = cardRect();
 	p.setPen(Qt::NoPen);
@@ -588,29 +588,29 @@ void CompactPanel::paintEvent(QPaintEvent *event) {
 	p.translate(card.topLeft());
 	if (!_expanded) {
 		p.setPen(st::windowFg); p.setFont(st::extrasMusicMiniTitle);
-		p.drawTextLeft(scaled(70), scaled(10), card.width(), st::extrasMusicMiniTitle->elided(_title, scaled(96)));
+		Ui::DrawTextLeft(p, scaled(70), scaled(10), card.width(), st::extrasMusicMiniTitle->elided(_title, scaled(96)));
 		p.setPen(st::windowSubTextFg); p.setFont(st::extrasMusicCompactSmall);
 		const auto time = _elapsed + u" / "_q + _duration;
 		const auto remaining = scaled(96) - st::extrasMusicCompactSmall->width(time + u" · "_q);
 		const auto artist = st::extrasMusicCompactSmall->elided(_performer, std::max(0, remaining));
-		p.drawTextLeft(scaled(70), scaled(34), card.width(), artist.isEmpty() ? time : artist + u" · "_q + time);
+		Ui::DrawTextLeft(p, scaled(70), scaled(34), card.width(), artist.isEmpty() ? time : artist + u" · "_q + time);
 		p.fillRect(scaled(274), scaled(21), scaled(1), scaled(20), st::menuSeparatorFg);
 		return;
 	}
 	p.setPen(st::windowSubTextFg); p.setFont(st::extrasMusicCompactSmall);
 	const auto width = _playerRect.width();
 	const auto textWidth = width - scaled(40);
-	p.drawTextLeft(scaled(44), scaled(17), width, st::extrasMusicCompactSmall->elided(
+	Ui::DrawTextLeft(p, scaled(44), scaled(17), width, st::extrasMusicCompactSmall->elided(
 		_playing ? tr::extras_MusicPlaying(tr::now) : tr::extras_MusicPaused(tr::now), width - scaled(196)));
 	p.setPen(st::windowFg); p.setFont(st::extrasMusicCompactTitle);
-	p.drawTextLeft(scaled(20), _controlsTop + scaled(8), width,
+	Ui::DrawTextLeft(p, scaled(20), _controlsTop + scaled(8), width,
 		st::extrasMusicCompactTitle->elided(_title, textWidth));
 	p.setPen(accentColor()); p.setFont(st::extrasMusicArtist);
-	p.drawTextLeft(scaled(20), _controlsTop + scaled(36), width, st::extrasMusicArtist->elided(_performer, textWidth));
+	Ui::DrawTextLeft(p, scaled(20), _controlsTop + scaled(36), width, st::extrasMusicArtist->elided(_performer, textWidth));
 	p.setFont(st::extrasMusicCompactSmall);
 	p.setPen(st::windowSubTextFg);
-	p.drawTextLeft(scaled(20), _controlsTop + scaled(104), width, _elapsed);
-	p.drawTextRight(scaled(20), _controlsTop + scaled(104), width, _duration);
+	Ui::DrawTextLeft(p, scaled(20), _controlsTop + scaled(104), width, _elapsed);
+	Ui::DrawTextRight(p, scaled(20), _controlsTop + scaled(104), width, _duration);
 	p.save();
 	p.setClipRect(0, _controlsTop + scaled(194), width, scaled(46));
 	p.setPen(Qt::NoPen);
@@ -624,7 +624,7 @@ void CompactPanel::paintEvent(QPaintEvent *event) {
 	}
 	if (_type != kSong) {
 		p.setPen(st::windowSubTextFg);
-		p.drawTextLeft(scaled(20), _controlsTop + scaled(210), width, tr::extras_MediaSpeed(tr::now));
+		Ui::DrawTextLeft(p, scaled(20), _controlsTop + scaled(210), width, tr::extras_MediaSpeed(tr::now));
 	}
 	if (_queueRect.isEmpty()) { return; }
 	p.fillRect(_queueRect.x(), _queueRect.y(),
@@ -632,9 +632,9 @@ void CompactPanel::paintEvent(QPaintEvent *event) {
 		_queueRect.x() ? _queueRect.height() : scaled(1), st::menuSeparatorFg);
 	p.translate(_queueRect.topLeft());
 	p.setFont(st::extrasMusicQueueTitle); p.setPen(st::windowFg);
-	p.drawTextLeft(scaled(20), scaled(12), _queueRect.width(), tr::extras_MusicPlaylist(tr::now));
+	Ui::DrawTextLeft(p, scaled(20), scaled(12), _queueRect.width(), tr::extras_MusicPlaylist(tr::now));
 	p.setFont(st::extrasMusicCompactSmall); p.setPen(st::windowSubTextFg);
-	p.drawTextRight(scaled(20), scaled(12), _queueRect.width(),
+	Ui::DrawTextRight(p, scaled(20), scaled(12), _queueRect.width(),
 		st::extrasMusicCompactSmall->elided(_repeat->accessibleName(), _queueRect.width() / 2 - scaled(20)));
 }
 

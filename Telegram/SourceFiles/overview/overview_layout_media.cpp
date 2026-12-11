@@ -91,7 +91,7 @@ constexpr auto kStoryRatio = 1.46;
 	return result;
 }
 
-void PaintSensitiveTag(Painter &p, QRect r) {
+void PaintSensitiveTag(QPainter &p, QRect r) {
 	auto text = Ui::Text::String();
 	text.setText(
 		st::semiboldTextStyle,
@@ -186,7 +186,7 @@ int32 Photo::resizeGetHeight(int32 width) {
 	return _height;
 }
 
-void Photo::paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) {
+void Photo::paint(QPainter &p, const QRect &clip, TextSelection selection, const PaintContext *context) {
 	const auto selected = (selection == FullSelection);
 	const auto widthChanged = (_pix.width()
 		!= (_width * style::DevicePixelRatio()));
@@ -257,10 +257,7 @@ void Photo::paint(Painter &p, const QRect &clip, TextSelection selection, const 
 		icon.paint(p, _width - icon.width(), 0, _width);
 	}
 
-	const auto checkDelta = st::overviewCheckSkip + st::overviewCheck.size;
-	const auto checkLeft = _width - checkDelta;
-	const auto checkTop = _height - checkDelta;
-	paintCheckbox(p, { checkLeft, checkTop }, selected, context);
+	paintBottomRightCheckbox(p, selected, context);
 }
 
 bool Photo::elementsAnimating() const {
@@ -457,7 +454,7 @@ int32 Video::resizeGetHeight(int32 width) {
 }
 
 void Video::paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &clip,
 		TextSelection selection,
 		const PaintContext *context) {
@@ -577,7 +574,7 @@ void Video::paint(
 			p.setPen(st::msgDateImgFg);
 			icon.paint(p, statusX, statusY + (st::normalFont->height - icon.height()) / 2, _width);
 			if (showText) {
-				p.drawTextLeft(statusX + icon.width() + padding.x(), statusY, _width, text, statusW - 2 * padding.x());
+				Ui::DrawTextLeft(p, statusX + icon.width() + padding.x(), statusY, _width, text, statusW - 2 * padding.x());
 			}
 		}
 	}
@@ -600,10 +597,7 @@ void Video::paint(
 	}
 	p.setOpacity(1);
 
-	const auto checkDelta = st::overviewCheckSkip + st::overviewCheck.size;
-	const auto checkLeft = _width - checkDelta;
-	const auto checkTop = _height - checkDelta;
-	paintCheckbox(p, { checkLeft, checkTop }, selected, context);
+	paintBottomRightCheckbox(p, selected, context);
 }
 
 bool Video::elementsAnimating() const {
@@ -928,7 +922,7 @@ void Gif::prepareThumbnail(QSize size, QSize frame) {
 }
 
 void Gif::paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &clip,
 		TextSelection selection,
 		const PaintContext *context) {

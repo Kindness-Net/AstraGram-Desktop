@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_news_feed.h"
 
+#include "api/api_news_settings.h"
 #include "apiwrap.h"
 #include "core/application.h"
 #include "data/components/sponsored_messages.h"
@@ -20,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
 #ifdef _DEBUG
@@ -272,7 +274,12 @@ bool CloseNewsOnError(
 	}
 	if (const auto section = Dialogs::FindNewsSection(session)) {
 		crl::on_main(section, [=] {
-			section->controller()->closeNews();
+			const auto controller = section->controller();
+			if (controller->windowId().type == Window::SeparateType::News) {
+				Core::App().closeWindow(&controller->window());
+			} else {
+				controller->closeNews();
+			}
 		});
 	}
 	return true;
@@ -317,10 +324,15 @@ void NewsFeed::requestNext(int limit) {
 		const auto page = _debugPage++;
 		auto posts = ExtrasDebug::newsSamplePosts(_session, page, _query);
 		if (_type == NewsFeedType::Added) {
-			applyPage(MTP_feed_feedMessages(
-				MTP_flags(0), MTPFeedPosition(), MTPFeedPosition(), MTPFeedPosition(),
+			const auto revision = _session->api().newsSettings().nextSourcesRevision();
+			const auto result = MTP_feed_feedMessages(
+				MTP_flags(0),
+				ExtrasDebug::newsSampleSettings(_session),
+				MTPFeedPosition(), MTPFeedPosition(), MTPFeedPosition(),
 				MTP_vector<MTPMessage>(std::move(posts)),
-				MTP_vector<MTPChat>(), MTP_vector<MTPUser>()).c_feed_feedMessages());
+				MTP_vector<MTPChat>(),
+				MTP_vector<MTPUser>());
+			applyAdded(result, revision);
 		} else {
 			auto items = QVector<MTPFeedItem>();
 			for (const auto &post : posts) {
@@ -342,9 +354,11 @@ void NewsFeed::requestNext(int limit) {
 		return;
 	}
 	using Flag = MTPfeed_getFeed::Flag;
+	const auto revision = _session->api().newsSettings().nextSourcesRevision();
 	_requestId = _api.request(MTPfeed_GetFeed(
 		MTP_flags(_offset ? Flag::f_offset_position : Flag()),
 		MTP_int(kAddedFeedFilterId),
+		MTPFeedSourcesSettings(), // settings
 		_offset ? PositionToMTP(_offset) : MTPFeedPosition(),
 		MTP_int(0),
 		MTP_int(limit),
@@ -353,9 +367,7 @@ void NewsFeed::requestNext(int limit) {
 		MTP_long(0)
 	)).done([=](const MTPfeed_FeedMessages &result) {
 		_requestId = 0;
-		if (result.type() == mtpc_feed_feedMessages) {
-			applyPage(result.c_feed_feedMessages());
-		}
+		applyAdded(result, revision);
 	}).fail([=](const MTP::Error &error) {
 		_requestId = 0;
 		CloseNewsOnError(_session, error);
@@ -393,22 +405,54 @@ void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
 	using Flag = MTPfeed_getSponsoredMessages::Flag;
 	_adsRequestId = _api.request(MTPfeed_GetSponsoredMessages(
 		MTP_flags((_type == NewsFeedType::ForYou) ? Flag::f_for_you : Flag())
-	)).done([=](const MTPmessages_SponsoredMessages &result) {
-		_adsRequestId = 0;
-		auto batch = _session->sponsoredMessages().parseForNews(result);
-		if (batch.list.empty()
-			&& !ExtrasSettings::getInstance().disableAds()) {
-			_adsFinished = true;
+	)).done([=](const MTPmessages_SponsoredMessages &result, mtpRequestId id) {
+		applyAdsReply(id, result, done);
+	}).fail([=](const MTP::Error &error, mtpRequestId id) {
+		if (id != _adsRequestId) {
+			return;
 		}
-		done(std::move(batch));
-	}).fail([=](const MTP::Error &error) {
 		_adsRequestId = 0;
+		if (ExtrasSettings::getInstance().disableAds()) {
+			return;
+		}
 		_adsFinished = true;
 		if (!CloseNewsOnError(_session, error)) {
 			done(Data::SponsoredForNews());
 		}
 	}).handleAllErrors().send();
 }
+
+void NewsFeed::applyAdsReply(
+		mtpRequestId id,
+		const MTPmessages_SponsoredMessages &result,
+		const Fn<void(Data::SponsoredForNews&&)> &done) {
+	if (!id || id != _adsRequestId) {
+		return;
+	}
+	_adsRequestId = 0;
+	if (ExtrasSettings::getInstance().disableAds()) {
+		return;
+	}
+	auto batch = _session->sponsoredMessages().parseForNews(result);
+	_adsFinished = batch.list.empty();
+	done(std::move(batch));
+}
+
+#ifdef _DEBUG
+mtpRequestId NewsFeed::adsRequestIdForDebug() const {
+	return _adsRequestId;
+}
+
+void NewsFeed::simulateAdsReplyForDebug(
+		mtpRequestId id,
+		const MTPmessages_SponsoredMessages &result,
+		const Fn<void(Data::SponsoredForNews&&)> &done) {
+	if (id && id == _adsRequestId) {
+		_api.request(id).cancel();
+	}
+	applyAdsReply(id, result, done);
+}
+#endif // _DEBUG
 
 bool NewsFeed::loading() const {
 	return _requestId != 0;
@@ -424,6 +468,15 @@ bool NewsFeed::full() const {
 
 rpl::producer<NewsFeedPage> NewsFeed::pages() const {
 	return _pages.events();
+}
+
+void NewsFeed::applyAdded(const MTPfeed_FeedMessages &result, int revision) {
+	_session->api().newsSettings().applyFeed(result, revision);
+	if (result.type() == mtpc_feed_feedMessages) {
+		applyPage(result.c_feed_feedMessages());
+	} else if (!_offset) {
+		_pages.fire(NewsFeedPage());
+	}
 }
 
 void NewsFeed::applyPage(const MTPDfeed_feedMessages &data) {
@@ -531,8 +584,10 @@ NewsReadMark::NewsReadMark(not_null<ApiWrap*> api)
 			return;
 		}
 		const auto was = readTill();
-		if (_requestId) {
-			_api.request(base::take(_requestId)).cancel();
+		++_readGeneration;
+		_api.request(base::take(_requestId)).cancel();
+		for (const auto requestId : base::take(_refreshRequests)) {
+			_api.request(requestId).cancel();
 		}
 		_sent = Read();
 		dropPending();
@@ -619,6 +674,11 @@ void NewsReadMark::applyMark(Data::MessagePosition mark) {
 	}
 }
 
+bool NewsReadMark::isReadGenerationCurrent(uint64 generation) const {
+	return (_readGeneration == generation)
+		&& ExtrasSettings::ghost(_session).sendReadMessages();
+}
+
 void NewsReadMark::send() {
 	if (!ExtrasSettings::ghost(_session).sendReadMessages()) {
 		dropPending();
@@ -629,36 +689,46 @@ void NewsReadMark::send() {
 	} else if (!NewsFeedBefore(_mark, _pending.till)) {
 		dropPending();
 		return;
-	} else if (_retryTimer.isActive() || _refreshesLeft > 0) {
+	} else if (_retryTimer.isActive() || !_refreshRequests.empty()) {
 		return;
 	}
+	const auto generation = _readGeneration;
 	_sent = base::take(_pending);
 	_requestId = _api.request(MTPfeed_ReadFeed(
 		MTP_int(kAddedFeedFilterId),
 		PositionToMTP(_sent.till)
 	)).done([=](const MTPUpdates &result) {
-		sendDone(result);
+		sendDone(result, generation);
 	}).fail([=](const MTP::Error &error) {
-		sendFail();
-		CloseNewsOnError(_session, error);
+		sendFail(generation, &error);
 	}).send();
 }
 
-void NewsReadMark::sendDone(const MTPUpdates &result) {
+void NewsReadMark::sendDone(const MTPUpdates &result, uint64 generation) {
+	if (!isReadGenerationCurrent(generation)) {
+		return;
+	}
 	const auto done = base::take(_sent);
 	_session->api().applyUpdates(result);
-	requestRefresh(done.channels);
+	if (!isReadGenerationCurrent(generation)) {
+		return;
+	}
+	requestRefresh(done.channels, generation);
 	if (CarriesAddedReadFeed(result)) {
-		finishSent(done.till);
+		finishSent(done.till, generation);
 	} else {
-		requestConfirmation(done.till);
+		requestConfirmation(done.till, generation);
 	}
 }
 
-void NewsReadMark::requestConfirmation(Data::MessagePosition till) {
+void NewsReadMark::requestConfirmation(
+		Data::MessagePosition till,
+		uint64 generation) {
+	const auto revision = _session->api().newsSettings().nextSourcesRevision();
 	_requestId = _api.request(MTPfeed_GetFeed(
 		MTP_flags(0),
 		MTP_int(kAddedFeedFilterId),
+		MTPFeedSourcesSettings(), // settings
 		MTPFeedPosition(),
 		MTP_int(0),
 		MTP_int(1),
@@ -666,25 +736,34 @@ void NewsReadMark::requestConfirmation(Data::MessagePosition till) {
 		MTPFeedPosition(),
 		MTP_long(0)
 	)).done([=](const MTPfeed_FeedMessages &result) {
+		if (!isReadGenerationCurrent(generation)) {
+			return;
+		}
+		_session->api().newsSettings().applyFeed(result, revision);
 		if (result.type() == mtpc_feed_feedMessages) {
 			notifyExistingPostsLoaded(
 				AddExistingPosts(_session, result.c_feed_feedMessages()));
 		}
+		if (!isReadGenerationCurrent(generation)) {
+			return;
+		}
 		if (const auto mark = ReadMarkFromFeed(result)) {
 			applyMark(mark);
-			finishSent(till);
+			finishSent(till, generation);
 		} else {
-			sendFail();
+			sendFail(generation);
 		}
 	}).fail([=](const MTP::Error &error) {
-		sendFail();
-		CloseNewsOnError(_session, error);
+		sendFail(generation, &error);
 	}).send();
 }
 
-void NewsReadMark::finishSent(Data::MessagePosition till) {
+void NewsReadMark::finishSent(Data::MessagePosition till, uint64 generation) {
+	if (!isReadGenerationCurrent(generation)) {
+		return;
+	}
 	if (NewsFeedBefore(_mark, till)) {
-		sendFail();
+		sendFail(generation);
 		return;
 	}
 	_retryDelay = 0;
@@ -692,7 +771,10 @@ void NewsReadMark::finishSent(Data::MessagePosition till) {
 	send();
 }
 
-void NewsReadMark::sendFail() {
+void NewsReadMark::sendFail(uint64 generation, const MTP::Error *error) {
+	if (!isReadGenerationCurrent(generation)) {
+		return;
+	}
 	_requestId = 0;
 	_sent = Read();
 	_pending = Read();
@@ -701,6 +783,9 @@ void NewsReadMark::sendFail() {
 		: kReadRetryDelay;
 	_retryTimer.callOnce(_retryDelay);
 	_readTillChanges.fire_copy(readTill());
+	if (error && isReadGenerationCurrent(generation)) {
+		CloseNewsOnError(_session, *error);
+	}
 }
 
 NewsReadMark::Unread NewsReadMark::CurrentUnread(
@@ -714,7 +799,12 @@ NewsReadMark::Unread NewsReadMark::CurrentUnread(
 	};
 }
 
-void NewsReadMark::requestRefresh(const base::flat_set<PeerId> &channels) {
+void NewsReadMark::requestRefresh(
+		const base::flat_set<PeerId> &channels,
+		uint64 generation) {
+	if (!isReadGenerationCurrent(generation)) {
+		return;
+	}
 	auto histories = std::vector<not_null<History*>>();
 	for (const auto peerId : channels) {
 		if (const auto history = TrackedHistory(_session, peerId)) {
@@ -733,21 +823,26 @@ void NewsReadMark::requestRefresh(const base::flat_set<PeerId> &channels) {
 			peers.push_back(MTP_inputDialogPeer(history->peer->input()));
 			sent.emplace(history->peer->id, CurrentUnread(history));
 		}
-		++_refreshesLeft;
-		_api.request(MTPmessages_GetPeerDialogs(
+		const auto requestId = _api.request(MTPmessages_GetPeerDialogs(
 			MTP_vector(std::move(peers))
 		)).done([=, sent = std::move(sent)](
-				const MTPmessages_PeerDialogs &result) {
-			refreshDone(sent, result);
-		}).fail([=] {
-			finishRefresh();
+				const MTPmessages_PeerDialogs &result,
+				mtpRequestId id) {
+			if (isReadGenerationCurrent(generation)) {
+				refreshDone(sent, result, generation);
+				finishRefresh(id, generation);
+			}
+		}).fail([=](const MTP::Error &, mtpRequestId id) {
+			finishRefresh(id, generation);
 		}).send();
+		_refreshRequests.emplace(requestId);
 	}
 }
 
 void NewsReadMark::refreshDone(
 		const SentUnread &sent,
-		const MTPmessages_PeerDialogs &result) {
+		const MTPmessages_PeerDialogs &result,
+		uint64 generation) {
 	const auto owner = &_session->data();
 	auto &histories = owner->histories();
 	const auto &data = result.data();
@@ -804,6 +899,9 @@ void NewsReadMark::refreshDone(
 		data.vstate());
 	const auto accepted = AcceptedReadFrontiers(owner, fresh.data());
 	histories.applyPeerDialogs(fresh);
+	if (!isReadGenerationCurrent(generation)) {
+		return;
+	}
 	for (const auto &fields : partial) {
 		const auto history = owner->history(peerFromMTP(fields->vpeer()));
 		history->applyDialogFields(
@@ -820,12 +918,15 @@ void NewsReadMark::refreshDone(
 	for (const auto peerId : StaleUnreadCounts(owner, accepted)) {
 		corrections.emplace(peerId);
 	}
-	requestRefresh(corrections);
-	finishRefresh();
+	requestRefresh(corrections, generation);
 }
 
-void NewsReadMark::finishRefresh() {
-	if (!--_refreshesLeft && _pending.till) {
+void NewsReadMark::finishRefresh(mtpRequestId requestId, uint64 generation) {
+	if (!isReadGenerationCurrent(generation)
+		|| !_refreshRequests.remove(requestId)) {
+		return;
+	}
+	if (_refreshRequests.empty() && _pending.till) {
 		send();
 	}
 }

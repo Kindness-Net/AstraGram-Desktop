@@ -17,6 +17,8 @@ struct Result;
 [[nodiscard]] MTPmessages_SponsoredMessages newsSampleAds(
 	not_null<Main::Session*> session,
 	bool forYou);
+[[nodiscard]] MTPFeedSettings newsSampleSettings(
+	not_null<Main::Session*> session);
 [[nodiscard]] MTPfeed_InterestCategories newsSampleInterests(
 	const base::flat_set<int> &selected);
 
