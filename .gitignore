@@ -126,6 +126,9 @@
 !/.github/CHANGELOG.md
 !/.github/CONTRIBUTING.md
 !/.github/upstream.json
+!/.github/assets/
+!/.github/assets/*.webp
+!/.github/assets/*.gif
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/*.yml
 !/.github/workflows/

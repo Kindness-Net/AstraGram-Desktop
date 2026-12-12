@@ -1,225 +1,169 @@
-<div align="center">
+<p align="center">
+  <img src=".github/assets/desktop-en.webp" width="100%" alt="AstraGram, a third-party Telegram desktop client with a floating music player">
+</p>
 
-# AstraGram
+<p align="center">
+  <strong><a href="https://github.com/Kindness-Net/AstraGram-Desktop/releases/latest">↓ Download</a></strong> ·
+  <a href="#interface-preview">Preview</a> ·
+  <a href="#astragram-features">Features</a> ·
+  <a href="README.zh-CN.md">中文</a>
+</p>
 
-**English** | [简体中文](README.zh-CN.md)
+**AstraGram** is an unofficial client based on [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) and [AyuGram](https://github.com/AyuGram/AyuGramDesktop). Use Mica or Acrylic on Windows 11 and Liquid Glass on macOS. Organize chats with local folder rules and open Secret Chats on your desktop.
 
-<br>
+<p align="center">
+  <picture>
+    <source media="(max-width: 640px)" srcset=".github/assets/corners-narrow-en.gif">
+    <img src=".github/assets/corners-en.gif" width="100%" alt="Dragging the corner radius slider changes five avatars from circles to squares and rounded squares">
+  </picture>
+</p>
 
-[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white&style=flat-square)](https://en.cppreference.com/w/cpp/20)
-[![Qt](https://img.shields.io/badge/Qt-41CD52?logo=qt&logoColor=white&style=flat-square)](https://www.qt.io)
-[![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white&style=flat-square)](#-download)
-[![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black&style=flat-square)](#-download)
-[![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white&style=flat-square)](#-download)
-[![GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue?style=flat-square)](https://www.gnu.org/licenses/gpl-3.0.html)
+<p align="center">
+  <picture>
+    <source media="(max-width: 640px)" srcset=".github/assets/tour-narrow-en.webp">
+    <img src=".github/assets/tour-wide-en.webp" width="100%" alt="Switch from album art to a floating mini player, or use Message Shot to save selected text and photos together.">
+  </picture>
+</p>
 
-</div>
+## Download
 
-<br>
+In **[Releases](https://github.com/Kindness-Net/AstraGram-Desktop/releases/latest)**, expand **Assets** and match the end of the ZIP filename to your platform below. Extract the archive and run AstraGram.
 
-AstraGram is a desktop client for Windows, Linux, and macOS, built on
-[Telegram Desktop](https://github.com/telegramdesktop/tdesktop) by way of
-[AyuGram](https://github.com/AyuGram/AyuGramDesktop) and
-[re-zero001/AyuGramDesktop](https://github.com/re-zero001/AyuGramDesktop).
+| Platform | x64 | ARM64 |
+| --- | --- | --- |
+| Windows | `win-x64.zip` | `win-arm64.zip` |
+| macOS | `macos-x64.zip` | `macos-arm64.zip` |
+| Linux | `linux-x64.zip` | `linux-arm64.zip` |
 
-Follow our [Telegram channel](https://t.me/MaterialDesign3) for project updates
-and release announcements.
+Choose **x64** for Intel or AMD and **ARM64** for Apple silicon.
 
-The whole point of this fork is making the client look and behave the way *you*
-want. Corner radii, bubble shapes, which buttons appear in the
-compose area, which entries live in the side drawer, how emoji are rendered,
-how Chinese and English text sit next to each other — all of it is a toggle
-away. The night theme uses flat surface colours with distinct panels, controls
-and borders.
+[Changelog](.github/CHANGELOG.md) · [Build from source](#building-from-source) · [Telegram channel](https://t.me/MaterialDesign3)
 
-It is also built to be worked on quickly. The repository carries a specification
-written for AI coding assistants, a debug server inside Debug builds, and build
-scripts for compiling dependencies and verifying changes.
+## Interface Preview
 
-<br>
+The illustrations above use sample chats. Expand either section for screenshots from Windows 11.
 
----
+<details>
+<summary><strong>Chat window</strong> · Acrylic and Mica</summary>
 
-## Navigation
+**Acrylic** lets desktop colors show through the chat list and conversation. The compose bar groups attachments, text input, and the send button.
 
-- [Customization](#-customization)
-- [Download](#-download)
-- [Building from Source](#-building-from-source)
-  - [Windows](#windows)
-  - [Linux (Docker)](#linux-docker)
-  - [macOS](#macos)
-- [AI-Assisted Development](#-ai-assisted-development)
-- [Repository Layout](#-repository-layout)
-- [License](#-license)
-- [Acknowledgements](#-acknowledgements)
-- [Support](#-support)
+<img alt="Windows 11 Acrylic window with folders, chat list, messages, and contact details" src=".github/assets/preview-acrylic.webp" width="100%">
 
-<br>
+**Mica** gives the same conversation a more subdued backdrop.
 
----
+<img alt="The same conversation with the Windows 11 Mica backdrop" src=".github/assets/preview-mica.webp" width="100%">
 
-## ✨ Customization
+</details>
 
-<sub>[↑ Back to Navigation](#navigation)</sub>
+<details>
+<summary><strong>Two-column settings</strong> · Search, import, and export</summary>
 
-Everything below lives under **Settings → AstraGram Preferences**. Most options
-apply the moment you flip them; the few that cannot (avatar corners, bubble
-radius, wide-message multiplier, stories, the Zalgo filter and spacing on
-receive) offer to restart for you. No config file editing either way.
+<img alt="Settings categories on the left and AstraGram preferences and transfer options on the right" src=".github/assets/preview-settings.webp" width="100%">
 
-### Appearance
+</details>
 
-| What you can change | Details |
-|---|---|
-| Avatar corners | Free slider from circle to square, applied everywhere avatars appear |
-| Message bubbles | Corner radius, tail on/off, sticker scale |
-| Night theme | Flat surfaces with distinct panel, control and border colours |
-| App icon | Choose the icon used for the desktop and taskbar |
-| Monospace font | Pick the font used for code blocks and monospace text |
-| Window | Optional wider default window and wide-message multipliers |
+## AstraGram Features
 
-### Chat list and side drawer
+Open **Settings → AstraGram Preferences** and search for an option. Most changes take effect immediately. AstraGram prompts you when a restart is needed.
 
-| What you can change | Details |
-|---|---|
-| Folder tabs | Hide the "All chats" tab, show or hide per-tab unread counters |
-| Taskbar badge | Hide the unread counter drawn on the app icon in the taskbar and tray |
-| Drawer entries | Choose which of My Profile, Saved Messages, Archive, Contacts, Calls, Bots, New Group, New Channel, Donation Details and Night Mode appear in the main menu |
+<details>
+<summary><strong>Appearance</strong> · Window materials, avatars, bubbles, and themes</summary>
 
-### Messages and compose area
+- Choose Mica or Acrylic on Windows 11 and Liquid Glass on macOS. Turning off the material restores your saved wallpaper.
+- Preview, apply, or remove local `.tdesktop-theme` files in the theme grid. Simple White and Simple Black are built in. The interface uses MingCute icons, circular file previews, and compact file lists.
+- Adjust avatar and bubble corners, toggle bubble tails and shadows, widen messages up to 4×, and resize stickers from 0.5× to 1.6×.
+- Set the app name, sidebar logo, and monospace font. Use a PNG, JPG, WebP, or GIF logo and hide unread badges in the taskbar or tray.
+- Enable smooth scrolling and message fade-ins. Choose corner outlines or a bouncing marker when jumping to a message, and display notifications as cards or stacks.
 
-| What you can change | Details |
-|---|---|
-| Compose buttons | Show or hide the attach, emoji, commands, gift and auto-delete buttons individually |
-| Recording | Start voice and video message recording from the attachment menu |
-| Popups | Turn the attach and emoji hover popups on or off |
-| Reply blocks | Simple quotes and replies, or the full colourful style |
-| Edited marker | Keep the text, swap it for an icon, or write your own marker |
-| Bottom info | Replace the text row under a message with compact icons |
-| Timestamps | Show seconds, show message IDs, show peer IDs and DC numbers |
-| Context menu | Add the entries you want: message details, view list, reactions panel, repeat message, add to folder |
-| Stickers | Recent sticker count, panel scale, hide the greeting sticker |
+</details>
 
-### Text handling
+<details>
+<summary><strong>Chats</strong> · Previews, local folder rules, and Message Shot</summary>
 
-| What you can change | Details |
-|---|---|
-| CJK–Latin spacing | Insert spaces between Chinese/Japanese/Korean text and Latin words or digits — on send, on receive, or while editing. Mentions, links, e-mail addresses and code blocks are left untouched |
-| Zalgo filter | Strip abusive stacks of combining characters from incoming text |
-| Link previews | Improved preview handling, optional warning before opening external links |
-| Translation | Choose the translation provider used by the built-in translator |
+- Right-click to preview a chat. Include or exclude chats from folders using on-device rules for names, usernames, phone numbers, and the latest message.
+- Select a range of messages, choose a theme in Message Shot, then copy or save the image. Use the topic switcher to jump between forum discussions.
+- Drag to reorder the side drawer or proxy list. Hide folder counters, All Chats, stories, similar channels, and unused buttons. Move less frequent actions under More.
+- Forward quickly, repeat with or without a quote, and mention someone by user ID. Record voice and video messages from the attachment menu and enable send confirmations.
+- Show seconds, message IDs, peer IDs, and data center numbers. Customize edited markers, export selected settings to JSON, and review changes before importing.
 
-### Emoji packs
+</details>
 
-Emoji fonts are downloaded on demand instead of being baked into the binary, so
-the installer stays small and you only fetch what you pick:
+<details>
+<summary><strong>Privacy</strong> · Desktop Secret Chats and Streamer Mode</summary>
 
-| Pack | Size |
-|---|---|
-| Apple | ~111 MB |
-| JoyPixels | ~13 MB |
-| Samsung One UI | ~20 MB |
+- Open Secret Chats from the chat list, compare encryption keys, set self-destruct timers, and send encrypted attachments up to 32 MB.
+- On Windows and macOS, turn on Streamer Mode per account from the drawer or tray. It asks the operating system to exclude the main window and child windows from screen capture.
+- The updater checks the Ed25519 V2 signed manifest and verifies the downloaded package before installation.
 
-Each download is checked against a pinned SHA-256 while it streams, so a
-truncated or tampered file never gets installed. You can also point the picker
-at any colour emoji font on disk and import that instead. Telegram Desktop's own
-sets stay where they were, and the built-in set remains the default.
+</details>
 
-### Languages
+<details>
+<summary><strong>Media</strong> · Standalone player and in-window viewer</summary>
 
-English and Simplified Chinese ship with the binary; the rest of Telegram
-Desktop's cloud language packs keep working as usual.
+- Switch to a floating mini player or resize the expanded window from any edge or corner. Cover art, playback controls, and the playlist adapt to the window size.
+- View photos and videos inside the chat window, zoom with the scroll wheel, inspect video covers, and delete downloaded files from the context menu.
+
+</details>
+
+<details>
+<summary><strong>Text</strong> · CJK spacing, translation, and emoji</summary>
+
+- Automatically space Chinese, Japanese, or Korean text next to Latin letters and digits on send, edit, or receipt. The formatter skips `@mentions`, links, email addresses, and code blocks. A separate filter removes stacked combining marks.
+- Choose Telegram, Google, Yandex, or the operating system’s translation service.
+- Download Apple, JoyPixels, or Samsung One UI emoji on demand with SHA-256 verification, or import a local color emoji font.
+
+</details>
+
+<a name="-building-from-source"></a>
+
+## Building from Source
+
+AstraGram uses C++20 and Qt. Expand your platform for prerequisites and build commands.
+
+<details>
+<summary><strong>Windows</strong> — Visual Studio 2026 (MSVC v145) · Python · <code>prebuild.py</code> / <code>build.py</code></summary>
 
 <br>
-
----
-
-## 📦 Download
-
-<sub>[↑ Back to Navigation](#navigation)</sub>
-
-Grab the archive for your platform from the
-**[Releases page](https://github.com/Kindness-Net/AstraGram-Desktop/releases/latest)**:
-
-| Platform | File |
-|---|---|
-| Windows · x64 | `AstraGram-v<version>-win-x64.zip` |
-| Windows · arm64 | `AstraGram-v<version>-win-arm64.zip` |
-| Linux · x64 | `AstraGram-v<version>-linux-x64.zip` |
-| Linux · arm64 | `AstraGram-v<version>-linux-arm64.zip` |
-| macOS · Intel | `AstraGram-v<version>-macos-x64.zip` |
-| macOS · Apple Silicon | `AstraGram-v<version>-macos-arm64.zip` |
-
-The archives are portable — unpack anywhere and run. Releases also carry the
-update packages the built-in updater uses, so an installed copy can upgrade
-itself.
-
-<br>
-
----
-
-## 🛠 Building from Source
-
-<sub>[↑ Back to Navigation](#navigation)</sub>
-
-On Windows, `prebuild.py` compiles the third-party dependencies and
-`build.py` configures and builds the app. Linux and macOS use the platform
-commands below.
-
-### Windows
 
 **Prerequisites**
 
-- Visual Studio 2026 (Community is fine) with the **Desktop development with
-  C++** workload, including the v145 toolset (MSVC 14.52.37025 or later),
-  ATL/MFC headers and CMake.
-- Windows 10 SDK 10.0.26100.0 or later (tick it in the installer if missing).
-- [Python](https://www.python.org/downloads/) 3.10+ and
-  [Git](https://git-scm.com/download/win).
-- About 60 GB of free disk space: roughly 10 GB for dependencies, the rest for
-  build intermediates and output.
+- **Visual Studio 2026** (Community is fine) with **Desktop development with C++**, including the **v145** toolset (`MSVC 14.52.37025` or later), ATL/MFC headers, and CMake.
+- **Windows 10 SDK** `10.0.26100.0` or later.
+- [Python](https://www.python.org/downloads/) 3.10+ and [Git](https://git-scm.com/download/win).
+- ~60 GB free disk space (~10 GB for cached dependencies, the rest for build intermediates and output).
 
 ```bash
 git clone --recursive https://github.com/Kindness-Net/AstraGram-Desktop
 cd AstraGram-Desktop
 
-# One-time: build the third-party stack (~30 stages, cached under build/tmp)
+# One-time: build the third-party dependency stack (cached under build/tmp)
 python scripts/prebuild.py
-python scripts/prebuild.py --list    # see the stage list first
+python scripts/prebuild.py --list    # inspect all dependency stages first
 
-# Build the app
-python scripts/build.py              # Release
+# Build the application
+python scripts/build.py              # Release (default)
 python scripts/build.py --dev        # Debug
-python scripts/build.py --dev --pdb  # Debug with a freshly linked PDB (toggling recompiles everything)
-python scripts/build.py --jobs 8     # fewer parallel jobs, see the memory note
+python scripts/build.py --dev --pdb  # Debug with full PDB (toggling recompiles everything)
+python scripts/build.py --jobs 8     # adjust parallelism (default: 12, range: 1–128)
 ```
 
-Output lands in `build/AstraGram-v<version>-win-x64-{release|dev}/`. Adding
-`--pack` also produces `build/AstraGram-v<version>-win-x64.zip` with just the
-executables; `--clean-pack` clears runtime leftovers (tdata, logs) from the
-output directory first.
+Output lands in `build/AstraGram-v<version>-win-<arch>-{release|dev}/`. Add `--pack` to produce `build/AstraGram-v<version>-win-<arch>.zip`, or `--clean-pack` to clear runtime leftovers (`tdata`, logs) before packing.
 
-Worth knowing:
+- `prebuild.py` only rebuilds stages whose recipes or toolchain inputs change; day-to-day edits only need `build.py`.
+- Public test API credentials are used by default; pass `--api-id` / `--api-hash` to supply your own.
+- The `cmake` submodule is upstream `desktop-app/cmake_helpers`; local patches are applied at configure time by `scripts/build_support/cmake_patch.py`, so Git showing modified content in that submodule is expected.
 
-- `prebuild.py` rebuilds dependencies when their recipes or toolchain inputs
-  change. Day-to-day edits just run `build.py`.
-- Builds use the public test API credentials by default. Pass
-  `--api-id` / `--api-hash` to use your own.
-- The build defaults to 12 parallel jobs and accepts `--jobs 1` through
-  `--jobs 128`. Memory use depends on the files being compiled, other running
-  applications and available commit memory; lower the job count when needed.
-- The `cmake` submodule is upstream `desktop-app/cmake_helpers`; local patches
-  are applied at configure time by `scripts/build_support/cmake_patch.py`, so
-  git reporting "modified content" on that submodule is expected.
+</details>
 
-### Linux (Docker)
+<details>
+<summary><strong>Linux (Docker)</strong> — Rocky Linux 8 container · Qt 6.12.0</summary>
 
-The reference Linux build runs in the same Rocky Linux 8 container as CI, so
-your host distribution does not matter.
+<br>
 
-**Prerequisites**: [Docker Engine](https://docs.docker.com/engine/install/) 20+,
-[Poetry](https://python-poetry.org/docs/#installation), Python 3.8+, and about
-60 GB of free space (the dependency image alone is roughly 20 GB).
+The reference Linux build runs inside the same Rocky Linux 8 container used by CI, independent of your host distribution.
+
+**Prerequisites**: [Docker Engine](https://docs.docker.com/engine/install/) 20+, [Poetry](https://python-poetry.org/docs/#installation), Python 3.8+, and ~60 GB free disk space (~20 GB for the dependency image).
 
 ```bash
 git clone --recursive https://github.com/Kindness-Net/AstraGram-Desktop
@@ -229,10 +173,10 @@ cd AstraGram-Desktop/Telegram/build/docker/centos_env
 poetry install
 DEBUG= LTO= poetry run gen_dockerfile > Dockerfile
 
-# Build the dependency image (first run takes 1-2 hours)
+# Build the dependency image (first run takes ~1–2 hours)
 docker build -t astragram:centos_env .
 
-cd ../../../..   # back to the repository root
+cd ../../../..
 
 docker run --rm \
   -v "$PWD":/usr/src/tdesktop \
@@ -244,17 +188,18 @@ docker run --rm \
   -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627
 ```
 
-The binary lands in `out/Release/AstraGram` inside the mounted volume. Rerun the
-same `docker run` for incremental builds — objects live in the mounted `out/`
-directory, so only what changed is recompiled.
+The binary lands in `out/Release/AstraGram`. Re-run the `docker run` command for incremental rebuilds.
 
-### macOS
+</details>
 
-Dependencies are built natively (Qt 6.12.0, Release) into `Libraries/` next to
-the checkout.
+<details>
+<summary><strong>macOS</strong> — Xcode 14+ · Homebrew · Native Qt 6.12.0</summary>
 
-**Prerequisites**: Xcode 14+, [Homebrew](https://brew.sh), Python 3 (from
-`xcode-select --install`), and about 40 GB of free space.
+<br>
+
+Dependencies are built natively (Qt 6.12.0, Release) into `Libraries/` alongside the checkout.
+
+**Prerequisites**: Xcode 14+, [Homebrew](https://brew.sh), Python 3 (from `xcode-select --install`), and ~40 GB free disk space.
 
 ```bash
 brew install automake libtool meson nasm ninja pkg-config
@@ -263,7 +208,7 @@ sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 git clone --recursive https://github.com/Kindness-Net/AstraGram-Desktop
 cd AstraGram-Desktop
 
-# One-time: build dependencies (drop 'silent' to see all output)
+# One-time: build dependencies (omit 'silent' for verbose output)
 ./Telegram/build/prepare/mac.sh silent
 
 cd Telegram
@@ -275,148 +220,77 @@ cd Telegram
 cmake --build ../out --config Release --parallel
 ```
 
-The bundle lands in `out/Release/AstraGram.app`. As on Windows, dependencies only
-need rebuilding when submodule pointers or `Telegram/build/version` change.
+The bundle lands in `out/Release/AstraGram.app`. Dependencies only need rebuilding when submodule pointers or `Telegram/build/version` change.
 
-<br>
+</details>
 
----
+<details>
+<summary><strong>Project conventions, debug commands, and offline simulation</strong></summary>
 
-## 🤖 AI-Assisted Development
+AstraGram is engineered so both humans and coding assistants can move from a code edit to a visually verified build without leaving the terminal.
 
-<sub>[↑ Back to Navigation](#navigation)</sub>
-
-This repository is set up so an assistant — or a human who would rather not
-click through a debugger — can get from a code change to a verified running
-build without leaving the terminal.
-
-### One specification
-
-[`AGENTS.md`](AGENTS.md) is the first thing to read, and `CLAUDE.md` simply
-imports it. It covers where each kind of change belongs, naming rules, the
-reactive (rpl) and threading conventions, build knowledge, and a review
-checklist. Keeping it accurate is part of every change.
-
-### Skills
-
-`.claude/skills/` and `.codex/skills/` hold byte-identical instruction packages
-that Claude Code, Codex CLI and similar harnesses pick up automatically:
-
-| Skill | What it does |
-|---|---|
-| `app-debug` | Drives a running Debug build: read and write settings, send real messages, take screenshots, click widgets, inject a local session |
-| `upstream-sync` | Checks for new official stable releases, reports what changed in tdesktop and every submodule since the adapted version, and records the new version once adapted |
-| `version-bump` | Updates the app version in its single source file and writes the release notes |
-| `commit` | Atomic, scoped commits with path-by-path staging |
-| `pull-request` | PR structure, review checklist, scope control |
-
-### A debug server inside Debug builds
-
-Debug builds (guarded by `_DEBUG`, absent from Release binaries) listen on
-`127.0.0.1:20100` and accept one-line text commands over TCP. Each connection
-handles one command and replies with `OK` plus an optional payload, or `ERR`
-plus a reason. Structured payloads use JSON.
-
-- **Lifecycle** — start, restart and stop the app from the command line. The
-  build script stops matching project executables before collecting output.
-- **Settings** — list keys, dump everything, read and write any value through
-  the same code path the settings UI uses.
-- **Observation** — screenshot the active window, dump the widget tree,
-  synthesize clicks that travel the real event path.
-- **Diagnostics** — local storage usage, message rendering statistics and
-  update-channel info. Unhandled crashes are written to `crash.log` in the
-  working directory.
-
-### The loop
+- **Single Specification**: Start with [`AGENTS.md`](AGENTS.md) (`CLAUDE.md` imports it directly) for module boundaries, threading rules, build entrypoints, and verification rules.
+- **Synced Skill Packages**: `.codex/skills/` (primary) and `.claude/skills/` (verified mirror) package repeatable agent workflows — `app-debug`, `code-style`, `upstream-sync`, `translation`, `version-bump`, `commit`, `pull-request`, `git-push`, `issue-reply`, and `privacy-review`.
+- **Local-IPC Debug Server & Offline Simulation**: Compiled strictly under `_DEBUG` (absent from Release builds; opens zero TCP ports). Communicates over per-user local IPC — Windows named pipe, Linux abstract Unix socket, or macOS private Unix socket — with LF-delimited UTF-8 JSON and OS peer-PID/UID verification.
 
 ```bash
 python scripts/build.py --dev
-python .claude/skills/app-debug/scripts/cli.py app.start
-python .claude/skills/app-debug/scripts/cli.py settings.set avatarCorners 8
-python .claude/skills/app-debug/scripts/cli.py screenshot.take
-python .claude/skills/app-debug/scripts/cli.py app.stop
+python .codex/skills/app-debug/scripts/cli.py app.start --no-focus --offline --profile simulation + simulation.enter
+python .codex/skills/app-debug/scripts/cli.py settings.set avatarCorners 8 + screenshot.take
+python .codex/skills/app-debug/scripts/cli.py app.stop
 ```
 
-Compile after a change and inspect the resulting interface. Build time
-depends on the changed files and the machine.
+</details>
 
-<br>
+<details>
+<summary><strong>Repository Layout</strong></summary>
 
----
-
-## 📁 Repository Layout
-
-<sub>[↑ Back to Navigation](#navigation)</sub>
-
-```
-scripts/                   prebuild.py, build.py and their support package
+```text
+scripts/                   prebuild.py, build.py, V2 update signing & checks
 Telegram/
-  SourceFiles/extras/         everything this fork adds, one directory per
-                           feature under features/
+  SourceFiles/extras/      AstraGram additions — features/, ui/, data/, debug/, utils/
   SourceFiles/…            upstream Telegram Desktop source
-  lib_ui, lib_tl, codegen  forked submodules; the other lib_* modules are
-                           upstream and treated as read-only
+  lib_ui, lib_tl, codegen  forked submodules (other lib_* modules are upstream read-only)
 .github/
-  upstream.json            the official stable version this fork is
-                           adapted to, and paths the sync report skips
+  assets/                  README illustrations and screenshots
+  upstream.json            adapted official baseline & sync rules
   CHANGELOG.md             release notes for the current version
-  workflows/               release pipeline and version tagging
-AGENTS.md                  the specification (CLAUDE.md imports it)
-.claude/, .codex/          skill packages for AI assistants
+  workflows/               multi-platform build, signing & release pipelines
+AGENTS.md                  unified engineering specification (imported by CLAUDE.md)
+.codex/, .claude/          synced skill packages for AI coding assistants
 ```
 
-<br>
+</details>
+
+## Acknowledgements
+
+- **[re-zero001/AyuGramDesktop](https://github.com/re-zero001/AyuGramDesktop)** — the direct upstream foundation of this repository.
+- **[AyuGram](https://github.com/AyuGram/AyuGramDesktop)** — the AyuGram lineage and customization work.
+- **[Telegram Desktop](https://github.com/telegramdesktop/tdesktop)** — the official cross-platform client powering the family.
+- **[LINUX DO](https://linux.do/)** — the community for ongoing support, feedback, and discussion.
+
+## License
+
+Licensed under [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.html) or later. See [`LICENSE`](LICENSE) for the full text and [`LEGAL`](LEGAL) for third-party notices.
 
 ---
-
-## 📄 License
-
-<sub>[↑ Back to Navigation](#navigation)</sub>
-
-Licensed under [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.html) or
-later, the same as Telegram Desktop and AyuGram. See [`LICENSE`](LICENSE) for
-the full text and [`LEGAL`](LEGAL) for third-party notices.
-
-<br>
-
----
-
-## 🙏 Acknowledgements
-
-<sub>[↑ Back to Navigation](#navigation)</sub>
-
-This fork stands on other people's work:
-
-- **[re-zero001/AyuGramDesktop](https://github.com/re-zero001/AyuGramDesktop)** —
-  the direct upstream of this repository, and the foundation everything here
-  builds on.
-- **[AyuGram](https://github.com/AyuGram/AyuGramDesktop)** — the AyuGram line
-  of forks and its customization work.
-- **[Telegram Desktop](https://github.com/telegramdesktop/tdesktop)** — the
-  official client the whole family is built on.
-- **[LINUX DO](https://linux.do/)** — the community for its support, feedback,
-  and discussion.
-
-<br>
-
----
-
-## 💖 Support
-
-<sub>[↑ Back to Navigation](#navigation)</sub>
-
-If AstraGram is useful to you, you can support its development and help cover
-token costs through Afdian. Donations are optional and never affect access to
-features.
 
 <div align="center">
 
+### Support AstraGram
+
+If AstraGram upgrades your desktop experience, consider leaving a **Star** — it helps more people discover the project.<br>
+You can also support ongoing development and AI token costs via Afdian. Donations are always optional and never gate features.
+
+<br>
+
 <a href="https://github.com/KiritoXDone">
-  <img src="https://avatars.githubusercontent.com/u/58523182?v=4&amp;s=192" width="96" height="96" alt="KiritoXDone">
+  <img src="https://avatars.githubusercontent.com/u/58523182?v=4&amp;s=192" width="84" height="84" alt="KiritoXDone">
 </a>
 
 **[KiritoXDone](https://github.com/KiritoXDone)**
 
-**[Support on Afdian](https://afdian.com/a/KiritoXD)**
+[![Support on Afdian](https://img.shields.io/badge/Support%20on-Afdian-946CE6?style=for-the-badge)](https://afdian.com/a/KiritoXD)
+[![Join Telegram Channel](https://img.shields.io/badge/Telegram-Channel-246BCE?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/MaterialDesign3)
 
 </div>
