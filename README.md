@@ -3,6 +3,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Kindness-Net/AstraGram-Desktop/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Kindness-Net/AstraGram-Desktop?style=flat&amp;label=Release&amp;logo=github&amp;labelColor=162C4B&amp;color=226ACF"></a>
+  <a href="https://github.com/Kindness-Net/AstraGram-Desktop/releases"><img alt="Total release downloads" src="https://img.shields.io/github/downloads/Kindness-Net/AstraGram-Desktop/total?style=flat&amp;label=Downloads&amp;labelColor=162C4B&amp;color=08799C"></a>
+  <a href="LICENSE"><img alt="GNU GPL v3 or later" src="https://img.shields.io/badge/License-GPL--3.0%2B-6553B1?style=flat&amp;labelColor=162C4B"></a>
+  <a href="#star-history"><img alt="GitHub stars and star history" src="https://img.shields.io/github/stars/Kindness-Net/AstraGram-Desktop?style=flat&amp;label=Stars&amp;labelColor=162C4B&amp;color=885517"></a>
+  <a href="https://github.com/Kindness-Net/AstraGram-Desktop/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/Kindness-Net/AstraGram-Desktop?style=flat&amp;label=Forks&amp;labelColor=162C4B&amp;color=276552"></a>
+</p>
+
+<p align="center">
   <strong><a href="https://github.com/Kindness-Net/AstraGram-Desktop/releases/latest">↓ Download</a></strong> ·
   <a href="#interface-preview">Preview</a> ·
   <a href="#astragram-features">Features</a> ·
@@ -261,6 +269,17 @@ AGENTS.md                  unified engineering specification (imported by CLAUDE
 ```
 
 </details>
+
+## Star History
+
+<p align="center">
+  <a href="https://www.star-history.com/?repos=Kindness-Net%2FAstraGram-Desktop&amp;type=date&amp;legend=top-left">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Kindness-Net/AstraGram-Desktop&amp;type=date&amp;theme=dark&amp;legend=top-left">
+      <img alt="GitHub stars over time for AstraGram Desktop" src="https://api.star-history.com/chart?repos=Kindness-Net/AstraGram-Desktop&amp;type=date&amp;theme=light&amp;legend=top-left" width="100%">
+    </picture>
+  </a>
+</p>
 
 ## Acknowledgements
 

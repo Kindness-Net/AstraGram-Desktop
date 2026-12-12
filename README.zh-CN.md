@@ -3,6 +3,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Kindness-Net/AstraGram-Desktop/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/Kindness-Net/AstraGram-Desktop?style=flat&amp;label=Release&amp;logo=github&amp;labelColor=162C4B&amp;color=226ACF"></a>
+  <a href="https://github.com/Kindness-Net/AstraGram-Desktop/releases"><img alt="累计下载量" src="https://img.shields.io/github/downloads/Kindness-Net/AstraGram-Desktop/total?style=flat&amp;label=Downloads&amp;labelColor=162C4B&amp;color=08799C"></a>
+  <a href="LICENSE"><img alt="GNU GPL v3 或更新版本" src="https://img.shields.io/badge/License-GPL--3.0%2B-6553B1?style=flat&amp;labelColor=162C4B"></a>
+  <a href="#star-history"><img alt="GitHub 星标数，查看增长趋势" src="https://img.shields.io/github/stars/Kindness-Net/AstraGram-Desktop?style=flat&amp;label=Stars&amp;labelColor=162C4B&amp;color=885517"></a>
+  <a href="https://github.com/Kindness-Net/AstraGram-Desktop/forks"><img alt="GitHub 复刻数" src="https://img.shields.io/github/forks/Kindness-Net/AstraGram-Desktop?style=flat&amp;label=Forks&amp;labelColor=162C4B&amp;color=276552"></a>
+</p>
+
+<p align="center">
   <strong><a href="https://github.com/Kindness-Net/AstraGram-Desktop/releases/latest">↓ 下载</a></strong> ·
   <a href="#实机预览">实机截图</a> ·
   <a href="#客户端特色">功能</a> ·
@@ -259,6 +267,17 @@ AGENTS.md                  统一项目规范（CLAUDE.md 直接引用）
 ```
 
 </details>
+
+## Star History
+
+<p align="center">
+  <a href="https://www.star-history.com/?repos=Kindness-Net%2FAstraGram-Desktop&amp;type=date&amp;legend=top-left">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Kindness-Net/AstraGram-Desktop&amp;type=date&amp;theme=dark&amp;legend=top-left">
+      <img alt="AstraGram Desktop 的 GitHub 星标增长趋势" src="https://api.star-history.com/chart?repos=Kindness-Net/AstraGram-Desktop&amp;type=date&amp;theme=light&amp;legend=top-left" width="100%">
+    </picture>
+  </a>
+</p>
 
 ## 致谢
 
