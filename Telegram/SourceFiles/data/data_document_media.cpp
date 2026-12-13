@@ -388,7 +388,7 @@ void DocumentMedia::automaticLoad(
 	} else if (!item && !_owner->sticker() && !_owner->isAnimation()) {
 		return;
 	}
-	const auto toCache = _owner->saveToCache();
+	const auto toCache = _owner->saveToCacheOnly();
 	if (!toCache && _owner->forbidsFileSave()) {
 		return;
 	} else if (!toCache && !Core::App().canSaveFileWithoutAskingForPath()) {
@@ -397,12 +397,8 @@ void DocumentMedia::automaticLoad(
 		return;
 	}
 	const auto indata = _owner->filename();
-	const auto filename = toCache
-		? QString()
-		: DocumentFileNameForSave(_owner);
-	const auto shouldLoadFromCloud = (indata.isEmpty()
+	const auto shouldAutoDownload = (indata.isEmpty()
 		|| Core::DetectNameType(indata) != Core::NameType::Executable)
-		&& Core::DetectNameType(filename) != Core::NameType::Executable
 		&& (item
 			? Data::AutoDownload::Should(
 				_owner->session().settings().autoDownload(),
@@ -411,6 +407,18 @@ void DocumentMedia::automaticLoad(
 			: Data::AutoDownload::Should(
 				_owner->session().settings().autoDownload(),
 				_owner));
+	if (!toCache && !shouldAutoDownload && _owner->saveToCache()) {
+		// 非自动下载时不为普通文件从缓存自动重建本地副本。
+		return;
+	}
+	const auto filename = toCache
+		? QString()
+		: DocumentFileNameForSave(_owner);
+	const auto shouldLoadFromCloud = shouldAutoDownload
+		&& (Core::DetectNameType(filename) != Core::NameType::Executable);
+	if (!toCache && !shouldLoadFromCloud && _owner->saveToCache()) {
+		return;
+	}
 	const auto loadFromCloud = shouldLoadFromCloud
 		? LoadFromCloudOrLocal
 		: LoadFromLocalOnly;

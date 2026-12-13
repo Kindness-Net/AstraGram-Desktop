@@ -169,6 +169,13 @@ void FileLoader::finishWithBytes(const QByteArray &data) {
 		Platform::File::PostprocessDownloaded(
 			QFileInfo(_file).absoluteFilePath());
 	}
+	if (!_filename.isEmpty() && _loadSize == _fullSize) {
+		if (const auto key = fileLocationKey()) {
+			_session->local().writeFileLocation(
+				*key,
+				Core::FileLocation(_filename));
+		}
+	}
 	const auto session = _session;
 	_updates.fire_done();
 	session->notifyDownloaderTaskFinished();
@@ -323,7 +330,9 @@ bool FileLoader::checkForOpen() {
 }
 
 void FileLoader::loadLocal(const Storage::Cache::Key &key) {
-	const auto readImage = (_locationType != AudioFileLocation);
+	const auto readImage = (_locationType != AudioFileLocation)
+		&& (_locationType != VideoFileLocation)
+		&& _filename.isEmpty();
 	const auto record = crl::guard(_session, [=, session = _session, origin = fileOrigin(), tag = _cacheTag] {
 		session->mediaCache().track(key, false, origin, tag);
 	});
