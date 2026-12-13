@@ -348,7 +348,7 @@ void OverlayWidget::fillContextMenuActions(
 		addAction(
 			tr::lng_stickers_create_new(tr::now),
 			create,
-			&st::mediaMenuIconStickers);
+			&st::menuIconStickers);
 	}
 	if ((_photo && _photo->hasAttachedStickers())
 		|| (_document && _document->hasAttachedStickers())) {
