@@ -152,7 +152,14 @@ void DocumentSaveClickHandler::SaveAndTrack(
 }
 
 void DocumentSaveClickHandler::onClickImpl() const {
-	SaveAndTrack(context(), document());
+	const auto data = document();
+	// 只改变普通远端附件的下载点击，内部加载沿用默认模式。
+	const auto mode = (data->type == FileDocument
+		&& !data->isTheme()
+		&& !data->hasLocalSource())
+		? Mode::ToFile
+		: Mode::ToCacheOrFile;
+	SaveAndTrack(context(), data, mode);
 }
 
 DocumentCancelClickHandler::DocumentCancelClickHandler(
