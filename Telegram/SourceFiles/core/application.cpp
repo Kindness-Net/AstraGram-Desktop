@@ -1010,16 +1010,13 @@ void Application::startLocalStorage() {
 }
 
 void Application::startEmojiImageLoader() {
-	_emojiImageLoader.with([
-		source = prepareEmojiSourceImages(),
-		large = settings().largeEmoji()
-	](Stickers::EmojiImageLoader &loader) mutable {
-		loader.init(std::move(source), large);
-	});
-
-	settings().largeEmojiChanges(
-	) | rpl::on_next([=](bool large) {
-		if (large) {
+	rpl::combine(
+		settings().largeEmojiValue(),
+		appDeactivatedValue(),
+		rpl::mappers::_1 && !rpl::mappers::_2
+	) | rpl::distinct_until_changed(
+	) | rpl::on_next([=](bool keepLoaded) {
+		if (keepLoaded) {
 			_clearEmojiImageLoaderTimer.cancel();
 		} else {
 			_clearEmojiImageLoaderTimer.callOnce(
@@ -1027,7 +1024,8 @@ void Application::startEmojiImageLoader() {
 		}
 	}, _lifetime);
 
-	Ui::Emoji::Updated(
+	rpl::single(rpl::empty) | rpl::then(
+		Ui::Emoji::Updated()
 	) | rpl::on_next([=] {
 		_emojiImageLoader.with([
 			source = prepareEmojiSourceImages()
