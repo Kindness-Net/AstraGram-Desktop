@@ -264,11 +264,11 @@ void Photo::create(FullMsgId contextId, PeerData *chat) {
 				_parent->delegate()->elementCancelUpload(id);
 			}),
 			contextId));
-	if ((_dataMedia = _data->activeMediaView())) {
-		dataMediaCreated();
-	} else if (_data->inlineThumbnailBytes().isEmpty()
+	// 后台重建消息视图时只预取缩略图，按需持有其他视图共享的原图。
+	if (_data->inlineThumbnailBytes().isEmpty()
 		&& (_data->hasExact(PhotoSize::Small)
-			|| _data->hasExact(PhotoSize::Thumbnail))) {
+			|| _data->hasExact(PhotoSize::Thumbnail))
+		&& !_data->activeMediaView()) {
 		_data->load(PhotoSize::Small, contextId);
 	}
 	if (_spoiler) {
@@ -282,12 +282,6 @@ void Photo::ensureDataMediaCreated() const {
 		return;
 	}
 	_dataMedia = _data->createMediaView();
-	dataMediaCreated();
-}
-
-void Photo::dataMediaCreated() const {
-	Expects(_dataMedia != nullptr);
-
 	if (_data->inlineThumbnailBytes().isEmpty()
 		&& !_dataMedia->image(PhotoSize::Large)
 		&& !_dataMedia->image(PhotoSize::Thumbnail)
@@ -304,7 +298,7 @@ bool Photo::hasHeavyPart() const {
 }
 
 void Photo::unloadHeavyPart() {
-	resetImageTransition();
+	File::unloadHeavyPart();
 	stopAnimation();
 	_dataMedia = nullptr;
 	if (_spoiler) {

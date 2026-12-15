@@ -69,6 +69,12 @@ void File::refreshParentId(not_null<HistoryItem*> realParent) {
 	}
 }
 
+void File::unloadHeavyPart() {
+	// 停止进度回调，避免查询下载状态时重新创建已卸载的媒体。
+	_animation.reset();
+	Media::unloadHeavyPart();
+}
+
 void File::setStatusSize(
 		int64 newSize,
 		int64 fullSize,
@@ -99,9 +105,7 @@ void File::radialAnimationCallback(crl::time now) const {
 	if (!anim::Disabled() || updated) {
 		repaint();
 	}
-	if (!_animation->radial.animating()) {
-		checkAnimationFinished();
-	}
+	checkAnimationFinished();
 }
 
 void File::paintTtlFire(QPainter &p, QRect inner) const {

@@ -2457,7 +2457,7 @@ bool Gif::hasHeavyPart() const {
 }
 
 void Gif::unloadHeavyPart() {
-	resetImageTransition();
+	File::unloadHeavyPart();
 	stopAnimation();
 	_failedStream = nullptr;
 	_dataMedia = nullptr;

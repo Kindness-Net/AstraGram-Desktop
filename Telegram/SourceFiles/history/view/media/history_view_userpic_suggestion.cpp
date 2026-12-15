@@ -102,19 +102,18 @@ void ShowUserpicSuggestion(
 	}
 }
 
-[[nodiscard]] QImage GrabUserpicFrame(base::weak_ptr<Photo> photo) {
-	const auto strong = photo.get();
-	if (!strong || !strong->width() || !strong->height()) {
+[[nodiscard]] QImage GrabUserpicFrame(not_null<Photo*> photo) {
+	if (!photo->width() || !photo->height()) {
 		return {};
 	}
 	const auto ratio = style::DevicePixelRatio();
 	auto frame = QImage(
-		QSize(strong->width(), strong->height()) * ratio,
+		QSize(photo->width(), photo->height()) * ratio,
 		QImage::Format_ARGB32_Premultiplied);
 	frame.fill(Qt::transparent);
 	frame.setDevicePixelRatio(ratio);
 	auto p = QPainter(&frame);
-	strong->paintUserpicFrame(p, QPoint(0, 0), false);
+	photo->paintUserpicFrame(p, QPoint(0, 0), false);
 	p.end();
 	return frame;
 }
@@ -225,28 +224,30 @@ ClickHandlerPtr UserpicSuggestion::createViewLink() {
 		_photo.showPhoto(id);
 	});
 	return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
-		auto frame = GrabUserpicFrame(weak);
-		if (frame.isNull()) {
+		const auto view = weak.get();
+		const auto my = context.other.value<ClickHandlerContext>();
+		const auto controller = my.sessionWindow.get();
+		if (!view || !controller) {
 			return;
 		}
-		const auto my = context.other.value<ClickHandlerContext>();
-		if (const auto controller = my.sessionWindow.get()) {
-			const auto media = photo->activeMediaView();
-			if (media->loaded()) {
-				if (out) {
-					PhotoOpenClickHandler(photo, show, itemId).onClick(
-						context);
-				} else {
-					ShowUserpicSuggestion(
-						controller,
-						media,
-						itemId,
-						peer,
-						ShowSetToastCallback(controller, std::move(frame)));
-				}
-			} else if (!photo->loading()) {
+		if (!view->isReadyForOpen()) {
+			if (!photo->loading()) {
 				PhotoSaveClickHandler(photo, itemId).onClick(context);
 			}
+			return;
+		}
+		if (out) {
+			PhotoOpenClickHandler(photo, show, itemId).onClick(context);
+			return;
+		}
+		auto frame = GrabUserpicFrame(view);
+		if (!frame.isNull()) {
+			ShowUserpicSuggestion(
+				controller,
+				photo->activeMediaView(),
+				itemId,
+				peer,
+				ShowSetToastCallback(controller, std::move(frame)));
 		}
 	});
 }
