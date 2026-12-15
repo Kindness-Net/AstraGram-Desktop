@@ -429,13 +429,18 @@ void MainWindow::stateChangedHook(Qt::WindowState state) {
 	}
 }
 
+bool TouchBarEnabled() {
+	static const auto enabled = !base::options::value<bool>(
+		Window::kOptionDisableTouchbar);
+	return enabled;
+}
+
 void MainWindow::initHook() {
 	_customTitleHeight = 0;
 	if (auto view = reinterpret_cast<NSView*>(winId())) {
 		if (auto window = [view window]) {
 			_private->setNativeWindow(window, view);
-			if (!base::options::lookup<bool>(
-					Window::kOptionDisableTouchbar).value()) {
+			if (TouchBarEnabled()) {
 				_private->initTouchBar(window, &controller());
 			} else {
 				LOG(("Touch Bar was disabled from Experimental Settings."));

@@ -107,6 +107,7 @@ public:
 		Stream &&stream,
 		const AudioMsgId &audioId,
 		FnMut<void(const Information &)> ready,
+		Fn<void()> looped,
 		Fn<void(Error)> error);
 
 	void process(std::vector<FFmpeg::Packet> &&packets);
@@ -175,6 +176,7 @@ private:
 	AudioMsgId _audioId;
 	bool _readTillEnd = false;
 	FnMut<void(const Information &)> _ready;
+	Fn<void()> _looped;
 	Fn<void(Error)> _error;
 	crl::time _pausedTime = kTimeUnknown;
 	crl::time _resumedTime = kTimeUnknown;
@@ -201,6 +203,7 @@ VideoTrackObject::VideoTrackObject(
 	Stream &&stream,
 	const AudioMsgId &audioId,
 	FnMut<void(const Information &)> ready,
+	Fn<void()> looped,
 	Fn<void(Error)> error)
 : _weak(std::move(weak))
 , _options(options)
@@ -208,6 +211,7 @@ VideoTrackObject::VideoTrackObject(
 , _stream(std::move(stream))
 , _audioId(audioId)
 , _ready(std::move(ready))
+, _looped(std::move(looped))
 , _error(std::move(error))
 , _readFramesTimer(_weak, [=] { readFrames(); }) {
 	Expects(_stream.duration > 1);
@@ -361,6 +365,7 @@ bool VideoTrackObject::loopAround() {
 	_frameIndex = 0;
 	_loopingShift += duration;
 	_readTillEnd = false;
+	_looped();
 	return true;
 }
 
@@ -1178,6 +1183,7 @@ VideoTrack::VideoTrack(
 	Stream &&stream,
 	const AudioMsgId &audioId,
 	FnMut<void(const Information &)> ready,
+	Fn<void()> looped,
 	Fn<void(Error)> error)
 : _streamIndex(stream.index)
 , _streamTimeBase(stream.timeBase)
@@ -1191,6 +1197,7 @@ VideoTrack::VideoTrack(
 	std::move(stream),
 	audioId,
 	std::move(ready),
+	std::move(looped),
 	std::move(error)) {
 }
 

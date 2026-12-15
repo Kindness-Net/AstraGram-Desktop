@@ -56,7 +56,9 @@ void OverlayWidget::refreshScreenshotProtection(bool carry) {
 		&& !_embeddedHost
 		&& Platform::ScreenshotProtectionSupported()) {
 		if (isHidden()) {
-			destroyProtectedWindow();
+			if (window()->handle()) {
+				destroyNativeWindow();
+			}
 		} else {
 			_retireProtectedWindow = true;
 			_groupThumbs = nullptr;
@@ -83,22 +85,22 @@ void OverlayWidget::refreshScreenshotProtection(bool carry) {
 	}
 }
 
-void OverlayWidget::destroyProtectedWindow() {
-	// Leaving the top level makes Qt drop the protected frame's texture.
+void OverlayWidget::destroyNativeWindow() {
+	// 暂时脱离顶层窗口，让 Qt 释放最后一帧的纹理。
 	_widget->setParent(nullptr);
 	_widget->setParent(_body);
 	_widget->lower();
 	_titleBugWorkaround->lower();
 	window()->destroy();
+	_retireProtectedWindow = false;
+	_widget->show();
 }
 
 void OverlayWidget::replaceProtectedWindow() {
 	if (!_retireProtectedWindow || _embeddedHost) {
 		return;
 	}
-	destroyProtectedWindow();
-	_retireProtectedWindow = false;
-	_widget->show();
+	destroyNativeWindow();
 	displayFinished(anim::activation::normal);
 }
 
