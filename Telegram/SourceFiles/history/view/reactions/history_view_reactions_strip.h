@@ -61,7 +61,10 @@ public:
 	};
 	void applyList(
 		const std::vector<not_null<const Data::Reaction*>> &list,
-		AddedButton button);
+		AddedButton button,
+		int preloadCount = -1);
+	void preloadMore(int count);
+	void trimPreload(int count);
 
 	void paint(
 		QPainter &p,
@@ -114,6 +117,7 @@ private:
 
 	[[nodiscard]] bool checkIconLoaded(ReactionDocument &entry) const;
 	void loadIcons();
+	void pruneLoadCache();
 	void checkIcons();
 	void paintOne(
 		QPainter &p,
@@ -136,6 +140,7 @@ private:
 	Fn<void()> _update;
 
 	std::vector<ReactionIcons> _icons;
+	int _preloadCount = 0;
 	AddedButton _button = AddedButton::None;
 	base::flat_map<not_null<DocumentData*>, ReactionDocument> _loadCache;
 	std::optional<ReactionIcons> _premiumIcon;
@@ -165,8 +170,8 @@ public:
 
 private:
 	base::flat_map<
-		std::shared_ptr<Data::DocumentMedia>,
-		std::shared_ptr<Ui::AnimatedIcon>> _cache;
+		not_null<DocumentData*>,
+		std::weak_ptr<Ui::AnimatedIcon>> _cache;
 
 };
 

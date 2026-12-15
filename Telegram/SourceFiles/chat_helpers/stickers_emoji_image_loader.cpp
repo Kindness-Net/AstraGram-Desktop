@@ -17,17 +17,6 @@ EmojiImageLoader::EmojiImageLoader(crl::weak_on_queue<EmojiImageLoader> weak)
 : _weak(std::move(weak)) {
 }
 
-void EmojiImageLoader::init(
-		std::shared_ptr<UniversalImages> images,
-		bool largeEnabled) {
-	Expects(images != nullptr);
-
-	_images = std::move(images);
-	if (largeEnabled) {
-		_images->ensureLoaded();
-	}
-}
-
 QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
 	const auto loaded = _images->ensureLoaded();
 	const auto factor = style::DevicePixelRatio();

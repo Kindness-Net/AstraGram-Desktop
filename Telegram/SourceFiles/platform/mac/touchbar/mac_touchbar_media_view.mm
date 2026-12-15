@@ -207,17 +207,20 @@ void SetupMediaViewTouchBar(
 		not_null<Delegate*> controlsDelegate,
 		rpl::producer<Media::Player::TrackState> trackState,
 		rpl::producer<ItemType> display,
-		rpl::producer<bool> fullscreenToggled) {
+		rpl::producer<bool> fullscreenToggled,
+		rpl::lifetime &lifetime) {
 	auto *window = [reinterpret_cast<NSView*>(winId) window];
 	auto *title = Platform::Q2NSString(matchTitle);
-	CustomEnterToCocoaEventLoop([=] {
-		[window setTouchBar:[[[MediaViewTouchBar alloc]
+	CustomEnterToCocoaEventLoop([=, &lifetime] {
+		auto *bar = [[MediaViewTouchBar alloc]
 			init:std::move(controlsDelegate)
 			matchTitle:title
 			trackState:std::move(trackState)
 			display:std::move(display)
-			fullscreenToggled:std::move(fullscreenToggled)
-		] autorelease]];
+			fullscreenToggled:std::move(fullscreenToggled)];
+		[window setTouchBar:bar];
+		// 原生窗口重建后由 handleKeyWindowChanged: 重新挂载。
+		lifetime.add([=] { [bar release]; });
 	});
 }
 

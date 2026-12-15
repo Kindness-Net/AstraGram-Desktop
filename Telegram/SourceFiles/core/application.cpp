@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_last_input.h"
 #include "base/platform/base_platform_info.h"
 #include "base/platform/base_platform_process.h"
+#include "platform/platform_main_window.h"
 #include "platform/platform_specific.h"
 #include "platform/platform_integration.h"
 #include "history/history.h"
@@ -352,7 +353,11 @@ void Application::run() {
 	Ui::Accessible::Init();
 	Ui::InitTextOptions();
 	Ui::StartCachedCorners();
+#ifdef Q_OS_MACOS
+	Ui::Emoji::Init(Platform::TouchBarEnabled());
+#else
 	Ui::Emoji::Init();
+#endif
 	Ui::PreloadTextSpoilerMask(_lifetime);
 	startShortcuts();
 	startEmojiImageLoader();
@@ -1005,16 +1010,13 @@ void Application::startLocalStorage() {
 }
 
 void Application::startEmojiImageLoader() {
-	_emojiImageLoader.with([
-		source = prepareEmojiSourceImages(),
-		large = settings().largeEmoji()
-	](Stickers::EmojiImageLoader &loader) mutable {
-		loader.init(std::move(source), large);
-	});
-
-	settings().largeEmojiChanges(
-	) | rpl::on_next([=](bool large) {
-		if (large) {
+	rpl::combine(
+		settings().largeEmojiValue(),
+		appDeactivatedValue(),
+		rpl::mappers::_1 && !rpl::mappers::_2
+	) | rpl::distinct_until_changed(
+	) | rpl::on_next([=](bool keepLoaded) {
+		if (keepLoaded) {
 			_clearEmojiImageLoaderTimer.cancel();
 		} else {
 			_clearEmojiImageLoaderTimer.callOnce(
@@ -1022,7 +1024,8 @@ void Application::startEmojiImageLoader() {
 		}
 	}, _lifetime);
 
-	Ui::Emoji::Updated(
+	rpl::single(rpl::empty) | rpl::then(
+		Ui::Emoji::Updated()
 	) | rpl::on_next([=] {
 		_emojiImageLoader.with([
 			source = prepareEmojiSourceImages()

@@ -295,11 +295,18 @@ bool Player::fileReady(int headerSize, Stream &&video, Stream &&audio) {
 	if (video.codec) {
 		auto videoOptions = _launchOptions;
 		videoOptions.loop = _launchOptions.loop && !stepping;
+		const auto looped = [=] {
+			crl::on_main(weak, [=] {
+				_videoLoopPending = false;
+				_file->wake();
+			});
+		};
 		_video = std::make_unique<VideoTrack>(
 			videoOptions,
 			std::move(video),
 			_audioId,
 			ready,
+			looped,
 			error);
 	} else if (video.index >= 0) {
 		LOG(("Streaming Error: No codec for video stream %1, mode %2."
@@ -444,6 +451,7 @@ void Player::fileProcessEndOfFile() {
 		crl::on_main(&_sessionGuard, [=] {
 			videoReceivedTill(till);
 		});
+		_videoLoopPending = _options.loop;
 		_video->process(generateEmptyQueue());
 	}
 }
@@ -461,7 +469,8 @@ bool Player::fileReadMore() {
 		_readTillEnd = false;
 		return true;
 	}
-	return !_readTillEnd && !_pauseReading;
+	// 回到片头后允许预读首批包，解码器消费上一轮的片尾标记后再继续。
+	return !_readTillEnd && !_pauseReading && !_videoLoopPending;
 }
 
 void Player::streamReady(Information &&information) {
@@ -852,6 +861,7 @@ void Player::stop(bool stillActive) {
 	_audioFinished = false;
 	_videoFinished = false;
 	_pauseReading = false;
+	_videoLoopPending = false;
 	_readTillEnd = false;
 	_loopingShift = 0;
 	_durationByPackets = 0;
