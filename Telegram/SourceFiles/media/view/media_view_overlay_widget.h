@@ -755,7 +755,7 @@ private:
 	void refreshScreenshotProtection(bool carry);
 	[[nodiscard]] bool contentNeedsScreenshotProtection() const;
 	void applyScreenshotProtection();
-	void destroyProtectedWindow();
+	void destroyNativeWindow();
 	void replaceProtectedWindow();
 
 	bool _opengl = false;

@@ -18,6 +18,7 @@ void SetupMediaViewTouchBar(
 	not_null<Media::View::PlaybackControls::Delegate*> controlsDelegate,
 	rpl::producer<Media::Player::TrackState> trackState,
 	rpl::producer<Media::View::OverlayWidget::TouchBarItemType> display,
-	rpl::producer<bool> fullscreenToggled);
+	rpl::producer<bool> fullscreenToggled,
+	rpl::lifetime &lifetime);
 
 } // namespace TouchBar
