@@ -1,21 +1,29 @@
-- Adapted to official Telegram Desktop 7.5.2
-- Fixed an issue with News in ghost mode that previously reported reads and passive browsing activity even when read reporting was off
-- Fixed an issue with News ad blocking that previously let sponsored posts appear while blocking was enabled
-- Fixed an issue with Save As that previously saved only one file when multiple attachments were selected
-- Fixed an issue with pending outgoing messages that previously displayed them out of send order
-- Fixed an issue with bot profiles that previously showed a different security warning from regular profiles
-- Fixed an issue with Settings that previously showed full-width pages as overlays or left badges misaligned
-- Improved staking dialogs, which now use a consistent close button
-- Improved beta updates, which now support installing the stable release with the same version number
+- Added Font Rendering to Chat Settings on Windows, so you can now preview and choose between the default and four grayscale modes, including one that enhances Chinese character strokes
+- Fixed an issue with small file downloads that previously left files only in the cache and hid the Show in Folder option
+- Fixed an issue with the main window that previously caused black patches to appear when it lost focus
+- Fixed an issue with disabled experimental settings that previously caused opaque blocks to appear on translucent backgrounds
+- Fixed an issue with the Create a New Sticker icon that previously made it hard to see in light media viewer menus
+- Improved window dividers, which now match the theme background when you use the default window material
+- Improved the media viewer on macOS, which now releases graphics memory when you close it
+- Improved video looping, which now limits how much video is buffered ahead of playback
+- Improved chat switching, which now avoids reloading media in chats you have left
+- Improved message reactions, which now load animations as you scroll and release unused animations when you close the panel
+- Improved large emoji, which now load on demand and release unused images when the app is inactive
+- Improved emoji loading on macOS, which now skips extra images for the Touch Bar when its support is disabled
+- Improved theme previews, which now release unused wallpaper images when you apply or cancel a preview
 
 ---
 
-- 适配了官方 Telegram Desktop 7.5.2
-- 修复了隐身模式下关闭已读上报后，资讯仍会上报已读和被动浏览活动的问题
-- 修复了开启广告屏蔽后，资讯仍可能显示赞助帖的问题
-- 修复了多选附件后使用「另存为」只保存一个文件的问题
-- 修复了待发送消息未按发送顺序显示的问题
-- 修复了机器人资料页与普通资料页的安全提醒不一致的问题
-- 修复了设置中全宽页面被显示为浮层或徽标未对齐的问题
-- 对质押对话框进行了改善，统一了关闭按钮
-- 对测试版的更新流程进行了改善，现在可以直接更新到同版本号的正式版
+- 新增了 Windows 字体渲染设置，现在可以在「聊天设置」中预览并选择默认模式或四种灰度模式，其中包括「汉字笔画增强」
+- 修复了下载普通小文件后，文件只保存在缓存中且菜单缺少「在文件夹中显示」选项的问题
+- 修复了主窗口失去焦点时可能出现黑块的问题
+- 修复了实验设置中不可用的选项在半透明背景上显示不透明色块的问题
+- 修复了媒体查看器菜单中的「创建新贴纸」图标在浅色背景下难以辨认的问题
+- 对窗口分隔线进行了改善，使用默认窗口材质时，分隔线颜色现在与主题背景一致
+- 对 macOS 媒体查看器进行了改善，现在会在关闭查看器后释放图形缓冲区占用的内存
+- 对视频循环播放进行了改善，现在会限制提前缓冲的视频数据量
+- 对聊天切换进行了改善，避免在已离开的聊天中重新加载媒体
+- 对消息反应进行了改善，现在会随滚动加载动画，并在关闭面板后释放不再使用的动画
+- 对大表情加载进行了改善，现在会按需加载图片，并在应用转入后台后释放闲置图片
+- 对 macOS 的表情加载进行了改善，关闭 Touch Bar 支持后不再加载专用表情图片
+- 对主题预览进行了改善，现在会在应用或取消预览后释放不再使用的壁纸图片
