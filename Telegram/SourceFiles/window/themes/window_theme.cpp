@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QFileSystemWatcher>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QStyleHints>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #include "platform/win/integration_win.h"
@@ -1212,7 +1213,8 @@ void ChatBackground::saveForRevert() {
 	Expects(started());
 
 	if (!Data::details::IsTestingThemeWallPaper(_paper)
-		&& !Data::details::IsTestingDefaultWallPaper(_paper)) {
+		&& !Data::details::IsTestingDefaultWallPaper(_paper)
+		&& !Data::details::IsTestingEditorWallPaper(_paper)) {
 		_paperForRevert = _paper;
 		_originalForRevert = std::move(_original);
 		_tileForRevert = tile();
@@ -1315,6 +1317,9 @@ void ChatBackground::keepApplied(const Object &object, bool write) {
 			writeNewBackgroundSettings();
 		}
 	}
+	// 日夜切换写回设置时仍需比较 _tileForRevert。
+	_paperForRevert = Data::details::UninitializedWallPaper();
+	_originalForRevert = QImage();
 	_updates.fire({ BackgroundUpdate::Type::ApplyingTheme, tile() });
 }
 
@@ -1347,11 +1352,15 @@ void ChatBackground::writeNewBackgroundSettings() {
 }
 
 void ChatBackground::revert() {
+	const auto paper = std::exchange(
+		_paperForRevert,
+		Data::details::UninitializedWallPaper());
+	auto original = base::take(_originalForRevert);
 	if (Data::details::IsTestingThemeWallPaper(_paper)
 		|| Data::details::IsTestingDefaultWallPaper(_paper)
 		|| Data::details::IsTestingEditorWallPaper(_paper)) {
 		setTile(_tileForRevert);
-		set(_paperForRevert, std::move(_originalForRevert));
+		set(paper, std::move(original));
 	} else {
 		// Apply current background image so that service bg colors are recounted.
 		set(_paper, std::move(_original));
