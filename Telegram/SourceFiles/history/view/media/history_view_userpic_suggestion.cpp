@@ -227,7 +227,7 @@ ClickHandlerPtr UserpicSuggestion::createViewLink() {
 		const auto view = weak.get();
 		const auto my = context.other.value<ClickHandlerContext>();
 		const auto controller = my.sessionWindow.get();
-		if (!view || !controller) {
+		if (!view || !controller || !view->parent()->canReuseMediaView()) {
 			return;
 		}
 		if (!view->isReadyForOpen()) {

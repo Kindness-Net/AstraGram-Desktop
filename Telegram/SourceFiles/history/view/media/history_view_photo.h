@@ -118,6 +118,7 @@ private:
 	void checkAnimation() override;
 
 	void ensureDataMediaCreated() const;
+	void dataMediaCreated() const;
 
 	QSize countOptimalSize() override;
 	QSize countCurrentSize(int newWidth) override;

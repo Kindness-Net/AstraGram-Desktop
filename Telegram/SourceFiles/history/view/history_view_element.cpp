@@ -50,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_service_message.h"
 #include "history/view/history_view_text_helper.h"
 #include "history/history.h"
+#include "history/history_inner_widget.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "iv/iv_cached_media.h"
@@ -3127,6 +3128,12 @@ auto Element::verticalRepaintRange() const -> VerticalRepaintRange {
 		.top = -top,
 		.height = height() + top + bottom
 	};
+}
+
+bool Element::canReuseMediaView() const {
+	// 主聊天关闭后仍会重建消息，独立列表和预览由各自的代理管理。
+	const auto main = history()->delegateMixin();
+	return main->hasCurrent() || (_delegate != main->delegate());
 }
 
 bool Element::hasHeavyPart() const {

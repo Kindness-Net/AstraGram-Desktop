@@ -131,8 +131,11 @@ Sticker::Sticker(
 	) | rpl::on_next([=] {
 		_parent->history()->owner().requestViewRepaint(_parent);
 	}, _lifetime);
-	if ((_dataMedia = _data->activeMediaView())) {
-		dataMediaCreated();
+	if (auto active = _data->activeMediaView()) {
+		if (_parent->canReuseMediaView()) {
+			_dataMedia = std::move(active);
+			dataMediaCreated();
+		}
 	} else {
 		_data->loadThumbnail(parent->data()->fullId());
 		if (hasPremiumEffect()) {
