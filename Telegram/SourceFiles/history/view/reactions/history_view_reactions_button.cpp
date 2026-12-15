@@ -66,6 +66,13 @@ constexpr auto kRefreshListDelay = crl::time(100);
 	return CountMaxSizeWithMargins(st::reactionCornerShadow);
 }
 
+[[nodiscard]] int PreloadCount(int scroll) {
+	const auto step = st::reactionCornerSize.height() + st::reactionCornerSkip;
+	const auto height = st::reactionCornerSize.height()
+		+ st::reactionCornerAddedHeightMax + scroll;
+	return (height + step - 1) / step;
+}
+
 } // namespace
 
 Button::Button(
@@ -451,12 +458,10 @@ void Manager::showButtonDelayed() {
 }
 
 void Manager::applyList(const Data::PossibleItemReactionsRef &reactions) {
-	using Button = Strip::AddedButton;
 	_strip.applyList(
 		reactions.recent,
-		(/*reactions.customAllowed
-			? Button::Expand
-			: */Button::None));
+		Strip::AddedButton::None,
+		PreloadCount(_button ? _button->scroll() : 0));
 	_tagsStrip = reactions.tags;
 }
 
@@ -588,7 +593,11 @@ void Manager::remove(FullMsgId context) {
 }
 
 bool Manager::consumeWheelEvent(not_null<QWheelEvent*> e) {
-	return _button && _button->consumeWheelEvent(e);
+	if (!_button || !_button->consumeWheelEvent(e)) {
+		return false;
+	}
+	_strip.preloadMore(PreloadCount(_button->scroll()));
+	return true;
 }
 
 void Manager::paintButton(

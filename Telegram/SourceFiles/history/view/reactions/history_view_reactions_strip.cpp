@@ -77,7 +77,8 @@ void Strip::invalidateMainReactionImage() {
 
 void Strip::applyList(
 		const std::vector<not_null<const Data::Reaction*>> &list,
-		AddedButton button) {
+		AddedButton button,
+		int preloadCount) {
 	if (_button == button
 		&& ranges::equal(
 			ranges::make_subrange(
@@ -94,6 +95,7 @@ void Strip::applyList(
 	const auto selected = _selectedIcon;
 	setSelected(-1);
 	_icons.clear();
+	_preloadCount = (preloadCount < 0) ? int(list.size()) : preloadCount;
 	for (const auto &reaction : list) {
 		_icons.push_back({
 			.id = reaction->id,
@@ -107,6 +109,16 @@ void Strip::applyList(
 	}
 	setSelected((selected < _icons.size()) ? selected : -1);
 	resolveMainReactionIcon();
+}
+
+void Strip::preloadMore(int count) {
+	if (count <= _preloadCount) {
+		return;
+	}
+	_preloadCount = count;
+	if (!_mainReactionLifetime) {
+		loadIcons();
+	}
 }
 
 void Strip::paint(
@@ -410,7 +422,8 @@ void Strip::loadIcons() {
 		return entry.icon;
 	};
 	auto all = true;
-	for (auto &icon : _icons) {
+	const auto preload = _icons | ranges::views::take(_preloadCount);
+	for (auto &icon : preload) {
 		if (icon.appearAnimation && !icon.appear) {
 			icon.appear = load(icon.appearAnimation);
 			if (!icon.appear) {
@@ -426,7 +439,7 @@ void Strip::loadIcons() {
 	}
 	if (all && !_icons.empty() && _icons.front().selectAnimation) {
 		auto &data = _icons.front().selectAnimation->owner().reactions();
-		for (const auto &icon : _icons) {
+		for (const auto &icon : preload) {
 			data.preloadAnimationsFor(icon.id);
 		}
 	}
