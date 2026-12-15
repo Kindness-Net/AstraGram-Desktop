@@ -130,6 +130,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QGraphicsOpacityEffect>
 
 #ifdef Q_OS_MACOS
+#include "platform/mac/main_window_mac.h"
 #include "platform/mac/touchbar/mac_touchbar_media_view.h"
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 #include <qpa/qplatformbackingstore.h>
@@ -788,14 +789,16 @@ OverlayWidget::OverlayWidget()
 	updateControlsGeometry();
 
 #ifdef Q_OS_MACOS
-	TouchBar::SetupMediaViewTouchBar(
-		_window->winId(),
-		tr::lng_mediaview_title(tr::now),
-		static_cast<PlaybackControls::Delegate*>(this),
-		_touchbarTrackState.events(),
-		_touchbarDisplay.events(),
-		_touchbarFullscreenToggled.events(),
-		lifetime());
+	if (Platform::TouchBarEnabled()) {
+		TouchBar::SetupMediaViewTouchBar(
+			_window->winId(),
+			tr::lng_mediaview_title(tr::now),
+			static_cast<PlaybackControls::Delegate*>(this),
+			_touchbarTrackState.events(),
+			_touchbarDisplay.events(),
+			_touchbarFullscreenToggled.events(),
+			lifetime());
+	}
 #endif // Q_OS_MACOS
 
 	using namespace rpl::mappers;
@@ -3957,7 +3960,6 @@ void OverlayWidget::hide() {
 		}
 		if (const auto rhi = store->handle()->rhi(handle)) {
 			destroyNativeWindow();
-			_widget->show();
 			// 隐藏后没有下一帧来回收 Metal 延迟释放的纹理。
 			rhi->finish();
 		}

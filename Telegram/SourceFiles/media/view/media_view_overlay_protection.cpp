@@ -56,7 +56,9 @@ void OverlayWidget::refreshScreenshotProtection(bool carry) {
 		&& !_embeddedHost
 		&& Platform::ScreenshotProtectionSupported()) {
 		if (isHidden()) {
-			destroyNativeWindow();
+			if (window()->handle()) {
+				destroyNativeWindow();
+			}
 		} else {
 			_retireProtectedWindow = true;
 			_groupThumbs = nullptr;
@@ -90,6 +92,8 @@ void OverlayWidget::destroyNativeWindow() {
 	_widget->lower();
 	_titleBugWorkaround->lower();
 	window()->destroy();
+	_retireProtectedWindow = false;
+	_widget->show();
 }
 
 void OverlayWidget::replaceProtectedWindow() {
@@ -97,8 +101,6 @@ void OverlayWidget::replaceProtectedWindow() {
 		return;
 	}
 	destroyNativeWindow();
-	_retireProtectedWindow = false;
-	_widget->show();
 	displayFinished(anim::activation::normal);
 }
 
