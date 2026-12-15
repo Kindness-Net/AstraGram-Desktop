@@ -37,8 +37,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "mtproto/mtproto_config.h"
 #include "storage/localimageloader.h"
+#include "ui/effects/frame_generator.h"
 #include "ui/image/image_location_factory.h"
-#include "ui/animated_icon.h"
+#include "ui/style/style_core.h"
+
+#include <crl/crl_async.h>
 
 #include "styles/style_chat.h"
 
@@ -820,49 +823,18 @@ QImage Reactions::resolveImageFor(const ReactionId &id) {
 		Assert(i != end(_images));
 	}
 	auto &set = i->second;
-	set.effect = (id.custom() != 0);
-
-	const auto resolve = [&](QImage &image, int size) {
-		const auto factor = style::DevicePixelRatio();
-		const auto frameSize = set.fromSelectAnimation
-			? (size / 2)
-			: size;
-		// Must not be colored to text.
-		image = set.icon->frame(QColor()).scaled(
-			frameSize * factor,
-			frameSize * factor,
-			Qt::IgnoreAspectRatio,
-			Qt::SmoothTransformation);
-		if (set.fromSelectAnimation) {
-			auto result = QImage(
-				size * factor,
-				size * factor,
-				QImage::Format_ARGB32_Premultiplied);
-			result.fill(Qt::transparent);
-
-			auto p = QPainter(&result);
-			p.drawImage(
-				(size - frameSize) * factor / 2,
-				(size - frameSize) * factor / 2,
-				image);
-			p.end();
-
-			std::swap(result, image);
-		}
-		image.setDevicePixelRatio(factor);
-	};
-	if (set.image.isNull() && set.icon) {
-		resolve(
-			set.image,
-			set.effect ? st::effectInfoImage : st::reactionInlineImage);
-		crl::async([icon = std::move(set.icon)]{});
+	if (set.pendingImage.valid()) {
+		set.image = set.pendingImage.get();
 	}
 	return set.image;
 }
 
 void Reactions::resolveReactionImages() {
 	for (auto &[id, set] : _images) {
-		if (set.effect || !set.image.isNull() || set.icon || set.media) {
+		if (set.effect
+			|| !set.image.isNull()
+			|| set.pendingImage.valid()
+			|| set.media) {
 			continue;
 		}
 		const auto i = ranges::find(_available, id, &Reaction::id);
@@ -882,7 +854,10 @@ void Reactions::resolveReactionImages() {
 
 void Reactions::resolveEffectImages() {
 	for (auto &[id, set] : _images) {
-		if (!set.effect || !set.image.isNull() || set.icon || set.media) {
+		if (!set.effect
+			|| !set.image.isNull()
+			|| set.pendingImage.valid()
+			|| set.media) {
 			continue;
 		}
 		const auto i = ranges::find(_effects, id, &Reaction::id);
@@ -909,7 +884,7 @@ void Reactions::loadImage(
 		ImageSet &set,
 		not_null<DocumentData*> document,
 		bool fromSelectAnimation) {
-	if (!set.image.isNull() || set.icon) {
+	if (!set.image.isNull() || set.pendingImage.valid()) {
 		return;
 	} else if (!set.media) {
 		if (!set.effect) {
@@ -919,7 +894,7 @@ void Reactions::loadImage(
 		set.media->checkStickerLarge();
 	}
 	if (set.media->loaded()) {
-		setAnimatedIcon(set);
+		prepareImage(set);
 	} else if (!_imagesLoadLifetime) {
 		document->session().downloaderTaskFinished(
 		) | rpl::on_next([=] {
@@ -948,14 +923,58 @@ void Reactions::generateImage(ImageSet &set, const QString &emoji) {
 	set.image.setDevicePixelRatio(factor);
 }
 
-void Reactions::setAnimatedIcon(ImageSet &set) {
-	const auto size = style::ConvertScale(kSizeForDownscale);
-	set.icon = Ui::MakeAnimatedIcon({
-		.generator = DocumentIconFrameGenerator(set.media),
-		.sizeOverride = QSize(size, size),
-		.colorized = set.media->owner()->emojiUsesTextColor(),
+void Reactions::prepareImage(ImageSet &set) {
+	const auto size = set.effect
+		? st::effectInfoImage
+		: st::reactionInlineImage;
+	const auto frameSize = set.fromSelectAnimation ? (size / 2) : size;
+	const auto factor = style::DevicePixelRatio();
+	const auto renderSize = style::ConvertScale(kSizeForDownscale);
+	// 静态回应只取首帧，生成器在后台渲染完即释放。
+	auto task = std::packaged_task<QImage()>([
+		=,
+		factory = DocumentIconFrameGenerator(set.media),
+		colorized = set.media->owner()->emojiUsesTextColor()
+	]() mutable {
+		const auto generator = factory ? factory() : nullptr;
+		if (!generator) {
+			return QImage();
+		}
+		const auto target = QSize(renderSize, renderSize);
+		auto image = generator->renderNext(QImage(), target).image;
+		if (image.isNull()) {
+			return QImage();
+		}
+		image = image.scaled(
+			target * factor,
+			Qt::IgnoreAspectRatio,
+			Qt::SmoothTransformation);
+		if (colorized) {
+			style::colorizeImage(image, QColor(), &image, {}, {}, true);
+		}
+		image = image.scaled(
+			frameSize * factor,
+			frameSize * factor,
+			Qt::IgnoreAspectRatio,
+			Qt::SmoothTransformation);
+		if (frameSize != size) {
+			auto result = QImage(
+				size * factor,
+				size * factor,
+				QImage::Format_ARGB32_Premultiplied);
+			result.fill(Qt::transparent);
+			auto p = QPainter(&result);
+			const auto skip = (size - frameSize) * factor / 2;
+			p.drawImage(skip, skip, image);
+			p.end();
+			image = std::move(result);
+		}
+		image.setDevicePixelRatio(factor);
+		return image;
 	});
 	set.media = nullptr;
+	set.pendingImage = task.get_future();
+	crl::async(std::move(task));
 }
 
 void Reactions::downloadTaskFinished() {
@@ -964,7 +983,7 @@ void Reactions::downloadTaskFinished() {
 		if (!set.media) {
 			continue;
 		} else if (set.media->loaded()) {
-			setAnimatedIcon(set);
+			prepareImage(set);
 		} else {
 			hasOne = true;
 		}
