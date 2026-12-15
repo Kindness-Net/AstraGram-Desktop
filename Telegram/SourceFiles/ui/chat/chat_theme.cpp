@@ -29,6 +29,7 @@ namespace {
 constexpr auto kCacheBackgroundTimeout = 1 * crl::time(1000);
 constexpr auto kCacheBackgroundFastTimeout = crl::time(200);
 constexpr auto kBackgroundFadeDuration = crl::time(200);
+constexpr auto kAddRotationDoubled = (720 - 45);
 constexpr auto kMinimumTiledSize = 512;
 constexpr auto kMaxSize = 2960;
 constexpr auto kBackgroundAverageSize = 512;
@@ -615,13 +616,7 @@ void ChatTheme::adjust(const style::color &my, const style::colorizer &by) {
 void ChatTheme::setBackground(ChatThemeBackground &&background) {
 	_mutableBackground = std::move(background);
 	_backgroundAverage = CountBackgroundAverage(_mutableBackground);
-	_backgroundState = {};
-	_cachedBackgroundRequest = {};
-	_backgroundNext = {};
-	_backgroundFade.stop();
-	if (_cacheBackgroundTimer) {
-		_cacheBackgroundTimer->cancel();
-	}
+	clearBackgroundState();
 	_repaintBackgroundRequests.fire({});
 }
 
@@ -754,9 +749,15 @@ const BackgroundState &ChatTheme::backgroundState(QSize area) {
 }
 
 void ChatTheme::clearBackgroundState() {
-	_backgroundState = BackgroundState();
+	_backgroundState = {};
 	_cachedBackgroundRequest = {};
+	_backgroundNext = {};
+	// 清空目标尺寸，避免已排队的任务重新填充旧预览。
+	_cacheBackgroundArea = {};
 	_backgroundFade.stop();
+	if (_cacheBackgroundTimer) {
+		_cacheBackgroundTimer->cancel();
+	}
 }
 
 bool ChatTheme::readyForBackgroundRotation() const {
@@ -776,7 +777,6 @@ void ChatTheme::generateNextBackgroundRotation() {
 		|| background().colors.size() < 3) {
 		return;
 	}
-	constexpr auto kAddRotationDoubled = (720 - 45);
 	const auto request = cacheBackgroundRequest(
 		_backgroundState.now.area,
 		kAddRotationDoubled);
@@ -793,9 +793,6 @@ void ChatTheme::generateNextBackgroundRotation() {
 			_backgroundState.now.area,
 			kAddRotationDoubled);
 		if (forRequest == request) {
-			_mutableBackground.gradientRotation
-				= (_mutableBackground.gradientRotation
-					+ kAddRotationDoubled) % 720;
 			_backgroundNext = std::move(result);
 		}
 	});
@@ -961,6 +958,9 @@ rpl::producer<> ChatTheme::repaintBackgroundRequests() const {
 
 void ChatTheme::rotateComplexGradientBackground() {
 	if (!_backgroundFade.animating() && !_backgroundNext.image.isNull()) {
+		_mutableBackground.gradientRotation
+			= (_mutableBackground.gradientRotation
+				+ kAddRotationDoubled) % 720;
 		if (_mutableBackground.gradientForFill.size()
 			== _backgroundNext.gradient.size()) {
 			_mutableBackground.gradientForFill
