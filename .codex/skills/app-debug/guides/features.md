@@ -24,6 +24,10 @@
 `styles` 同时报告界面、消息正文、富消息正文、代码和表格的实际字号、代码行高及界面缩放；数值为缩放后的样式像素。
 附加字体排在现有替换字体之后、系统回退之前，用于比较回退方案；文件路径使用 `E:/...` 形式。
 
+Windows 下在启动进程前设置 `ASTRAGRAM_FONT_RENDERING`，切换模式需重启。未设置或值不识别时沿用现有实验选项；对比系统默认时关闭 `experimental.freetype` 和 `experimental.high-dpi-downscale`。
+候选模式都使用 FreeType 灰度抗锯齿：`gray` 沿用引擎默认微调，`unhinted` 不微调，`vertical` 仅垂直微调，`enhanced` 在垂直微调上增强常规字重的不透明汉字文本段。
+`text.glyphs` 返回的 `styles` 包含正文的 `noSubpixelAntialias`、`hintingPreference`（0 默认、1 无、2 垂直）与 `hanStrokeBoost`。字形参数用这些字段核对，最终像素用 `window.material x y` 采样，布局用 `cache.layout` 对照。
+
 `translate.start <language> <text>` 按当前翻译服务发起请求，返回任务编号。
 官方翻译服务要求真实登录。验证限于已授权账号，文字可能发送到所选翻译服务。
 `translate.clear-cache` 清空应用的翻译缓存。

@@ -29,7 +29,7 @@ description: 调试 AstraGram 开发版，验证页面、控件和业务，维�
 | 加密握手、文字、附件、已读、删除与恢复 | [加密对话](guides/secret_chats.md) |
 | 独立模拟配置、固定场景、样本与对话框 | [模拟模式](guides/simulation.md) |
 | 设置值、主题、设置页面 | [设置](guides/settings.md) |
-| 过滤、文本、翻译、表情包、转发和消息截图 | [定制业务](guides/features.md) |
+| 过滤、文本、字体渲染、翻译、表情包、转发和消息截图 | [定制业务](guides/features.md) |
 | 隐身状态、资讯已读与被动阅读统计 | [隐身模式](guides/ghost.md) |
 | 已删除消息和编辑历史 | [存储](guides/storage.md) |
 
