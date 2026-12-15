@@ -1,6 +1,7 @@
 #ifdef _DEBUG
 #include "extras/debug/commands/settings_registry.h"
 
+#include "extras/extras_font_rendering.h"
 #include "extras/extras_settings.h"
 #include "extras/features/filters/filters_cache_controller.h"
 #include "core/application.h"
@@ -152,6 +153,11 @@ Result setSetting(const QString &key, const QString &raw) {
 	const auto i = entries.find(key);
 	if (i == entries.end()) return Result::Err(u"unknown setting; use settings.keys to list writable keys"_q);
 	const auto current = i->second.get();
+#ifdef Q_OS_WIN
+	if (key == u"experimental.font-rendering"_q && !ExtrasUiSettings::parseFontRendering(raw)) {
+		return Result::Err(u"expected default, gray, unhinted, vertical or enhanced"_q);
+	}
+#endif // Q_OS_WIN
 	auto value = current.is_string() ? Json(raw.toStdString())
 		: Json::parse(raw.toStdString(), nullptr, false);
 	if (value.is_discarded()) return Result::Err(u"invalid JSON value"_q);

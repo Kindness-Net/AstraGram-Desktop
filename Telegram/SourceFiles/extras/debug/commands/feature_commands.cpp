@@ -168,6 +168,8 @@ Result glyphCoverage(const QStringList &args) {
 			{"messageSize", st::messageTextStyle.font->size()},
 			{"messageFamily", messageFont.family()},
 #ifdef Q_OS_WIN
+			{"fontRendering", ExtrasUiSettings::fontRenderingKey(ExtrasUiSettings::fontRendering())},
+			{"fontRenderingOverride", ExtrasUiSettings::fontRenderingOverride().has_value()},
 			{"noSubpixelAntialias", bool(messageFont.styleStrategy() & QFont::NoSubpixelAntialias)},
 			{"hintingPreference", int(messageFont.hintingPreference())},
 			{"hanStrokeBoost", ExtrasUiSettings::fontRendering() == ExtrasUiSettings::FontRendering::Enhanced},

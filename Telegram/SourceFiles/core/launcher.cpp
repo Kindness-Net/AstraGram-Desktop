@@ -19,7 +19,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/version.h"
 #include "extras/extras_font_rendering.h"
 #include "base/concurrent_timer.h"
-#include "base/options.h"
 
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QStandardPaths>
@@ -82,9 +81,12 @@ FilteredCommandLineArguments::FilteredCommandLineArguments(
 	}
 
 #if defined Q_OS_WIN || defined Q_OS_MACOS
+#ifdef Q_OS_WIN
+	const auto rendering = ExtrasUiSettings::fontRendering();
+#endif // Q_OS_WIN
 	const auto useFreeType = OptionFreeType.value()
 #ifdef Q_OS_WIN
-		|| (ExtrasUiSettings::fontRendering() != ExtrasUiSettings::FontRendering::Default)
+		|| (rendering != ExtrasUiSettings::FontRendering::Default)
 #endif // Q_OS_WIN
 		|| OptionHighDpiDownscale.value();
 	if (useFreeType) {

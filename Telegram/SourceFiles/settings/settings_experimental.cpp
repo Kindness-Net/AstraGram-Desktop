@@ -68,6 +68,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QGuiApplication>
 
 // AyuGram includes
+#include "extras/extras_font_rendering.h"
 #include "extras/ui/settings/settings_main.h"
 #include "settings/settings_builder.h"
 
@@ -684,6 +685,9 @@ std::vector<not_null<base::options::details::BasicOption*>> experimentalOptionsF
 	}
 	result.push_back(&base::options::details::Lookup(kOptionFastButtonsMode));
 	result.push_back(&base::options::details::Lookup(Window::kOptionFolderFavoriteLink));
+#ifdef Q_OS_WIN
+	result.push_back(&base::options::details::Lookup(ExtrasUiSettings::kOptionFontRendering));
+#endif // Q_OS_WIN
 	return result;
 }
 #endif

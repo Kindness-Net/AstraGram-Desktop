@@ -9761,6 +9761,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "extras_MessageLocatePinDescription" = "The marker stays 5 pixels beside the bubble. In narrow layouts it switches sides or shrinks to keep the message clear.";
 "extras_MessageLocateKeywords" = "locate highlight focus border bounce marker color";
 
+"extras_FontRendering" = "Font Rendering";
+"extras_FontRenderingGray" = "Grayscale";
+"extras_FontRenderingUnhinted" = "Grayscale, No Hinting";
+"extras_FontRenderingVertical" = "Grayscale, Vertical Hinting";
+"extras_FontRenderingEnhanced" = "Enhanced Han Strokes";
+"extras_FontRenderingPreview" = "Preview only. Changes take effect after you restart the app.";
+"extras_FontRenderingOverride" = "The ASTRAGRAM_FONT_RENDERING environment variable overrides this setting. Clear it and restart the app to use your selection.";
+"extras_FontRenderingSample" = "Morning light  08:30";
+"extras_FontRenderingKeywords" = "font text rendering grayscale hinting antialiasing sharpness strokes freetype";
 "extras_WindowMaterial" = "Window Background";
 "extras_WindowMaterialSearchKeywords" = "window material mica acrylic liquid glass";
 "extras_AutoCheckUpdates" = "Check for updates automatically";

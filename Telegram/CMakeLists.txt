@@ -247,6 +247,8 @@ set(extras_files
         extras/ui/settings/settings_main.h
         extras/ui/settings/settings_other.cpp
         extras/ui/settings/settings_other.h
+        extras/ui/settings/settings_font_rendering.cpp
+        extras/ui/settings/settings_font_rendering.h
         extras/ui/settings/settings_window_material.cpp
         extras/ui/settings/settings_window_material.h
         extras/ui/settings/settings_message_font.cpp

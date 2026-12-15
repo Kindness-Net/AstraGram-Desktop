@@ -24,7 +24,8 @@
 `styles` 同时报告界面、消息正文、富消息正文、代码和表格的实际字号、代码行高及界面缩放；数值为缩放后的样式像素。
 附加字体排在现有替换字体之后、系统回退之前，用于比较回退方案；文件路径使用 `E:/...` 形式。
 
-Windows 下在启动进程前设置 `ASTRAGRAM_FONT_RENDERING`，切换模式需重启。未设置或值不识别时沿用现有实验选项；对比系统默认时关闭 `experimental.freetype` 和 `experimental.high-dpi-downscale`。
+Windows 下用 `page.list 字体渲染` 定位 `chat/font-rendering`。打开后用 `control.click fontRendering/enhanced` 等切换预览，保存并重启后生效。`settings.get experimental.font-rendering` 读取已保存值，`settings.set experimental.font-rendering <模式>` 直接写入。`default` 沿用原有实验选项，对比系统默认时关闭 `experimental.freetype` 和 `experimental.high-dpi-downscale`。
+启动前设置 `ASTRAGRAM_FONT_RENDERING` 可临时覆盖已保存值，支持同样的五个模式名。未设置或值不识别时读取已保存值。`text.glyphs` 的 `styles.fontRendering` 为本次启动模式，`fontRenderingOverride` 表示环境变量覆盖是否生效。
 候选模式都使用 FreeType 灰度抗锯齿：`gray` 沿用引擎默认微调，`unhinted` 不微调，`vertical` 仅垂直微调，`enhanced` 在垂直微调上增强常规字重的不透明汉字文本段。
 `text.glyphs` 返回的 `styles` 包含正文的 `noSubpixelAntialias`、`hintingPreference`（0 默认、1 无、2 垂直）与 `hanStrokeBoost`。字形参数用这些字段核对，最终像素用 `window.material x y` 采样，布局用 `cache.layout` 对照。
 

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_chat.h"
 
 #include "base/platform/base_platform_info.h"
+#include "extras/ui/settings/settings_font_rendering.h"
 #include "extras/ui/settings/settings_window_material.h"
 #include "extras/ui/settings/settings_message_locate.h"
 #include "extras/ui/settings/settings_theme_grid.h"
@@ -818,6 +819,9 @@ void BuildThemeSettingsSection(SectionBuilder &builder) {
 			.icon = { &st::menuIconFont },
 		};
 	});
+#ifdef Q_OS_WIN
+	buildFontRendering(builder);
+#endif // Q_OS_WIN
 	buildWindowMaterial(builder);
 	buildMessageLocate(builder);
 	builder.addSkip(st::settingsCheckboxesSkip);
