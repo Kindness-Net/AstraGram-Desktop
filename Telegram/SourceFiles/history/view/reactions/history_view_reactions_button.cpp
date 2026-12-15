@@ -492,6 +492,10 @@ void Manager::removeStaleButtons() {
 	_buttonHiding.erase(
 		ranges::remove_if(_buttonHiding, &Button::isHidden),
 		end(_buttonHiding));
+	// 淡出和收起动画仍会绘制滚动过的回应。
+	if (_buttonHiding.empty() && (!_button || !_button->scroll())) {
+		_strip.trimPreload(PreloadCount(0));
+	}
 }
 
 void Manager::paint(QPainter &p, const PaintContext &context) {

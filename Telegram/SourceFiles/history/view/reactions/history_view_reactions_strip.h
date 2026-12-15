@@ -64,6 +64,7 @@ public:
 		AddedButton button,
 		int preloadCount = -1);
 	void preloadMore(int count);
+	void trimPreload(int count);
 
 	void paint(
 		QPainter &p,
@@ -116,6 +117,7 @@ private:
 
 	[[nodiscard]] bool checkIconLoaded(ReactionDocument &entry) const;
 	void loadIcons();
+	void pruneLoadCache();
 	void checkIcons();
 	void paintOne(
 		QPainter &p,
@@ -168,8 +170,8 @@ public:
 
 private:
 	base::flat_map<
-		std::shared_ptr<Data::DocumentMedia>,
-		std::shared_ptr<Ui::AnimatedIcon>> _cache;
+		not_null<DocumentData*>,
+		std::weak_ptr<Ui::AnimatedIcon>> _cache;
 
 };
 

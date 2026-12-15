@@ -79,6 +79,7 @@ void Strip::applyList(
 		const std::vector<not_null<const Data::Reaction*>> &list,
 		AddedButton button,
 		int preloadCount) {
+	const auto count = (preloadCount < 0) ? int(list.size()) : preloadCount;
 	if (_button == button
 		&& ranges::equal(
 			ranges::make_subrange(
@@ -90,12 +91,13 @@ void Strip::applyList(
 			ranges::equal_to(),
 			&ReactionIcons::id,
 			&Data::Reaction::id)) {
+		preloadMore(count);
 		return;
 	}
 	const auto selected = _selectedIcon;
 	setSelected(-1);
 	_icons.clear();
-	_preloadCount = (preloadCount < 0) ? int(list.size()) : preloadCount;
+	_preloadCount = count;
 	for (const auto &reaction : list) {
 		_icons.push_back({
 			.id = reaction->id,
@@ -107,6 +109,7 @@ void Strip::applyList(
 	if (_button != AddedButton::None) {
 		_icons.push_back({ .added = _button });
 	}
+	pruneLoadCache();
 	setSelected((selected < _icons.size()) ? selected : -1);
 	resolveMainReactionIcon();
 }
@@ -119,6 +122,18 @@ void Strip::preloadMore(int count) {
 	if (!_mainReactionLifetime) {
 		loadIcons();
 	}
+}
+
+void Strip::trimPreload(int count) {
+	if (count >= _preloadCount) {
+		return;
+	}
+	_preloadCount = count;
+	for (auto &icon : _icons | ranges::views::drop(count)) {
+		icon.appear = icon.select = nullptr;
+		clearStateForHidden(icon);
+	}
+	pruneLoadCache();
 }
 
 void Strip::paint(
@@ -445,6 +460,27 @@ void Strip::loadIcons() {
 	}
 }
 
+void Strip::pruneLoadCache() {
+	const auto preload = _icons | ranges::views::take(_preloadCount);
+	auto pending = false;
+	for (auto i = begin(_loadCache); i != end(_loadCache);) {
+		const auto document = i->first;
+		const auto needed = ranges::any_of(preload, [&](const auto &icon) {
+			return icon.appearAnimation == document
+				|| icon.selectAnimation == document;
+		});
+		if (!needed) {
+			i = _loadCache.erase(i);
+			continue;
+		}
+		pending |= (i->second.media != nullptr);
+		++i;
+	}
+	if (!pending) {
+		_loadCacheLifetime.destroy();
+	}
+}
+
 void Strip::checkIcons() {
 	auto all = true;
 	for (auto &[document, entry] : _loadCache) {
@@ -464,6 +500,8 @@ void Strip::checkIcons() {
 void Strip::resolveMainReactionIcon() {
 	if (_icons.empty() || onlyAddedButton()) {
 		_mainReactionMedia = nullptr;
+		_mainReactionIcon = nullptr;
+		_mainReactionImage = QImage();
 		_mainReactionLifetime.destroy();
 		return;
 	}
@@ -590,16 +628,16 @@ Ui::ImageSubrect Strip::validateEmoji(int frameIndex, float64 scale) {
 
 IconFactory CachedIconFactory::createMethod() {
 	return [=](not_null<Data::DocumentMedia*> media, int size) {
-		const auto owned = media->owner()->createMediaView();
-		const auto i = _cache.find(owned);
-		if (i != end(_cache)) {
-			return i->second;
+		const auto document = media->owner();
+		auto &cached = _cache[document];
+		if (const auto icon = cached.lock()) {
+			return icon;
 		}
 		auto result = DefaultIconFactory(media, size);
 		if (media->loaded()) {
 			// The factory could unload the media in case its cache
 			// file was removed, don't cache a blank icon in that case.
-			_cache.emplace(owned, result);
+			cached = result;
 		}
 		return result;
 	};
