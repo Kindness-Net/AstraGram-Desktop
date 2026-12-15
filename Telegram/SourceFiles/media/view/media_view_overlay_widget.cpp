@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
 #include "base/base_file_utilities.h"
+#include "base/invoke_queued.h"
 #include "base/qt/qt_common_adapters.h"
 #include "base/timer_rpl.h"
 #include "lang/lang_keys.h"
@@ -134,6 +135,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QApplication>
 #include <QtCore/QBuffer>
+#include <QtGui/QBackingStore>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QNativeGestureEvent>
 #include <QtGui/QPainterPathStroker>
@@ -3932,6 +3934,17 @@ void OverlayWidget::hide() {
 	clearBeforeHide();
 	applyHideWindowWorkaround();
 	_window->hide();
+	if constexpr (Platform::IsMac()) {
+		// 避开当前绘制回调，快速重开时保留缓冲。
+		InvokeQueued(_window, [window = _window] {
+			if (!window->isHidden()) {
+				return;
+			}
+			if (const auto store = window->backingStore()) {
+				store->resize(QSize(0, 0));
+			}
+		});
+	}
 	if (Platform::IsWayland()) {
 		if (const auto handle = _window->windowHandle()) {
 			handle->destroy();

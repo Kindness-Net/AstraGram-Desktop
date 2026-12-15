@@ -244,7 +244,6 @@ menuBlueIconEmojiStatus: icon{{ "settings/premium/features/feature_status", ligh
 menuBlueIconEmojiPack: icon{{ "settings/premium/features/feature_emoji_pack", lightButtonFg }};
 menuBlueIconGroupCreate: icon {{ "menu/groups_create", lightButtonFg }};
 
-mediaMenuIconStickers: icon {{ "menu/stickers", mediaviewMenuFg }};
 mediaMenuIconCancel: icon {{ "menu/cancel", mediaviewMenuFg }};
 mediaMenuIconChannel: icon {{ "menu/channel", mediaviewMenuFg }};
 mediaMenuIconShowInChat: icon {{ "menu/show_in_chat", mediaviewMenuFg }};

@@ -183,6 +183,7 @@ public:
 	[[nodiscard]] QString filepath(bool check = false) const;
 
 	void forceToCache(bool force);
+	[[nodiscard]] bool saveToCacheOnly() const;
 	[[nodiscard]] bool saveToCache() const;
 
 	[[nodiscard]] Image *getReplyPreview(

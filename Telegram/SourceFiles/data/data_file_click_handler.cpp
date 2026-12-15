@@ -86,7 +86,8 @@ void DocumentSaveClickHandler::Save(
 		return;
 	}
 
-	const auto toCache = (mode == Mode::ToCacheOrFile && data->saveToCache());
+	const auto toCache = (mode == Mode::ToCacheOrFile
+		&& data->saveToCacheOnly());
 	if (data->forbidsFileSave() && !(toCache && data->isVideoMessage())) {
 		return;
 	}
