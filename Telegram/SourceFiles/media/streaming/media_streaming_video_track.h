@@ -29,6 +29,7 @@ public:
 		Stream &&stream,
 		const AudioMsgId &audioId,
 		FnMut<void(const Information &)> ready,
+		Fn<void()> looped,
 		Fn<void(Error)> error);
 
 	// Thread-safe.
