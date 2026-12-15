@@ -241,8 +241,11 @@ Gif::Gif(
 		createSpoilerLink(_spoiler.get());
 	}
 
-	if ((_dataMedia = _data->activeMediaView())) {
-		dataMediaCreated();
+	if (auto active = _data->activeMediaView()) {
+		if (_parent->canReuseMediaView()) {
+			_dataMedia = std::move(active);
+			dataMediaCreated();
+		}
 	} else if (_videoCover) {
 		if (_videoCover->inlineThumbnailBytes().isEmpty()
 			&& (_videoCover->hasExact(Data::PhotoSize::Small)
@@ -2457,7 +2460,7 @@ bool Gif::hasHeavyPart() const {
 }
 
 void Gif::unloadHeavyPart() {
-	resetImageTransition();
+	File::unloadHeavyPart();
 	stopAnimation();
 	_failedStream = nullptr;
 	_dataMedia = nullptr;

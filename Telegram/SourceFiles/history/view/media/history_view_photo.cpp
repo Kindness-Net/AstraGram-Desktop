@@ -264,8 +264,11 @@ void Photo::create(FullMsgId contextId, PeerData *chat) {
 				_parent->delegate()->elementCancelUpload(id);
 			}),
 			contextId));
-	if ((_dataMedia = _data->activeMediaView())) {
-		dataMediaCreated();
+	if (auto active = _data->activeMediaView()) {
+		if (_parent->canReuseMediaView()) {
+			_dataMedia = std::move(active);
+			dataMediaCreated();
+		}
 	} else if (_data->inlineThumbnailBytes().isEmpty()
 		&& (_data->hasExact(PhotoSize::Small)
 			|| _data->hasExact(PhotoSize::Thumbnail))) {
@@ -304,7 +307,7 @@ bool Photo::hasHeavyPart() const {
 }
 
 void Photo::unloadHeavyPart() {
-	resetImageTransition();
+	File::unloadHeavyPart();
 	stopAnimation();
 	_dataMedia = nullptr;
 	if (_spoiler) {

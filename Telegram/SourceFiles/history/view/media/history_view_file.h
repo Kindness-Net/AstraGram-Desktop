@@ -33,6 +33,7 @@ public:
 	void clickHandlerPressedChanged(const ClickHandlerPtr &p, bool pressed) override;
 
 	void refreshParentId(not_null<HistoryItem*> realParent) override;
+	void unloadHeavyPart() override;
 
 	[[nodiscard]] bool allowsFastShare() const override {
 		return true;

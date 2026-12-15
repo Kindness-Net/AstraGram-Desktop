@@ -1053,7 +1053,7 @@ bool Document::hasHeavyPart() const {
 }
 
 void Document::unloadHeavyPart() {
-	resetImageTransition();
+	File::unloadHeavyPart();
 	_dataMedia = nullptr;
 	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		captioned->caption.unloadPersistentAnimation();

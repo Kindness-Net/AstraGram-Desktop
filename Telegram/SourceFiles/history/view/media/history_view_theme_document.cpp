@@ -526,6 +526,7 @@ bool ThemeDocument::hasHeavyPart() const {
 }
 
 void ThemeDocument::unloadHeavyPart() {
+	File::unloadHeavyPart();
 	_dataMedia = nullptr;
 }
 
