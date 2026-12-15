@@ -1,0 +1,14 @@
+diff --git a/src/plugins/platforms/cocoa/qcocoabackingstore.mm b/src/plugins/platforms/cocoa/qcocoabackingstore.mm
+--- a/src/plugins/platforms/cocoa/qcocoabackingstore.mm
++++ b/src/plugins/platforms/cocoa/qcocoabackingstore.mm
+@@ -88,3 +88,10 @@ void QCALayerBackingStore::resize(const QSize &size, const QRegion &staticContents)
+     m_requestedSize = size;
+     m_staticContents = staticContents;
++    // 隐藏窗口主动清空绘图区时释放整组 IOSurface，保留初始的空槽。
++    if (size.isNull() && !window()->isVisible() && !m_rhiCompositedBuffer
++        && (!m_buffers.back() || !m_buffers.back()->isLocked())) {
++        m_buffers.resize(1);
++        m_buffers.front().reset();
++        m_staticContents = {};
++    }
+ }

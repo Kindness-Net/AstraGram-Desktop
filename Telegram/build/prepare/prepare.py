@@ -6,6 +6,7 @@ os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
 scriptPath = os.path.dirname(os.path.realpath(__file__))
 libjxlPatch = os.path.join(scriptPath, 'patches', 'libjxl-macos-universal.patch')
 qtMacPacPatch = os.path.join(scriptPath, 'patches', 'qt-macos-pac-cleanup.patch')
+QT_MAC_BUFFERS_PATCH = os.path.join(scriptPath, 'patches', 'qt-macos-release-hidden-buffers.patch')
 sys.path.append(scriptPath + '/..')
 import qt_version
 import build_mac
@@ -1678,6 +1679,8 @@ mac:
     find $PWD/../patches/qtbase_$QT -type f -print0 | sort -z | xargs -0 git -C qtbase apply -v
 depends:""" + qtMacPacPatch + """
     git -C qtbase apply """ + '"' + qtMacPacPatch + '"' + """
+depends:""" + QT_MAC_BUFFERS_PATCH + """
+    git -C qtbase apply """ + '"' + QT_MAC_BUFFERS_PATCH + '"' + """
     find $PWD/../patches/qtsvg_$QT -type f -print0 | sort -z | xargs -0 git -C qtsvg apply -v
     sed -i.bak 's/tqtc-//' {qtimageformats,qtsvg}/dependencies.yaml
 
