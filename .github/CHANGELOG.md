@@ -13,6 +13,7 @@
 - Improved theme previews, which now release unused wallpaper images when you apply or cancel a preview
 - Fixed an issue with chat wallpapers on Windows 11 that previously caused the wallpaper to disappear during chat transitions
 - Changed how window backgrounds work on macOS; Mica and Acrylic are now available instead of Liquid Glass
+- Adapted to official Telegram Desktop 7.5.3
 
 ---
 
@@ -31,3 +32,4 @@
 - 对主题预览进行了改善，现在会在应用或取消预览后释放不再使用的壁纸图片
 - 修复了 Windows 11 聊天壁纸的问题，该问题曾导致壁纸在聊天切换时消失
 - 调整了 macOS 窗口背景的行为，现在提供云母和亚克力以替代液态玻璃
+- 适配了官方 Telegram Desktop 7.5.3
