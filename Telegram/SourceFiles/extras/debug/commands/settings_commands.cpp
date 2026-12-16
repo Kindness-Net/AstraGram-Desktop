@@ -159,6 +159,7 @@ Result setSetting(const QString &key, const QString &raw) {
 		return Result::Err(u"expected an integer"_q);
 	}
 	const auto enums = std::map<QString, int>{
+		{u"windowMaterial"_q, int(WindowMaterial::Acrylic)},
 		{u"core.notifyView"_q, 2}, {u"core.notificationsCorner"_q, 4},
 		{u"core.sendSubmitWay"_q, 3}, {u"core.floatPlayerColumn"_q, 2},
 		{u"core.workMode"_q, 2}, {u"core.closeBehavior"_q, 2},
@@ -205,12 +206,6 @@ Result setSetting(const QString &key, const QString &raw) {
 		const auto number = value.get<double>();
 		if (!std::isfinite(number) || number < range->second.first || number > range->second.second) {
 			return Result::Err(u"setting value out of range"_q);
-		}
-	}
-	if (key == u"windowMaterial"_q) {
-		int parsed = 0;
-		if (!readSetting(value, parsed).isEmpty() || parsed < 0 || parsed > 3) {
-			return Result::Err(u"window material must be between 0 and 3"_q);
 		}
 	}
 	if (key == u"messageLocateColor"_q && !raw.isEmpty()

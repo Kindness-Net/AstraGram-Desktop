@@ -217,6 +217,7 @@ Fields customFields() {
 		&S::increaseWebviewHeight, &S::setIncreaseWebviewHeight);
 	addField(fields, "increaseWebviewWidth", settings,
 		&S::increaseWebviewWidth, &S::setIncreaseWebviewWidth);
+	// 旧备份中已移除的材质值 3 由 setWindowMaterial 转为关闭，保留其余设置。
 	addField(fields, "windowMaterial", settings,
 		&S::windowMaterial, &S::setWindowMaterial, 0, 3);
 	addField(fields, "notificationStyle", settings,
