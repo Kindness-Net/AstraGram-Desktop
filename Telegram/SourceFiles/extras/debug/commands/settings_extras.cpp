@@ -163,6 +163,7 @@ void addExtrasSettings(SettingsMap &entries) {
 	addSetting(entries, u"showContactsInDrawer"_q, [&] { return settings.showContactsInDrawer(); }, settings, &ExtrasSettings::setShowContactsInDrawer);
 	addSetting(entries, u"showCallsInDrawer"_q, [&] { return settings.showCallsInDrawer(); }, settings, &ExtrasSettings::setShowCallsInDrawer);
 	addSetting(entries, u"showSavedMessagesInDrawer"_q, [&] { return settings.showSavedMessagesInDrawer(); }, settings, &ExtrasSettings::setShowSavedMessagesInDrawer);
+	addSetting(entries, u"showNewsInDrawer"_q, [&] { return settings.showNewsInDrawer(); }, settings, &ExtrasSettings::setShowNewsInDrawer);
 	addSetting(entries, u"showArchiveInDrawer"_q, [&] { return settings.showArchiveInDrawer(); }, settings, &ExtrasSettings::setShowArchiveInDrawer);
 	addSetting(entries, u"showDonationDetailsInDrawer"_q, [&] { return settings.showDonationDetailsInDrawer(); }, settings, &ExtrasSettings::setShowDonationDetailsInDrawer);
 	addSetting(entries, u"showNightModeToggleInDrawer"_q, [&] { return settings.showNightModeToggleInDrawer(); }, settings, &ExtrasSettings::setShowNightModeToggleInDrawer);

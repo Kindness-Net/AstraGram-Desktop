@@ -745,7 +745,7 @@ void MainMenu::setupMenu() {
 					{})));
 		ExtrasUi::addDrawerIcon(result->entity(), descriptor.icon);
 		ExtrasFeatures::WindowMaterial::watchSurface(result->entity());
-		result->entity()->setProperty("drawerItem", name);
+		result->setProperty("drawerItem", name);
 		result->entity()->setObjectName(u"menu."_q + name);
 		Ui::NewBadge::AddAfterButtonText(
 			result->entity(),
@@ -849,7 +849,10 @@ void MainMenu::setupMenu() {
 		const auto news = addBadgedAction(
 			tr::lng_menu_news(),
 			{ &st::menuIconNews },
-			Api::NewsAvailableValue(session),
+			rpl::combine(
+				Api::NewsAvailableValue(session),
+				settings.showNewsInDrawerValue()
+			) | rpl::map(rpl::mappers::_1 && rpl::mappers::_2),
 			QDate(2026, 12, 3),
 			u"news"_q);
 		news->setClickedCallback([=] {
