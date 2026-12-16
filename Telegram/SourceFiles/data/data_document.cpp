@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif
 
 #include "base/base_file_utilities.h"
-#include "base/options.h"
 #include "boxes/abstract_box.h" // Ui::hideLayer().
 #include "core/application.h"
 #include "core/file_utilities.h"
@@ -36,10 +35,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
-#include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
 #include "media/streaming/media_streaming_loader_local.h"
 #include "media/streaming/media_streaming_loader_mtproto.h"
+#include "media/streaming/media_streaming_reader.h"
 #include "platform/platform_file_utilities.h"
 #include "storage/file_download_mtproto.h"
 #include "storage/file_download_web.h"
@@ -856,11 +855,6 @@ bool DocumentData::isPatternWallPaperPNG() const {
 
 bool DocumentData::isPatternWallPaperSVG() const {
 	return isWallPaper() && hasMimeType(u"application/x-tgwallpattern"_q);
-}
-
-bool DocumentData::isSvgImage() const {
-	return hasMimeType(u"image/svg+xml"_q)
-		|| _filename.endsWith(u".svg"_q, Qt::CaseInsensitive);
 }
 
 bool DocumentData::isPremiumSticker() const {

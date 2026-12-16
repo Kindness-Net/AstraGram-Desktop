@@ -6,15 +6,18 @@
 """
 from __future__ import annotations
 
+import os
+import sys
+
+sys.dont_write_bytecode = True
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+
 import argparse
-import datetime
 import functools
 import json
 import re
 import subprocess
-import sys
 import tempfile
-from dataclasses import dataclass, field
 from pathlib import Path
 
 # 补丁锚点与仓库路径和构建脚本共用，放在 scripts/build_support。
@@ -22,49 +25,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 
 from build_support.cmake_patch import patch_anchors  # noqa: E402
 from build_support.paths import ROOT  # noqa: E402
+from upstream_classify import classify_change, split_diff_by_file  # noqa: E402
 from upstream_releases import Release, parse_releases, pick, select_target  # noqa: E402
+from upstream_report import (  # noqa: E402
+    Entry,
+    Report,
+    ensure_record_file,
+    render_categories_index,
+    render_overview,
+    render_repo_report,
+    resolve_record,
+)
 
 TRACKING = ROOT / ".github" / "upstream.json"
-OUT_DIR = ROOT / "build" / "upstream-sync"
+RECORD_DIR = ROOT / "build" / "record"
 OFFICIAL_URL = "https://github.com/telegramdesktop/tdesktop.git"
-# 官方标签与 AyuGram 自己的发布标签同名，放进独立命名空间避免互相覆盖。
+# 官方标签与本仓库自己的发布标签同名，放进独立命名空间避免互相覆盖。
 TAG_REFS = "refs/upstream-tags/"
 # 本地文件不到官方一半且官方超过这个大小时，按“可能已拆分”提示。
 _SPLIT_MIN_SIZE = 40_000
-
-
-@dataclass
-class Entry:
-    path: str
-    note: str = ""
-    blocks: int = 0
-
-
-@dataclass
-class Report:
-    name: str
-    base: str
-    head: str
-    commits: list[str] = field(default_factory=list)
-    take: list[Entry] = field(default_factory=list)
-    merge: list[Entry] = field(default_factory=list)
-    added: list[Entry] = field(default_factory=list)
-    deleted: list[Entry] = field(default_factory=list)
-    synced: list[Entry] = field(default_factory=list)
-    skipped: list[Entry] = field(default_factory=list)
-    conflicts: list[str] = field(default_factory=list)
-    numstat: dict[str, str] = field(default_factory=dict)
-    how: list[str] = field(default_factory=list)
-    finished: bool = False
-
-    @property
-    def files(self) -> int:
-        return sum(len(items) for items in (
-            self.take, self.merge, self.added, self.deleted, self.synced, self.skipped))
-
-    @property
-    def manual(self) -> int:
-        return sum(1 for entry in self.merge if entry.blocks != 0)
 
 
 def run(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -116,7 +95,7 @@ def load() -> dict:
 
 
 @functools.cache
-def wildcard(key: str) -> re.Pattern:
+def wildcard(key: str) -> re.Pattern[str]:
     tokens = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
     parts = re.split(r"(\*\*/|\*\*|\*|\?)", key)
     return re.compile("".join(tokens.get(part, re.escape(part)) for part in parts))
@@ -144,8 +123,12 @@ def svg_sibling(path: str) -> str | None:
 
 def fetch_releases() -> list[Release]:
     # 直接按官方地址拉取，不依赖远程名，避免把同名远程里的其它仓库当成官方。
+    # 禁止递归抓取子模块，避免本机 fork 子模块去上游地址抓本地提交失败。
     print("Fetching upstream tags...")
-    git("fetch", "--no-tags", "--force", OFFICIAL_URL, f"+refs/tags/v*:{TAG_REFS}v*")
+    git(
+        "fetch", "--no-tags", "--no-recurse-submodules", "--force",
+        OFFICIAL_URL, f"+refs/tags/v*:{TAG_REFS}v*",
+    )
     return releases()
 
 
@@ -228,13 +211,15 @@ def analyze(
         ours: str,
         config: dict,
         exclude: set[str]) -> Report:
-    """按本地状态分类官方改动；exclude 里的路径由调用方单独处理。"""
+    """按本地状态与 6 类维度分类官方改动；exclude 里的路径由调用方单独处理。"""
     skip, notes = config.get("skip", {}), config.get("notes", {})
     deferred, replaced = config.get("deferred", {}), config.get("svgReplaced", {})
     report = Report(name, base, head, commits(cwd, base, head))
     for line in git("diff", "--numstat", "--no-renames", base, head, cwd=cwd).splitlines():
         added, removed, path = line.split("\t", 2)
         report.numstat[path] = f"+{added}/-{removed}"
+    raw_diff = git("diff", "--no-renames", "-U0", base, head, cwd=cwd)
+    diff_by_file = split_diff_by_file(raw_diff)
     old, new, mine = tree(cwd, base), tree(cwd, head), tree(cwd, ours)
     status = git("diff", "--name-status", "--no-renames", base, head, cwd=cwd)
     for line in status.splitlines():
@@ -254,22 +239,33 @@ def analyze(
         postponed = lookup(deferred, full)
         remark = f"暂缓项：{postponed}" if postponed else (lookup(notes, full) or "")
         local, target, origin = mine.get(path), new.get(path), old.get(path)
-        if kind == "D":
-            if local is None:
-                report.synced.append(Entry(path, "本地也已删除"))
-            else:
-                changed = "本地改过" if local[0] != origin[0] else "本地未改"
-                report.deleted.append(Entry(path, "；".join(filter(None, (changed, remark)))))
-        elif local and target and local[0] == target[0]:
+        if kind == "D" and local is None:
+            report.synced.append(Entry(path, "本地也已删除"))
+            continue
+        if kind != "D" and local and target and local[0] == target[0]:
             report.synced.append(Entry(path, "与目标一致"))
+            continue
+
+        classified = classify_change(full, diff_by_file.get(path, ""))
+        cats = classified.categories
+        signals = classified.high_risk_signals
+
+        if kind == "D":
+            changed = "本地改过" if local[0] != origin[0] else "本地未改"
+            note = "；".join(filter(None, (changed, remark)))
+            report.deleted.append(Entry(path, note, categories=cats, signals=signals))
         elif kind == "A" and local is None:
-            report.added.append(Entry(path, remark))
+            report.added.append(Entry(path, remark, categories=cats, signals=signals))
         elif kind == "A":
-            report.merge.append(Entry(path, "双方都新增了这个文件，需要人工处理", -1))
+            report.merge.append(
+                Entry(path, "双方都新增了这个文件，需要人工处理", -1, cats, signals),
+            )
         elif local is None:
-            report.merge.append(Entry(path, "本地已删除，官方有修改，需要人工处理", -1))
+            report.merge.append(
+                Entry(path, "本地已删除，官方有修改，需要人工处理", -1, cats, signals),
+            )
         elif local[0] == origin[0]:
-            report.take.append(Entry(path, remark))
+            report.take.append(Entry(path, remark, categories=cats, signals=signals))
         else:
             blocks, preview = rehearse(cwd, path, base, ours, head)
             note = remark
@@ -278,57 +274,12 @@ def analyze(
                 blocks = -1
             elif blocks < 0:
                 note = "二进制文件，需要人工处理"
-            report.merge.append(Entry(path, note, blocks))
+            report.merge.append(Entry(path, note, blocks, cats, signals))
             if preview:
-                report.conflicts.append(f"{'=' * 70}\n{path}（{blocks} 块）\n{'=' * 70}\n{preview}")
+                report.conflicts.append(
+                    f"{'=' * 70}\n{path}（{blocks} 块）\n{'=' * 70}\n{preview}",
+                )
     return report
-
-
-def label(entry: Entry, numstat: dict[str, str], merging: bool) -> str:
-    parts = [f"`{entry.path}`", numstat.get(entry.path, "")]
-    text = entry.note
-    if merging and not text:
-        text = f"冲突 {entry.blocks} 块" if entry.blocks else "可自动合并"
-    elif merging and entry.blocks > 0:
-        text = f"冲突 {entry.blocks} 块；{text}"
-    return " ".join(filter(None, parts)) + (f"：{text}" if text else "")
-
-
-def render(report: Report) -> str:
-    lines = [
-        f"# {report.name}\n",
-        f"基线 `{report.base[:10]}` → 目标 `{report.head[:10]}`，"
-        f"官方新增 {len(report.commits)} 个提交，改动 {report.files} 个文件。\n",
-    ]
-    if report.how:
-        lines += ["## 处理方式\n", *report.how, ""]
-    if not report.finished:
-        lines += [
-            "| 类别 | 数量 |",
-            "|---|---|",
-            f"| 需要合并（本地改过） | {len(report.merge)}（冲突或人工 {report.manual}） |",
-            f"| 直接采用（本地没改过） | {len(report.take)} |",
-            f"| 官方新增 | {len(report.added)} |",
-            f"| 官方删除 | {len(report.deleted)} |",
-            f"| 已与目标一致 | {len(report.synced)} |",
-            f"| 按 skip 跳过 | {len(report.skipped)} |",
-        ]
-        merge = sorted(report.merge, key=lambda entry: (-(entry.blocks != 0), -entry.blocks, entry.path))
-        sections = (
-            ("需要合并", [label(entry, report.numstat, True) for entry in merge]),
-            ("直接采用", [label(entry, report.numstat, False) for entry in report.take]),
-            ("官方新增", [label(entry, report.numstat, False) for entry in report.added]),
-            ("官方删除", [label(entry, report.numstat, False) for entry in report.deleted]),
-            ("按 skip 跳过", [label(entry, report.numstat, False) for entry in report.skipped]),
-            ("已与目标一致", [label(entry, report.numstat, False) for entry in report.synced]),
-        )
-        for title, items in sections:
-            if items:
-                lines.append(f"\n## {title}（{len(items)}）\n")
-                lines += [f"- {item}" for item in items]
-    lines.append(f"\n## 官方提交（{len(report.commits)}）\n")
-    lines += [f"- {commit}" for commit in report.commits]
-    return "\n".join(lines) + "\n"
 
 
 def write(out: Path, name: str, text: str) -> None:
@@ -342,7 +293,7 @@ def save(out: Path, stem: str, report: Report, cwd: Path) -> None:
             ("added", report.added), ("deleted", report.deleted)):
         write(out, f"{stem}-{kind}.txt", "".join(f"{entry.path}\n" for entry in entries))
     write(out, f"{stem}-conflicts.txt", "\n\n".join(report.conflicts) + "\n")
-    write(out, f"{stem}.md", render(report))
+    write(out, f"{stem}.md", render_repo_report(report))
     diff = run(["diff", "--no-renames", report.base, report.head], cwd).stdout
     (out / f"{stem}.diff").write_bytes(diff)
 
@@ -364,6 +315,12 @@ def fork_branch(cwd: Path) -> str:
     done = run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd)
     branch = done.stdout.decode().strip().removeprefix("origin/")
     return branch or "fork 的默认分支"
+
+
+def current_branch() -> str:
+    done = run(["symbolic-ref", "--short", "HEAD"], ROOT)
+    branch = done.stdout.decode("utf-8", errors="replace").strip()
+    return branch or "HEAD"
 
 
 def check(args: argparse.Namespace) -> int:
@@ -399,7 +356,9 @@ def report(args: argparse.Namespace) -> int:
     if dirty:
         print("Warning: the working tree has uncommitted changes; the report only uses committed HEAD.")
 
-    out = OUT_DIR / f"{base.version}-{head.version}"
+    record_name, record_file, out = resolve_record(
+        RECORD_DIR, head.version, args.record, args.stage,
+    )
     out.mkdir(parents=True, exist_ok=True)
     old, new = submodules(base.commit), submodules(head.commit)
 
@@ -413,7 +372,7 @@ def report(args: argparse.Namespace) -> int:
         "本仓库与官方没有共同的 git 历史，不能 `git merge`，按文件处理：",
         f"- 直接采用与官方新增：`git checkout {short} -- $(cat tdesktop-take.txt tdesktop-added.txt)`",
         f"- 需要合并：`git diff {base.commit[:10]} {short} -- $(cat tdesktop-merge.txt) | git apply -3`，"
-        "冲突对照 `tdesktop-conflicts.txt` 解决；标注需要人工处理的文件单独处理。",
+        "冲突对照 `tdesktop-conflicts.txt` 解决；标注需要人工处理与零冲突复核的文件必须逐项核对。",
         "- 官方删除：逐个决定，跟随时 `git rm <路径>`。",
     ]
     save(out, "tdesktop", tdesktop, ROOT)
@@ -426,7 +385,10 @@ def report(args: argparse.Namespace) -> int:
             unchanged.append(path)
             continue
         if not before or not after:
-            changes.append(f"- `{path}`：" + (f"官方新增，指向 `{after[0][:10]}`（{after[1]}）" if after else "官方已删除"))
+            changes.append(
+                f"- `{path}`："
+                + (f"官方新增，指向 `{after[0][:10]}`（{after[1]}）" if after else "官方已删除"),
+            )
             continue
         if before[1] != after[1]:
             changes.append(f"- `{path}`：官方地址从 {before[1]} 改为 {after[1]}")
@@ -473,50 +435,43 @@ def report(args: argparse.Namespace) -> int:
         for entry in item.merge + item.take + item.added + item.deleted:
             if entry.note and entry.note not in ("本地改过", "本地未改"):
                 flagged.append(f"- {item.name}：`{entry.path}`：{entry.note}")
-    regenerate = f"python .codex/skills/upstream-sync/scripts/upstream.py report --base {base.version} --to {head.version}"
-    lines = [
-        f"# 官方同步报告：{base.version} → {head.version}\n",
-        f"生成于 {datetime.date.today().isoformat()}，按本地已提交的 HEAD "
-        f"`{git('rev-parse', '--short', 'HEAD').strip()}` 计算，工作区未提交的改动不计入。"
-        f"重新生成：`{regenerate}`。\n",
-    ]
-    if dirty:
-        lines.append("> 生成时工作区有未提交的改动，它们没有反映在报告里。\n")
-    lines += [
-        "| 仓库 | 状态 | 新提交 | 改动文件 | 已同步 | 需要合并 | 冲突或人工 | 详情 |",
-        "|---|---|---|---|---|---|---|---|",
-    ]
-    for item, link, state in rows:
-        lines.append(
-            f"| {item.name} | {state} | {len(item.commits)} | {item.files} | "
-            f"{len(item.synced)} | {len(item.merge)} | {item.manual} | [{link}]({link}) |")
-    if flagged:
-        lines += ["\n## 需要留意\n", *flagged]
-    deferred = config.get("deferred", {})
-    if deferred:
-        lines += ["\n## 暂缓事项\n", "以下是此前登记的暂缓项，补上后从 `upstream.json` 的 `deferred` 删除：\n"]
-        lines += [f"- `{path}`：{reason}" for path, reason in deferred.items()]
-    if changes:
-        lines += ["\n## 子模块增删与地址变化\n", *changes]
-    if local_only:
-        lines.append(f"\n本地独有的子模块（官方没有，不参与同步）：{'、'.join(local_only)}")
-    if unchanged:
-        lines.append(f"\n未变化的子模块：{'、'.join(unchanged)}")
-    lines.append("\n## 构建补丁锚点\n")
-    if anchors:
-        lines.append("以下文件里 `scripts/build_support/cmake_patch.py` 依赖的官方原文已经变化，需要更新补丁：")
-        lines += [f"- `{path}`" for path in anchors]
+
+    head_sha = git("rev-parse", "--short", "HEAD").strip()
+    overview = render_overview(
+        base_version=base.version,
+        head_version=head.version,
+        record_name=record_name,
+        head_sha=head_sha,
+        dirty=dirty,
+        rows=rows,
+        flagged=flagged,
+        deferred=config.get("deferred", {}),
+        changes=changes,
+        local_only=local_only,
+        unchanged=unchanged,
+        anchors=anchors,
+    )
+    write(out, "README.md", overview)
+    write(out, "categories.md", render_categories_index(base.version, head.version, rows))
+
+    created = ensure_record_file(
+        record_file=record_file,
+        record_name=record_name,
+        base_version=base.version,
+        head_version=head.version,
+        branch=current_branch(),
+        head_sha=head_sha,
+        dirty=dirty,
+        rows=rows,
+    )
+    rel_out = out.relative_to(ROOT).as_posix()
+    rel_record = record_file.relative_to(ROOT).as_posix()
+    print(f"Report saved to {rel_out}/README.md")
+    print(f"6-category index saved to {rel_out}/categories.md")
+    if created:
+        print(f"Created stage record: {rel_record}")
     else:
-        lines.append("`scripts/build_support/cmake_patch.py` 依赖的官方原文在新版本里都还在。")
-    lines += [
-        "\n## 接下来\n",
-        "1. 阅读各仓库的报告，按用户决定的范围合并；每个仓库的处理方式写在它的报告开头。",
-        "2. 子模块指针或依赖配方有变化时先运行 `python scripts/prebuild.py`，再编译验证。",
-        f"3. 暂时不跟进的改动写进 `upstream.json` 的 `deferred`，然后登记：`python .codex/skills/upstream-sync/scripts/upstream.py done {head.version}`。",
-        f"4. 用 version-bump 把本应用版本改为 {head.version}，按原有 main 发版流程处理。",
-    ]
-    write(out, "README.md", "\n".join(lines) + "\n")
-    print(f"Report saved to {out.relative_to(ROOT).as_posix()}/README.md")
+        print(f"Kept existing stage record: {rel_record}")
     return 0
 
 
@@ -567,9 +522,18 @@ def main() -> int:
     command = sub.add_parser("check", help="查看官方是否有更新版本")
     command.set_defaults(run=check)
 
-    command = sub.add_parser("report", help="生成基线到目标版本之间每个仓库的改动报告")
+    command = sub.add_parser("report", help="在 build/record 中生成 6 类分类同步报告")
     command.add_argument("--to", help="目标版本，默认官方最新 tag，包含测试版")
     command.add_argument("--base", help="基线版本，默认 upstream.json 登记的版本")
+    command.add_argument(
+        "--record",
+        help="显式指定记录名（不含 .md），如 '20261217-7.6.0 版本上游同步适配-1'",
+    )
+    command.add_argument(
+        "--stage",
+        type=int,
+        help="指定阶段序号（>=1）；默认复用同目标版本的最新阶段，无记录时创建阶段 1",
+    )
     command.set_defaults(run=report)
 
     command = sub.add_parser("done", help="适配完成后登记新的官方版本")
@@ -581,6 +545,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.dont_write_bytecode = True
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

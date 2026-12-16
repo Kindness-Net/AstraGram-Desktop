@@ -76,7 +76,11 @@ Type AutoPlayTypeFromDocument(not_null<DocumentData*> document) {
 		Type type) {
 	const auto user = data.bytesLimit(source, type);
 	// 显式允许的会话仍采用启用时的大小限制。
-	return (user > 0) ? user : EnabledDefaults().bytesLimit(source, type);
+	if (user > 0) {
+		return user;
+	}
+	const auto fallback = EnabledDefaults().bytesLimit(source, type);
+	return (fallback > 0) ? fallback : kDefaultMaxSize;
 }
 
 [[nodiscard]] bool ForceAllowed(

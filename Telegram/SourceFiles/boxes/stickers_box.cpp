@@ -205,6 +205,7 @@ private:
 		bool removed = false;
 		int pixWidth = 0;
 		int pixHeight = 0;
+		uint64 thumbnailGeneration = 0;
 		anim::value yShift;
 		std::unique_ptr<Ui::RippleAnimation> ripple;
 		std::unique_ptr<Lottie::SinglePlayer> lottie;
@@ -1167,7 +1168,8 @@ StickersBox::Inner::Row::Row(
 , flagsOverride(flagsOverride)
 , removed(removed)
 , pixWidth(cover.pixWidth)
-, pixHeight(cover.pixHeight) {
+, pixHeight(cover.pixHeight)
+, thumbnailGeneration(set->thumbnailGeneration()) {
 	++set->locked;
 }
 
@@ -1589,6 +1591,11 @@ void StickersBox::Inner::paintRowThumbnail(
 			row->stickerMedia = row->sticker->createMediaView();
 			row->stickerMedia->thumbnailWanted(origin);
 		}
+	}
+	if (row->thumbnailGeneration != row->set->thumbnailGeneration()) {
+		row->thumbnailGeneration = row->set->thumbnailGeneration();
+		row->lottie = nullptr;
+		row->webm = nullptr;
 	}
 	validateAnimation(row);
 	const auto thumb = row->thumbnailMedia

@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_document.h"
 #include "extras/data/media_cache_manager.h"
 #include "main/main_session.h"
-#include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_reader.h"
 
 namespace Data {
@@ -80,6 +79,14 @@ bool PruneDestroyedAndSet(
 	return {};
 }
 
+[[nodiscard]] bool KeepsOnDisk(not_null<DocumentData*> document) {
+	return !document->forbidsFileSave();
+}
+
+[[nodiscard]] bool KeepsOnDisk(not_null<PhotoData*> photo) {
+	return true;
+}
+
 } // namespace
 
 Streaming::Streaming(not_null<Session*> owner)
@@ -126,12 +133,19 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 	if (!loader) {
 		return nullptr;
 	}
-	_owner->session().mediaCache().trackStreaming(
-		loader->baseCacheKey(), loader->size(), origin, category);
+	const auto keepOnDisk = KeepsOnDisk(data);
+	if (keepOnDisk) {
+		_owner->session().mediaCache().trackStreaming(
+			loader->baseCacheKey(), loader->size(), origin, category);
+	}
 	auto result = std::make_shared<Reader>(
 		std::move(loader),
-		&_owner->cacheBigFile(),
-		_owner->session().mediaCache().streamingCallback(origin, category));
+		keepOnDisk ? &_owner->cacheBigFile() : nullptr,
+		keepOnDisk
+			? _owner->session().mediaCache().streamingCallback(
+				origin,
+				category)
+			: Fn<void(Storage::Cache::Key)>());
 	if (!PruneDestroyedAndSet(readers, data, result)) {
 		readers.emplace_or_assign(data, result);
 	}

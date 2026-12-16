@@ -170,8 +170,6 @@ void BalanceInk::refresh() {
 	const auto qrLeft = CardQrRect(cardWidth).x();
 	const auto sign = (_style == BalanceStyle::Minus)
 		? QString(kMinus)
-		: (_style == BalanceStyle::Plus)
-		? u"+"_q
 		: QString();
 	const auto full = exact
 		? (sign + precise.wholeString)

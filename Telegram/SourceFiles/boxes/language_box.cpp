@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
-#include "mainwindow.h"
 #include "platform/platform_translate_provider.h"
 #include "settings/settings_common.h"
 #include "spellcheck/spellcheck_types.h"
@@ -1035,7 +1034,7 @@ void Rows::paintEvent(QPaintEvent *e) {
 }
 
 QAccessible::Role Rows::accessibilityRole() {
-	return QAccessible::List;
+	return QAccessible::Grouping;
 }
 
 Qt::FocusPolicy Rows::accessibilityFocusPolicy() {

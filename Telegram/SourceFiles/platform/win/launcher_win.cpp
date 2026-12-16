@@ -22,7 +22,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <windows.h>
 #include <shellapi.h>
-#include <VersionHelpers.h>
 
 namespace Platform {
 namespace {

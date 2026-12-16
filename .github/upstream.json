@@ -8,7 +8,7 @@
     "svgReplaced：本地已有同名 svg 的 png 图标，官方新增或修改时归入跳过，删除照常列出。",
     "各类规则的键含 * 或 ? 时按通配匹配，* 限一层目录，** 跨任意层；其余键按路径前缀匹配。"
   ],
-  "tdesktop": "7.5.2",
+  "tdesktop": "7.5.3",
   "skip": {
     ".agents/": "官方给 AI 工具的配置，本仓库自己维护一份。",
     ".claude/": "官方给 AI 工具的配置，本仓库自己维护一份。",
@@ -84,7 +84,9 @@
     "Telegram/SourceFiles/tgw/tgw_scroll_lists.cpp": "滚动锚点使用本地实际可见区及物理坐标转换，保留悬浮输入区、底部留白和发送入场滚动。",
     "Telegram/SourceFiles/tgw/tgw_touch_lists.cpp": "新列表触摸命中使用本地消息动画位置，不能改回只按逻辑位置查询。",
     "Telegram/SourceFiles/dialogs/dialogs_inner_widget.cpp": "保留本地 RowsShift 的会话移除动画；官方归档栏展开与收起由 ArchiveSlide 适配，不再叠加 RemovedRowSlide。",
+    "Telegram/SourceFiles/dialogs/dialogs_widget.cpp": "本地点击文件夹切换动画 startChatsFilterCrossFade 与官方 startChatsFilterSlide 共用 _chatsFilterSlideCanvas 和 updateControlsGeometry，两处必须保持一致的父控件与坐标系，官方调整滑动动画或几何布局时必须联动核对。",
     "Telegram/SourceFiles/dialogs/ui/dialogs_bottom_button.*": "本地只使用加载更多按钮，保留窗口材质订阅和背景色，不恢复底部安装更新按钮及其图标。",
+    "Telegram/SourceFiles/window/window_slide_animation.cpp": "保留普通窗口 source-over 合成与原生材质窗口 source 替换的区分，避免 Windows 11 过渡动画擦除聊天壁纸。",
     "Telegram/cmake/telegram_options.cmake": "不恢复官方 -testagent、Release 测试运行器、本地化捕获及 TDESKTOP_BUILD_UPDATE_TESTS 选项，调试继续使用 extras/debug。"
   },
   "deferred": {}
