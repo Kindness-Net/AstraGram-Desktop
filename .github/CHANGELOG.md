@@ -9,6 +9,10 @@
 - Fixed an issue with media viewer translations that previously broke multiline text
 - Fixed an issue with voice recording and self-destructing videos that previously caused muted starts or kept expiring videos in the media cache
 - Improved file, SVG, and Mini App safety, which now disables SVG previews in chats, checks Mini App write access permissions, and warns on vulnerable Linux WebKitGTK versions
+- Added window materials on Linux, so you can now choose Mica or Acrylic when your desktop supports them
+- Added an Acrylic transparency slider, so you can now preview and adjust the effect on Windows 11, macOS, and supported Linux desktops
+- Fixed an issue with Mica on macOS that previously caused the active window to show a solid white background in light mode
+- Fixed an issue with the default window style that previously made the title bar and column dividers hard to see
 
 ---
 
@@ -23,3 +27,7 @@
 - 修复了关于媒体查看器翻译的错误，该问题曾导致多行译文显示异常
 - 修复了关于语音录制和阅后即焚视频的错误，该问题曾导致录音开头静音或将阅后即焚视频留在媒体缓存中
 - 对文件、SVG 和小程序安全性进行了改善，现在会停用聊天中的 SVG 预览、校验小程序写入权限，并在存在漏洞的 Linux WebKitGTK 版本上弹出提醒
+- 新增了 Linux 窗口材质选项，现在可以根据桌面环境的支持情况选择云母或亚克力
+- 新增了亚克力透明度滑块，现在可以在 Windows 11、macOS 和支持亚克力的 Linux 桌面上实时预览和调整透明度
+- 修复了 macOS 浅色模式下启用云母后，前台窗口背景可能变成纯白色的问题
+- 修复了使用默认窗口材质时，标题栏底线和栏间分隔线与背景同色、难以看清的问题
