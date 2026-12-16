@@ -11,13 +11,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_message_reaction_id.h"
 
+#include <future>
+
 namespace Calls {
 class GroupCall;
 } // namespace Calls
-
-namespace Ui {
-class AnimatedIcon;
-} // namespace Ui
 
 namespace Ui::Text {
 class CustomEmoji;
@@ -179,7 +177,7 @@ private:
 	struct ImageSet {
 		QImage image;
 		std::shared_ptr<DocumentMedia> media;
-		std::unique_ptr<Ui::AnimatedIcon> icon;
+		std::future<QImage> pendingImage;
 		bool fromSelectAnimation = false;
 		bool effect = false;
 	};
@@ -253,7 +251,7 @@ private:
 		not_null<DocumentData*> document,
 		bool fromSelectAnimation);
 	void generateImage(ImageSet &set, const QString &emoji);
-	void setAnimatedIcon(ImageSet &set);
+	void prepareImage(ImageSet &set);
 	void resolveReactionImages();
 	void resolveEffectImages();
 	void downloadTaskFinished();

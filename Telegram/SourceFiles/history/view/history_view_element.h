@@ -725,6 +725,7 @@ public:
 	void itemTextUpdated();
 	void blockquoteExpandChanged();
 
+	[[nodiscard]] bool canReuseMediaView() const;
 	virtual void unloadHeavyPart();
 	void checkHeavyPart();
 

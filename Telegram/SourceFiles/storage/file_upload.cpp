@@ -366,7 +366,7 @@ void Uploader::upload(
 			document->setLocation(Core::FileLocation(file->filepath));
 		} else if (!preparing
 			&& !file->content.isEmpty()
-			&& !document->saveToCache()
+			&& !document->saveToCacheOnly()
 			&& !document->forbidsFileSave()
 			&& !document->useStreamingLoader()
 			&& Core::App().canSaveFileWithoutAskingForPath()) {

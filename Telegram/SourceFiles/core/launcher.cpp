@@ -17,8 +17,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/update_checker.h"
 #include "core/sandbox.h"
 #include "core/version.h"
+#include "extras/extras_font_rendering.h"
 #include "base/concurrent_timer.h"
-#include "base/options.h"
 
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QStandardPaths>
@@ -81,7 +81,15 @@ FilteredCommandLineArguments::FilteredCommandLineArguments(
 	}
 
 #if defined Q_OS_WIN || defined Q_OS_MACOS
-	if (OptionFreeType.value() || OptionHighDpiDownscale.value()) {
+#ifdef Q_OS_WIN
+	const auto rendering = ExtrasUiSettings::fontRendering();
+#endif // Q_OS_WIN
+	const auto useFreeType = OptionFreeType.value()
+#ifdef Q_OS_WIN
+		|| (rendering != ExtrasUiSettings::FontRendering::Default)
+#endif // Q_OS_WIN
+		|| OptionHighDpiDownscale.value();
+	if (useFreeType) {
 		pushArgument("-platform");
 #ifdef Q_OS_WIN
 		pushArgument("windows:fontengine=freetype");

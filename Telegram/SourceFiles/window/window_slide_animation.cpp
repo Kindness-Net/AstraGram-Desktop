@@ -6,7 +6,6 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_slide_animation.h"
-#include "base/platform/base_platform_info.h"
 #include "extras/features/window_material/window_material.h"
 #include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
@@ -23,13 +22,9 @@ namespace Window {
 namespace {
 
 [[nodiscard]] QPainter::CompositionMode FrameCompositionMode(QPainter &p) {
-	// Windows 11 整帧替换，避免底层内容参与透明材质叠色。
-	if (Platform::IsWindows11OrGreater()) {
-		return QPainter::CompositionMode_Source;
-	}
+	// 消息列表快照不含父层壁纸，只有系统材质生效时才需要替换透明度。
 	const auto widget = dynamic_cast<const QWidget*>(p.device());
-	// 普通窗口的透明截图保留底色，系统材质保留原有透明度。
-	return widget && ExtrasFeatures::WindowMaterial::isActive(widget)
+	return ExtrasFeatures::WindowMaterial::isActive(widget)
 		? QPainter::CompositionMode_Source
 		: QPainter::CompositionMode_SourceOver;
 }

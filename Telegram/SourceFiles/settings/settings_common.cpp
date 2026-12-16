@@ -569,7 +569,9 @@ object_ptr<Button> CreateButtonWithIcon(
 		rowStyle->padding.setRight(st::settingsCardRowInset);
 		rowStyle->iconLeft = st::settingsCardRowInset;
 		rowStyle->toggleSkip = st::settingsCardRowInset;
-		rowStyle->textBgOver = st::settingsCardBgOver;
+		if (st.textBgOver.get() != st.textBg.get()) {
+			rowStyle->textBgOver = st::settingsCardBgOver;
+		}
 		rowStyle->rightLabel = st::settingsCardSectionButton.rightLabel;
 		if (st.textFg.get() == st::settingsButton.textFg.get()) {
 			rowStyle->textFg = rowStyle->textFgOver = st::settingsCardFg;

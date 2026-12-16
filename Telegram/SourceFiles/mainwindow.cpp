@@ -159,9 +159,9 @@ MainWindow::MainWindow(not_null<Window::Controller*> controller)
 		Ui::ForceFullRepaint(this);
 	}, lifetime());
 
-	// 透明画布不能走跳过不透明子控件的重绘路径，否则清空区域无法补画。
-	setAttribute(Qt::WA_OpaquePaintEvent,
-		!testAttribute(Qt::WA_TranslucentBackground));
+	// RHI 合成与透明画布都会在重绘前清空脏区，主窗口不能走跳过不透明子控件的路径。
+	setAttribute(Qt::WA_NoSystemBackground);
+	setAttribute(Qt::WA_OpaquePaintEvent, false);
 	ExtrasFeatures::WindowMaterial::watchSurface(this);
 }
 

@@ -1082,13 +1082,12 @@ void DocumentData::forceToCache(bool force) {
 	}
 }
 
-bool DocumentData::saveToCache() const {
+bool DocumentData::saveToCacheOnly() const {
 	if (hasLocalSource()) {
 		return true;
 	}
 	return (size < Storage::kMaxFileInMemory)
 		&& ((type == StickerDocument)
-			|| (type == FileDocument)
 			|| (_flags & Flag::ForceToCache)
 			|| isAnimation()
 			|| isVoiceMessage()
@@ -1096,6 +1095,12 @@ bool DocumentData::saveToCache() const {
 			|| isTheme()
 			|| (hasMimeType(u"image/png"_q)
 				&& _filename.startsWith("image_")));
+}
+
+bool DocumentData::saveToCache() const {
+	// 普通小文件正常落盘，同时保留一份缓存用于离线兜底。
+	return saveToCacheOnly()
+		|| ((size < Storage::kMaxFileInMemory) && (type == FileDocument));
 }
 
 void DocumentData::automaticLoadSettingsChanged() {

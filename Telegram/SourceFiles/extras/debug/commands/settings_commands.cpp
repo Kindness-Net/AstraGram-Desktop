@@ -1,6 +1,7 @@
 #ifdef _DEBUG
 #include "extras/debug/commands/settings_registry.h"
 
+#include "extras/extras_font_rendering.h"
 #include "extras/extras_settings.h"
 #include "extras/features/filters/filters_cache_controller.h"
 #include "core/application.h"
@@ -152,6 +153,11 @@ Result setSetting(const QString &key, const QString &raw) {
 	const auto i = entries.find(key);
 	if (i == entries.end()) return Result::Err(u"unknown setting; use settings.keys to list writable keys"_q);
 	const auto current = i->second.get();
+#ifdef Q_OS_WIN
+	if (key == u"experimental.font-rendering"_q && !ExtrasUiSettings::parseFontRendering(raw)) {
+		return Result::Err(u"expected default, gray, unhinted, vertical or enhanced"_q);
+	}
+#endif // Q_OS_WIN
 	auto value = current.is_string() ? Json(raw.toStdString())
 		: Json::parse(raw.toStdString(), nullptr, false);
 	if (value.is_discarded()) return Result::Err(u"invalid JSON value"_q);
@@ -159,6 +165,7 @@ Result setSetting(const QString &key, const QString &raw) {
 		return Result::Err(u"expected an integer"_q);
 	}
 	const auto enums = std::map<QString, int>{
+		{u"windowMaterial"_q, int(WindowMaterial::Acrylic)},
 		{u"core.notifyView"_q, 2}, {u"core.notificationsCorner"_q, 4},
 		{u"core.sendSubmitWay"_q, 3}, {u"core.floatPlayerColumn"_q, 2},
 		{u"core.workMode"_q, 2}, {u"core.closeBehavior"_q, 2},
@@ -205,12 +212,6 @@ Result setSetting(const QString &key, const QString &raw) {
 		const auto number = value.get<double>();
 		if (!std::isfinite(number) || number < range->second.first || number > range->second.second) {
 			return Result::Err(u"setting value out of range"_q);
-		}
-	}
-	if (key == u"windowMaterial"_q) {
-		int parsed = 0;
-		if (!readSetting(value, parsed).isEmpty() || parsed < 0 || parsed > 3) {
-			return Result::Err(u"window material must be between 0 and 3"_q);
 		}
 	}
 	if (key == u"messageLocateColor"_q && !raw.isEmpty()

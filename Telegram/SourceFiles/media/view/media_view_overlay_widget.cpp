@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
 #include "base/base_file_utilities.h"
+#include "base/invoke_queued.h"
 #include "base/qt/qt_common_adapters.h"
 #include "base/timer_rpl.h"
 #include "lang/lang_keys.h"
@@ -129,11 +130,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QGraphicsOpacityEffect>
 
 #ifdef Q_OS_MACOS
+#include "platform/mac/main_window_mac.h"
 #include "platform/mac/touchbar/mac_touchbar_media_view.h"
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#include <qpa/qplatformbackingstore.h>
+#include <rhi/qrhi.h>
+#endif
 #endif // Q_OS_MACOS
 
 #include <QtWidgets/QApplication>
 #include <QtCore/QBuffer>
+#include <QtGui/QBackingStore>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QNativeGestureEvent>
 #include <QtGui/QPainterPathStroker>
@@ -782,13 +789,16 @@ OverlayWidget::OverlayWidget()
 	updateControlsGeometry();
 
 #ifdef Q_OS_MACOS
-	TouchBar::SetupMediaViewTouchBar(
-		_window->winId(),
-		tr::lng_mediaview_title(tr::now),
-		static_cast<PlaybackControls::Delegate*>(this),
-		_touchbarTrackState.events(),
-		_touchbarDisplay.events(),
-		_touchbarFullscreenToggled.events());
+	if (Platform::TouchBarEnabled()) {
+		TouchBar::SetupMediaViewTouchBar(
+			_window->winId(),
+			tr::lng_mediaview_title(tr::now),
+			static_cast<PlaybackControls::Delegate*>(this),
+			_touchbarTrackState.events(),
+			_touchbarDisplay.events(),
+			_touchbarFullscreenToggled.events(),
+			lifetime());
+	}
 #endif // Q_OS_MACOS
 
 	using namespace rpl::mappers;
@@ -3932,6 +3942,30 @@ void OverlayWidget::hide() {
 	clearBeforeHide();
 	applyHideWindowWorkaround();
 	_window->hide();
+#ifdef Q_OS_MACOS
+	// 避开当前绘制回调，快速重开或切换到文章内嵌模式时保留缓冲。
+	InvokeQueued(_widget, [=] {
+		if (_embeddedHost || !_window->isHidden()) {
+			return;
+		}
+		const auto store = _window->backingStore();
+		if (!store) {
+			return;
+		}
+		store->resize(QSize(0, 0));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+		const auto handle = store->window();
+		if (handle->surfaceType() != QSurface::MetalSurface) {
+			return;
+		}
+		if (const auto rhi = store->handle()->rhi(handle)) {
+			destroyNativeWindow();
+			// 隐藏后没有下一帧来回收 Metal 延迟释放的纹理。
+			rhi->finish();
+		}
+#endif
+	});
+#endif // Q_OS_MACOS
 	if (Platform::IsWayland()) {
 		if (const auto handle = _window->windowHandle()) {
 			handle->destroy();

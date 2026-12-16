@@ -1,6 +1,7 @@
 #ifdef _DEBUG
 #include "extras/debug/commands/settings_registry.h"
 
+#include "extras/extras_font_rendering.h"
 #include "extras/extras_settings.h"
 #include "extras/debug/debug_login.h"
 #include "extras/features/auto_space/auto_space.h"
@@ -159,12 +160,20 @@ Result glyphCoverage(const QStringList &args) {
 		if (!family.isEmpty()) families[family.toStdString()] = serialize(list);
 	}
 	const auto missing = ranges.find(QString());
+	const auto &messageFont = st::messageTextStyle.font->f;
 	return Result::Ok(Compact(Json{
 		{"styles", {
 			{"interfaceSize", st::normalFont->size()},
 			{"interfaceFamily", st::normalFont->f.family()},
 			{"messageSize", st::messageTextStyle.font->size()},
-			{"messageFamily", st::messageTextStyle.font->f.family()},
+			{"messageFamily", messageFont.family()},
+#ifdef Q_OS_WIN
+			{"fontRendering", ExtrasUiSettings::fontRenderingKey(ExtrasUiSettings::fontRendering())},
+			{"fontRenderingOverride", ExtrasUiSettings::fontRenderingOverride().has_value()},
+			{"noSubpixelAntialias", bool(messageFont.styleStrategy() & QFont::NoSubpixelAntialias)},
+			{"hintingPreference", int(messageFont.hintingPreference())},
+			{"hanStrokeBoost", ExtrasUiSettings::fontRendering() == ExtrasUiSettings::FontRendering::Enhanced},
+#endif // Q_OS_WIN
 			{"richMessageSize", st::messageMarkdown.body.font->size()},
 			{"richCodeSize", st::messageMarkdown.code.font->size()},
 			{"richCodeLineHeight", st::messageMarkdown.code.lineHeight},
