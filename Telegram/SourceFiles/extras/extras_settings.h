@@ -20,7 +20,6 @@ enum class WindowMaterial {
 	Off = 0,
 	Mica = 1,
 	Acrylic = 2,
-	LiquidGlass = 3,
 };
 
 enum class MessageLocateStyle {
