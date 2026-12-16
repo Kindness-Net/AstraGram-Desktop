@@ -11,6 +11,8 @@
 - Improved large emoji, which now load on demand and release unused images when the app is inactive
 - Improved emoji loading on macOS, which now skips extra images for the Touch Bar when its support is disabled
 - Improved theme previews, which now release unused wallpaper images when you apply or cancel a preview
+- Fixed an issue with chat wallpapers on Windows 11 that previously caused the wallpaper to disappear during chat transitions
+- Changed how window backgrounds work on macOS; Mica and Acrylic are now available instead of Liquid Glass
 
 ---
 
@@ -27,3 +29,5 @@
 - 对大表情加载进行了改善，现在会按需加载图片，并在应用转入后台后释放闲置图片
 - 对 macOS 的表情加载进行了改善，关闭 Touch Bar 支持后不再加载专用表情图片
 - 对主题预览进行了改善，现在会在应用或取消预览后释放不再使用的壁纸图片
+- 修复了 Windows 11 聊天壁纸的问题，该问题曾导致壁纸在聊天切换时消失
+- 调整了 macOS 窗口背景的行为，现在提供云母和亚克力以替代液态玻璃
