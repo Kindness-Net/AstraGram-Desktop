@@ -115,6 +115,7 @@ void addExtrasSettings(SettingsMap &entries) {
 	addSetting(entries, u"increaseWebviewHeight"_q, [&] { return settings.increaseWebviewHeight(); }, settings, &ExtrasSettings::setIncreaseWebviewHeight);
 	addSetting(entries, u"increaseWebviewWidth"_q, [&] { return settings.increaseWebviewWidth(); }, settings, &ExtrasSettings::setIncreaseWebviewWidth);
 	addSetting(entries, u"windowMaterial"_q, [&] { return settings.windowMaterial(); }, settings, &ExtrasSettings::setWindowMaterial);
+	addSetting(entries, u"acrylicTransparency"_q, [&] { return settings.acrylicTransparency(); }, settings, &ExtrasSettings::setAcrylicTransparency);
 	addSetting(entries, u"notificationStyle"_q, [&] { return settings.notificationStyle(); }, settings, &ExtrasSettings::setNotificationStyle);
 	addSetting(entries, u"removeMessageTail"_q, [&] { return settings.removeMessageTail(); }, settings, &ExtrasSettings::setRemoveMessageTail);
 	addSetting(entries, u"disableNotificationsDelay"_q, [&] { return settings.disableNotificationsDelay(); }, settings, &ExtrasSettings::setDisableNotificationsDelay);

@@ -2,6 +2,7 @@
 
 #include "extras/extras_settings.h"
 #include "extras/features/window_material/window_material.h"
+#include "extras/ui/settings/extras_builder.h"
 #include "lang_auto.h"
 #include "settings/settings_builder.h"
 #include "styles/style_layers.h"
@@ -38,13 +39,14 @@ void buildWindowMaterial(Builder::SectionBuilder &builder) {
 	if (modes.size() <= 1) {
 		return;
 	}
+	auto &settings = ExtrasSettings::getInstance();
 	const auto controller = builder.controller();
 	builder.addButton({
 		.id = u"chat/window-material"_q,
 		.altIds = { u"extras/windowMaterial"_q },
 		.title = tr::extras_WindowMaterial(),
 		.icon = { &st::menuIconNewWindow },
-		.label = ExtrasSettings::getInstance().windowMaterialValue()
+		.label = settings.windowMaterialValue()
 			| rpl::map(supportedWindowMaterial)
 			| rpl::map(windowMaterialLabel),
 		.onClick = [=] {
@@ -75,6 +77,30 @@ void buildWindowMaterial(Builder::SectionBuilder &builder) {
 		},
 		.keywords = tr::extras_WindowMaterialSearchKeywords(tr::now).split(' '),
 	});
+#if defined Q_OS_WIN || defined Q_OS_MAC
+	builder.scope([&] {
+		ExtrasBuilder::ExtrasSectionBuilder(builder).addSlider({
+			.id = u"extras/acrylicTransparency"_q,
+			.title = tr::extras_AcrylicTransparency(),
+			.steps = 102,
+			.current = settings.acrylicTransparency(),
+			.indexToValue = [](int index) { return index - 1; },
+			.onChanged = [&settings](int value) {
+				settings.previewAcrylicTransparency(value);
+			},
+			.onFinalChanged = [&settings](int value) {
+				settings.setAcrylicTransparency(value);
+			},
+			.formatLabel = [](int value) {
+				return (value < 0)
+					? tr::lng_settings_angle_backend_auto(tr::now)
+					: QString::number(value) + u'%';
+			},
+		});
+	}, settings.windowMaterialValue() | rpl::map([](WindowMaterial mode) {
+		return mode == WindowMaterial::Acrylic;
+	}));
+#endif
 }
 
 } // namespace Settings

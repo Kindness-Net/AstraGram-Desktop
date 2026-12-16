@@ -220,6 +220,8 @@ Fields customFields() {
 	// 旧备份中已移除的材质值 3 由 setWindowMaterial 转为关闭，保留其余设置。
 	addField(fields, "windowMaterial", settings,
 		&S::windowMaterial, &S::setWindowMaterial, 0, 3);
+	addField(fields, "acrylicTransparency", settings,
+		&S::acrylicTransparency, &S::setAcrylicTransparency, -1, 100);
 	addField(fields, "notificationStyle", settings,
 		&S::notificationStyle, &S::setNotificationStyle, 0, 1);
 	addField(fields, "removeMessageTail", settings,

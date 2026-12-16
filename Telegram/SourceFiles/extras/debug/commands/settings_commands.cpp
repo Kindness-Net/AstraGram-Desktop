@@ -184,6 +184,7 @@ Result setSetting(const QString &key, const QString &raw) {
 		{u"messageFontSize"_q, {ExtrasUiSettings::kMinMessageFontSize, ExtrasUiSettings::kMaxMessageFontSize}},
 		{u"wideMultiplier"_q, {0.5, 4.0}},
 		{u"messageStickerScale"_q, {0.5, 1.6}},
+		{u"acrylicTransparency"_q, {-1, 100}},
 		{u"messageLocateStyle"_q, {0, 1}},
 		{u"messageLocateDuration"_q, {800, 4000}},
 		{u"messageLocateStroke"_q, {1, 4}},

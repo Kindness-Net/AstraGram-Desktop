@@ -6,6 +6,7 @@
 #include "ui/controls/jump_down_button.h"
 #include "ui/gl/gl_surface.h"
 #include "ui/layers/layer_widget.h"
+#include "rpl/filter.h"
 #include "rpl/map.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
@@ -114,6 +115,13 @@ private:
 	bool _updating = false;
 };
 
+[[nodiscard]] auto acrylicTransparencyChanges(not_null<QWidget*> window) {
+	return ExtrasSettings::getInstance().acrylicTransparencyChanges(
+	) | rpl::filter([=] {
+		return window->property(kModeProperty).toInt() == int(::WindowMaterial::Acrylic);
+	});
+}
+
 class Controller final : public QObject {
 public:
 	explicit Controller(not_null<Ui::RpWindow*> window)
@@ -123,6 +131,9 @@ public:
 		_window->installEventFilter(this);
 		ExtrasSettings::getInstance().windowMaterialValue(
 		) | rpl::on_next([=] { refresh(); }, _window->lifetime());
+		acrylicTransparencyChanges(_window) | rpl::on_next([=] {
+			_window->update();
+		}, _window->lifetime());
 		style::PaletteChanged(
 		) | rpl::on_next([=] { refresh(true); }, _window->lifetime());
 		_window->paintRequest(
@@ -234,6 +245,9 @@ public:
 		_panel->installEventFilter(this);
 		ExtrasSettings::getInstance().windowMaterialValue(
 		) | rpl::on_next([=] { refresh(); }, _panel->lifetime());
+		acrylicTransparencyChanges(_panel) | rpl::on_next([=] {
+			_panel->setSystemBackdrop(true, rootTintColor(_panel.get()));
+		}, _panel->lifetime());
 		style::PaletteChanged(
 		) | rpl::on_next([=] { refresh(true); }, _panel->lifetime());
 		_timer.setInterval(1500);
@@ -290,6 +304,9 @@ public:
 		_menu->installEventFilter(this);
 		ExtrasSettings::getInstance().windowMaterialValue(
 		) | rpl::on_next([=] { settingsChanged(); }, _menu->lifetime());
+		acrylicTransparencyChanges(_menu) | rpl::on_next([=] {
+			_menu->setSystemBackdrop(true, rootTintColor(_menu.get()));
+		}, _menu->lifetime());
 		style::PaletteChanged(
 		) | rpl::on_next([=] { settingsChanged(); }, _menu->lifetime());
 	}
@@ -449,12 +466,19 @@ QColor rootTintColor(not_null<const QWidget*> widget) {
 		return QColor(Qt::transparent);
 	}
 	// 根部只叠加一次中性色，以保证正文对比度。
-	if (!Window::Theme::IsNightMode()) {
-		return QColor(255, 255, 255, 153);
+	auto color = QColor(255, 255, 255, 153);
+	if (Window::Theme::IsNightMode()) {
+		color = dynamic_cast<const Ui::PopupMenu*>(widget->window())
+			? QColor(0, 0, 0, 153)
+			: QColor(27, 27, 27, 179);
 	}
-	return dynamic_cast<const Ui::PopupMenu*>(widget->window())
-		? QColor(0, 0, 0, 153)
-		: QColor(27, 27, 27, 179);
+#if defined Q_OS_WIN || defined Q_OS_MAC
+	const auto transparency = ExtrasSettings::getInstance().acrylicTransparency();
+	if (transparency >= 0) {
+		color.setAlpha(qRound((100 - transparency) * 255. / 100));
+	}
+#endif
+	return color;
 }
 
 QColor cardColor(const QWidget *widget, QColor opaque) {
