@@ -98,7 +98,7 @@ def resolve_record(
     if stage is not None and stage < 1:
         raise SystemExit(f"Stage number must be >= 1, got {stage}.")
 
-    title = f"{target_version}版本上游同步适配"
+    title = f"{target_version} 版本上游同步适配"
     pattern = re.compile(rf"^(\d{{8}})-{re.escape(title)}-([1-9][0-9]*)$")
     found: list[tuple[str, int]] = []
     if record_dir.exists():
@@ -308,8 +308,8 @@ def render_overview(
     anchors: list[str],
 ) -> str:
     regenerate = (
-        f"python .codex/skills/upstream-sync/scripts/upstream.py report "
-        f"--base {base_version} --to {head_version} --record {record_name}"
+        f'python .codex/skills/upstream-sync/scripts/upstream.py report '
+        f'--base {base_version} --to {head_version} --record "{record_name}"'
     )
     lines = [
         f"# 官方同步报告：{base_version} → {head_version}\n",

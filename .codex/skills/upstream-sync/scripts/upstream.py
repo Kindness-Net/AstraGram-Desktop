@@ -527,7 +527,7 @@ def main() -> int:
     command.add_argument("--base", help="基线版本，默认 upstream.json 登记的版本")
     command.add_argument(
         "--record",
-        help="显式指定记录名（不含 .md），如 20261217-7.6.0版本上游同步适配-1",
+        help="显式指定记录名（不含 .md），如 '20261217-7.6.0 版本上游同步适配-1'",
     )
     command.add_argument(
         "--stage",
