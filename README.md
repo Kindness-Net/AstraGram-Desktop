@@ -88,7 +88,7 @@ Open **Settings → AstraGram Preferences** and search for any option. Most chan
 <br>
 
 **Appearance & Themes**
-- Choose Mica or Acrylic on Windows 11 and macOS. On Mac, Mica uses the system window background and Acrylic blurs what's behind the window. Turn either effect off to restore your saved chat wallpaper.
+- Choose Mica or Acrylic on Windows 11 and macOS. On Mac, both blur what's behind the active window. Turn either effect off to restore your saved chat wallpaper.
 - Preview, apply, or remove local `.tdesktop-theme` files in the visual theme grid, with built-in Simple White and Simple Black themes, MingCute icons, circular file previews, and compact lists.
 - Fine-tune avatar and bubble corner radii, toggle bubble tails and shadows, widen messages up to 4×, and scale stickers from 0.5× to 1.6×.
 - Customize app title, sidebar logo (PNG / JPG / WebP / GIF), and monospace font, or hide unread counters in the taskbar and tray.
