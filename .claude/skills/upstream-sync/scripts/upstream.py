@@ -123,8 +123,12 @@ def svg_sibling(path: str) -> str | None:
 
 def fetch_releases() -> list[Release]:
     # 直接按官方地址拉取，不依赖远程名，避免把同名远程里的其它仓库当成官方。
+    # 禁止递归抓取子模块，避免本机 fork 子模块去上游地址抓本地提交失败。
     print("Fetching upstream tags...")
-    git("fetch", "--no-tags", "--force", OFFICIAL_URL, f"+refs/tags/v*:{TAG_REFS}v*")
+    git(
+        "fetch", "--no-tags", "--no-recurse-submodules", "--force",
+        OFFICIAL_URL, f"+refs/tags/v*:{TAG_REFS}v*",
+    )
     return releases()
 
 
