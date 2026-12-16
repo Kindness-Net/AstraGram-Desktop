@@ -348,6 +348,8 @@ set(extras_files
         extras/features/window_material/platform/window_material_platform.h
         extras/features/window_material/platform/win/window_material_win.cpp
         extras/features/window_material/platform/mac/window_material_mac.mm
+        extras/features/window_material/platform/linux/window_blur_linux.cpp
+        extras/features/window_material/platform/linux/window_blur_linux.h
         extras/features/window_material/platform/linux/window_material_linux.cpp
         extras/features/streamer_mode/streamer_mode.cpp
         extras/features/streamer_mode/streamer_mode.h

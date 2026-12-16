@@ -24,6 +24,7 @@ void initialize(not_null<Ui::RpWindow*> window);
 void attachPanel(not_null<Ui::SeparatePanel*> panel);
 void attachPopup(not_null<Ui::PopupMenu*> menu);
 [[nodiscard]] bool isActive(const QWidget *widget);
+[[nodiscard]] bool usesNativeBackdrop(const QWidget *widget);
 [[nodiscard]] QColor surfaceColor(
 	const QWidget *widget,
 	QColor opaque,

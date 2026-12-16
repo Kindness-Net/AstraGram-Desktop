@@ -36,6 +36,14 @@ constexpr auto kModeProperty = "ExtrasWindowMaterialEffectiveMode";
 constexpr auto kRevisionProperty = "ExtrasWindowMaterialRevision";
 constexpr auto kWatchProperty = "ExtrasWindowMaterialSurface";
 
+[[nodiscard]] bool paintedMica(const QWidget *window) {
+#ifdef Q_OS_LINUX
+	return window->property(kModeProperty).toInt() == int(::WindowMaterial::Mica);
+#else
+	return false;
+#endif
+}
+
 class SurfaceWatcher final : public QObject {
 	struct State {
 		bool active = false;
@@ -138,10 +146,11 @@ public:
 		) | rpl::on_next([=] { refresh(true); }, _window->lifetime());
 		_window->paintRequest(
 		) | rpl::on_next([=](QRect clip) {
-			const auto color = rootTintColor(_window.get());
 			QPainter painter(_window.get());
 			painter.setCompositionMode(QPainter::CompositionMode_Source);
-			painter.fillRect(clip, color);
+			if (!_backend->paintBackground(painter)) {
+				painter.fillRect(clip, rootTintColor(_window.get()));
+			}
 		}, _window->lifetime());
 		_timer.setInterval(1500);
 		QObject::connect(&_timer, &QTimer::timeout, this, [=] { refresh(); });
@@ -217,6 +226,11 @@ private:
 	}
 
 	bool eventFilter(QObject *, QEvent *event) override {
+		if ((event->type() == QEvent::WindowActivate
+				|| event->type() == QEvent::WindowDeactivate)
+			&& paintedMica(_window.get())) {
+			_window->update();
+		}
 		if (event->type() == QEvent::WinIdChange
 			|| event->type() == QEvent::Show
 			|| event->type() == QEvent::WindowStateChange
@@ -420,7 +434,8 @@ bool isActive(const QWidget *widget) {
 	}
 	for (auto ancestor = widget; ancestor; ancestor = ancestor->parentWidget()) {
 		if ((dynamic_cast<const Ui::LayerWidget*>(ancestor)
-				&& !dynamic_cast<const Window::MainMenu*>(ancestor))
+				&& (!dynamic_cast<const Window::MainMenu*>(ancestor)
+					|| paintedMica(widget->window())))
 			|| (dynamic_cast<const Ui::PopupMenu*>(ancestor)
 				&& !ancestor->isWindow())
 			|| dynamic_cast<const ChatHelpers::TabbedPanel*>(ancestor)) {
@@ -431,6 +446,10 @@ bool isActive(const QWidget *widget) {
 		}
 	}
 	return true;
+}
+
+bool usesNativeBackdrop(const QWidget *widget) {
+	return isActive(widget) && !paintedMica(widget->window());
 }
 
 QColor surfaceColor(const QWidget *widget, QColor opaque, int alpha) {

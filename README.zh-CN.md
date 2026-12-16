@@ -25,7 +25,7 @@
 
 <br>
 
-> **AstraGram** 是基于 [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) 与 [AyuGram](https://github.com/AyuGram/AyuGramDesktop) 打造的第三方跨平台桌面客户端。融合 Windows 11 和 macOS 上的云母与亚克力窗口背景、独立封面播放器、桌面端加密对话与像素级界面调校，呈现更清透、顺手的日常通讯体验。
+> **AstraGram** 是基于 [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) 与 [AyuGram](https://github.com/AyuGram/AyuGramDesktop) 打造的第三方跨平台桌面客户端。融合 Windows 11、macOS 和部分 Linux 桌面上的云母与亚克力窗口背景、独立封面播放器、桌面端加密对话与像素级界面调校，呈现更清透、顺手的日常通讯体验。
 
 <br>
 
@@ -76,7 +76,7 @@
 
 | 维度 | 核心能力 |
 | --- | --- |
-| **外观与材质** | Windows 11 和 macOS 上的云母与亚克力材质、MingCute 图标、头像/气泡圆角与尾巴控制、纯白/纯黑与 `.tdesktop-theme` 主题网格 |
+| **外观与材质** | Windows 11、macOS 和部分 Linux 桌面上的云母与亚克力材质、MingCute 图标、头像/气泡圆角与尾巴控制、纯白/纯黑与 `.tdesktop-theme` 主题网格 |
 | **会话与效率** | 本机智能分组规则、右键免打开预览、多条消息一键「消息截图」、话题快速切换、侧边菜单与代理拖拽排序、JSON 配置迁移 |
 | **隐私与安全** | 桌面端原生 **Secret Chats**（密钥核验、阅后即焚、32 MB 加密附件）、Windows / macOS 系统级直播防录屏、Ed25519 V2 签名更新校验 |
 | **独立媒体** | 可任意缩放的大封面独立播放器与悬浮迷你胶囊、聊天窗口内直接看图与滚轮缩放、视频封面查看、右键清理已下载文件 |
@@ -89,6 +89,7 @@
 
 **外观与主题**
 - Windows 11 和 macOS 均可选择云母或亚克力。在 Mac 上，窗口处于前台时，两种材质都会模糊窗口后方的内容。关闭材质后自动恢复原有聊天壁纸。
+- Linux 只显示当前桌面支持的材质。云母从 KDE Plasma 或 GNOME 的本地桌面壁纸取色，亚克力使用 Wayland 合成器或 X11 下 KWin 提供的背景模糊。
 - 在主题网格中预览、应用或移除本地 `.tdesktop-theme` 文件，内置纯白与纯黑主题；全界面采用 MingCute 图标、圆形文件预览与紧凑列表。
 - 精细调节头像与气泡圆角，切换气泡尾巴和阴影；宽消息倍率最高 4×，贴纸缩放支持 0.5×–1.6×。
 - 自定义应用名、侧边栏图标（PNG / JPG / WebP / GIF）和等宽代码字体，可隐藏任务栏与托盘未读角标。
