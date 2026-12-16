@@ -106,7 +106,7 @@ void TabsStrip::setTabs(std::vector<StripTab> tabs) {
 	invalidate();
 }
 
-void TabsStrip::setActiveTab(const QString &id) {
+void TabsStrip::setActiveTab(const QString &id, bool instant) {
 	if (id.isEmpty()) {
 		setActive(-1);
 		return;
@@ -116,7 +116,7 @@ void TabsStrip::setActiveTab(const QString &id) {
 		id,
 		[](const Button &button) { return button.tab.id; });
 	Assert(i != end(_buttons));
-	setActive(i - begin(_buttons));
+	setActive(i - begin(_buttons), instant);
 }
 
 void TabsStrip::trackVerticalScroll(rpl::producer<> scrolls) {
@@ -171,8 +171,8 @@ void TabsStrip::setSelected(int index) {
 	invalidate();
 }
 
-void TabsStrip::setActive(int index) {
-	if (_active == index) {
+void TabsStrip::setActive(int index, bool instant) {
+	if (_active == index && !instant) {
 		return;
 	}
 	const auto previous = std::exchange(_active, index);
@@ -182,7 +182,7 @@ void TabsStrip::setActive(int index) {
 		invalidate();
 		return;
 	}
-	if (previous < 0 || previous >= int(_buttons.size())) {
+	if (instant || previous < 0 || previous >= int(_buttons.size())) {
 		_activeAnimation.stop();
 		_wasActive = -1;
 	} else {

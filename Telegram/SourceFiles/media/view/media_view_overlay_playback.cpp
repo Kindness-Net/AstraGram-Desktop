@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_player.h"
 #include "media/view/media_view_group_thumbs.h"
 #include "media/view/media_view_video_stream.h"
+#include "platform/platform_overlay_widget.h"
 #include "styles/style_extras_styles.h"
 #include "ui/gl/gl_window.h"
 #include "ui/layers/layer_manager.h"
@@ -165,6 +166,8 @@ bool OverlayWidget::prepareStreaming() {
 		} else {
 			_photo->setVideoPlaybackFailed();
 		}
+		_helper->setMediaTouchBarDisplay(
+			Platform::MediaTouchBarDisplay::Photo);
 		return false;
 	}
 
@@ -229,7 +232,7 @@ void OverlayWidget::markStreamedReady() {
 void OverlayWidget::initStreamingThumbnail() {
 	Expects(_photo || _document);
 
-	_touchbarDisplay.fire(TouchBarItemType::Video);
+	_helper->setMediaTouchBarDisplay(Platform::MediaTouchBarDisplay::Video);
 
 	auto userpicImage = std::optional<Image>();
 	const auto computePhotoThumbnail = [&] {
@@ -1085,7 +1088,7 @@ void OverlayWidget::playbackToggleFullScreen() {
 		// 全屏期间其它控件可能已自动隐藏，退出时和控制条一起显示翻页按钮与缩略图条。
 		activateControls();
 	}
-	_touchbarFullscreenToggled.fire_copy(_fullScreenVideo);
+	_helper->setMediaTouchBarFullscreen(_fullScreenVideo);
 	updateControls();
 	update();
 }
@@ -1136,7 +1139,7 @@ void OverlayWidget::updatePlaybackState() {
 		if (_streamed->controls) {
 			_streamed->controls->updatePlayback(state);
 			_streamed->controls->updateSpeedToggleQuality();
-			_touchbarTrackState.fire_copy(state);
+			_helper->setMediaTouchBarTrackState(state);
 			updatePowerSaveBlocker(state);
 		}
 		if (_stories) {

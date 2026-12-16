@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/view/media_view_video_stream.h"
 #include "platform/platform_overlay_widget.h"
 #include "platform/platform_text_recognition.h"
+#include "ui/image/image_prepare.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_chat_style.h"
@@ -716,7 +717,7 @@ bool OverlayWidget::radialAnimationCallback(crl::time now) {
 			auto &location = _document->location(true);
 			if (location.accessEnable()) {
 				if (_document->isTheme()
-					|| QImageReader(location.name()).canRead()) {
+					|| !Images::DetectFormat(location.name()).isEmpty()) {
 					redisplayContent();
 				}
 				location.accessDisable();

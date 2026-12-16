@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_file_utilities.h"
 #include "base/random.h"
-#include "core/application.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "extras/features/secret_chats/secret_chat_dialog.h"

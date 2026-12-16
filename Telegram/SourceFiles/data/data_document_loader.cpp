@@ -6,6 +6,7 @@
 #include "data/data_streaming.h"
 #include "extras/data/media_cache_manager.h"
 #include "main/main_session.h"
+#include "media/streaming/media_streaming_reader.h"
 #include "platform/platform_file_utilities.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -472,6 +473,30 @@ void DocumentData::cancel() {
 		destroyLoader();
 	}
 	_owner->documentLoadDone(this);
+}
+
+void DocumentData::clearLocalCache() {
+	cancel();
+	if (const auto active = activeMediaView()) {
+		active->setBytes(QByteArray());
+	}
+	auto &cache = _owner->cache();
+	cache.remove(cacheKey());
+	cache.remove(goodThumbnailCacheKey());
+	for (const auto file : { &_thumbnail, &_videoThumbnail }) {
+		if (file->loader) {
+			file->loader->cancel();
+		}
+		if (const auto key = file->location.file().cacheKey()) {
+			cache.remove(key);
+		}
+	}
+	if (const auto key = bigFileBaseCacheKey()) {
+		Media::Streaming::Reader::RemoveFromCache(
+			&_owner->cacheBigFile(),
+			key,
+			size);
+	}
 }
 
 bool DocumentData::cancelled() const {

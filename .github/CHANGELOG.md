@@ -1,33 +1,25 @@
-- Added Font Rendering to Chat Settings on Windows, so you can now preview and choose between the default and four grayscale modes, including one that enhances Chinese character strokes
-- Fixed an issue with small file downloads that previously left files only in the cache and hid the Show in Folder option
-- Fixed an issue with the main window that previously caused black patches to appear when it lost focus
-- Fixed an issue with disabled experimental settings that previously caused opaque blocks to appear on translucent backgrounds
-- Fixed an issue with the Create a New Sticker icon that previously made it hard to see in light media viewer menus
-- Improved window dividers, which now match the theme background when you use the default window material
-- Improved the media viewer on macOS, which now releases graphics memory when you close it
-- Improved video looping, which now limits how much video is buffered ahead of playback
-- Improved chat switching, which now avoids reloading media in chats you have left
-- Improved message reactions, which now load animations as you scroll and release unused animations when you close the panel
-- Improved large emoji, which now load on demand and release unused images when the app is inactive
-- Improved emoji loading on macOS, which now skips extra images for the Touch Bar when its support is disabled
-- Improved theme previews, which now release unused wallpaper images when you apply or cancel a preview
-- Fixed an issue with chat wallpapers on Windows 11 that previously caused the wallpaper to disappear during chat transitions
-- Changed how window backgrounds work on macOS; Mica and Acrylic are now available instead of Liquid Glass
+- Adapted to official Telegram Desktop 7.5.3
+- Improved bot reply keyboards, which now align with the message input field
+- Improved emoji and sticker settings, which now show the current emoji set name, updated emoji icons, and animated set covers
+- Improved gift crafting, which now lets you buy and move an on-chain gift directly from the craft list
+- Changed how TON Connect requests show amounts; they now display what you send rather than an emulated net balance
+- Improved video calls, which now support decoding AV1 video
+- Improved the macOS Touch Bar, which now supports animated stickers, accessible pinned chat buttons, and background emoji loading
+- Fixed an issue with channel file auto-download exceptions that previously ignored the Always rule
+- Fixed an issue with media viewer translations that previously broke multiline text
+- Fixed an issue with voice recording and self-destructing videos that previously caused muted starts or kept expiring videos in the media cache
+- Improved file, SVG, and Mini App safety, which now disables SVG previews in chats, checks Mini App write access permissions, and warns on vulnerable Linux WebKitGTK versions
 
 ---
 
-- 新增了 Windows 字体渲染设置，现在可以在「聊天设置」中预览并选择默认模式或四种灰度模式，其中包括「汉字笔画增强」
-- 修复了下载普通小文件后，文件只保存在缓存中且菜单缺少「在文件夹中显示」选项的问题
-- 修复了主窗口失去焦点时可能出现黑块的问题
-- 修复了实验设置中不可用的选项在半透明背景上显示不透明色块的问题
-- 修复了媒体查看器菜单中的「创建新贴纸」图标在浅色背景下难以辨认的问题
-- 对窗口分隔线进行了改善，使用默认窗口材质时，分隔线颜色现在与主题背景一致
-- 对 macOS 媒体查看器进行了改善，现在会在关闭查看器后释放图形缓冲区占用的内存
-- 对视频循环播放进行了改善，现在会限制提前缓冲的视频数据量
-- 对聊天切换进行了改善，避免在已离开的聊天中重新加载媒体
-- 对消息反应进行了改善，现在会随滚动加载动画，并在关闭面板后释放不再使用的动画
-- 对大表情加载进行了改善，现在会按需加载图片，并在应用转入后台后释放闲置图片
-- 对 macOS 的表情加载进行了改善，关闭 Touch Bar 支持后不再加载专用表情图片
-- 对主题预览进行了改善，现在会在应用或取消预览后释放不再使用的壁纸图片
-- 修复了 Windows 11 聊天壁纸的问题，该问题曾导致壁纸在聊天切换时消失
-- 调整了 macOS 窗口背景的行为，现在提供云母和亚克力以替代液态玻璃
+- 适配了官方 Telegram Desktop 7.5.3
+- 对机器人回复键盘进行了改善，现在会与消息输入框对齐
+- 对表情和贴纸设置进行了改善，现在会显示当前表情包名称、更新后的表情图标和动态贴纸包封面
+- 对礼物合成进行了改善，现在可以直接从合成列表购买并转入链上礼物
+- 调整了 TON Connect 请求的金额显示方式，现在会直接展示实际发送金额而非模拟净额
+- 对视频通话进行了改善，现在支持解码 AV1 视频
+- 对 macOS Touch Bar 进行了改善，现在支持动态贴纸、置顶聊天无障碍按钮和后台加载表情
+- 修复了关于频道文件自动下载例外的错误，该问题曾导致「始终」规则不生效
+- 修复了关于媒体查看器翻译的错误，该问题曾导致多行译文显示异常
+- 修复了关于语音录制和阅后即焚视频的错误，该问题曾导致录音开头静音或将阅后即焚视频留在媒体缓存中
+- 对文件、SVG 和小程序安全性进行了改善，现在会停用聊天中的 SVG 预览、校验小程序写入权限，并在存在漏洞的 Linux WebKitGTK 版本上弹出提醒

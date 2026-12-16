@@ -551,7 +551,6 @@ struct BalancePalette {
 enum class BalanceStyle : uchar {
 	Balance,
 	Minus,
-	Plus,
 	Exact,
 };
 

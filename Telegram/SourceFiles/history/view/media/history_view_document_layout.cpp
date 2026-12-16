@@ -165,15 +165,11 @@ QSize Document::countOptimalSize() {
 	auto thumbed = Get<HistoryDocumentThumbed>();
 	const auto &st = thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
 	if (thumbed) {
-		if (_data->hasThumbnail()) {
-			const auto &location = _data->thumbnailLocation();
-			auto tw = style::ConvertScale(location.width());
-			auto th = style::ConvertScale(location.height());
-			if (tw > th) {
-				thumbed->thumbw = (tw * st.thumbSize) / th;
-			} else {
-				thumbed->thumbw = st.thumbSize;
-			}
+		const auto &location = _data->thumbnailLocation();
+		auto tw = style::ConvertScale(location.width());
+		auto th = style::ConvertScale(location.height());
+		if (tw > th) {
+			thumbed->thumbw = (tw * st.thumbSize) / th;
 		} else {
 			thumbed->thumbw = st.thumbSize;
 		}

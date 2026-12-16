@@ -563,7 +563,6 @@ void Session::previewPrepared(uint64 flight, engine::SendMessageBody body) {
 	const auto own = active.request.identity
 		? active.request.identity->address
 		: QString();
-	const auto total = active.request.args.amountNano;
 	auto request = engine::SendPreviewRequest{ .intent = *active.intent };
 	_engine->run([client, tonConnect, served, request = std::move(request)] {
 		return served
@@ -582,7 +581,7 @@ void Session::previewPrepared(uint64 flight, engine::SendMessageBody body) {
 			: FeeResult{ .error = SendError::Failed };
 		if (tonConnect && result.error == SendError::None) {
 			result.emulation = std::make_shared<const TonConnectEmulation>(
-				ParseTonConnectEmulation(preview.emulation, own, total));
+				ParseTonConnectEmulation(preview.emulation, own));
 		}
 		finishPreview(flight, std::move(result));
 	}, [=, this](EngineError error) {

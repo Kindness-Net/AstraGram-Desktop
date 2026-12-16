@@ -21,7 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "layout/layout_document_generic_preview.h"
 #include "ui/controls/file_preview.h"
 #include "main/main_session.h"
-#include "platform/platform_file_utilities.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
