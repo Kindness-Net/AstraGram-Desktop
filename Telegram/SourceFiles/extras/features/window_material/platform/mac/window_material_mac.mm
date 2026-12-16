@@ -25,10 +25,10 @@ public:
 	bool apply(::WindowMaterial mode, bool dark) override {
 		if (@available(macOS 10.14, *)) {
 			if (mode != ::WindowMaterial::Off && !accessibilityTransparencyBlocked()) {
-				// 云母使用系统窗口的桌面染色，亚克力透出窗口背后的实时模糊内容。
+				// 普通窗口背景是实色，云母使用能透出窗口后方颜色的材质。
 				return applyEffect(
 					mode == ::WindowMaterial::Mica
-						? NSVisualEffectMaterialWindowBackground
+						? NSVisualEffectMaterialUnderWindowBackground
 						: NSVisualEffectMaterialSidebar,
 					dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua);
 			}

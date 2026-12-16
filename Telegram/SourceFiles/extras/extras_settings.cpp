@@ -880,6 +880,15 @@ void ExtrasSettings::setWindowMaterial(WindowMaterial val) {
 	save();
 }
 
+void ExtrasSettings::previewAcrylicTransparency(int val) {
+	_acrylicTransparency = val;
+}
+
+void ExtrasSettings::setAcrylicTransparency(int val) {
+	previewAcrylicTransparency(val);
+	save();
+}
+
 void ExtrasSettings::setNotificationStyle(NotificationStyle val) {
 	if (val < NotificationStyle::Cards || val > NotificationStyle::Stack) {
 		return;
@@ -1520,6 +1529,7 @@ void to_json(nlohmann::json &j, const ExtrasSettings &s) {
 		{"increaseWebviewHeight", s._increaseWebviewHeight.current()},
 		{"increaseWebviewWidth", s._increaseWebviewWidth.current()},
 		{"windowMaterial", static_cast<int>(s._windowMaterial.current())},
+		{"acrylicTransparency", s.acrylicTransparency()},
 		{"notificationStyle", static_cast<int>(s._notificationStyle.current())},
 		{"removeMessageTail", s._removeMessageTail.current()},
 		{"disableNotificationsDelay", s._disableNotificationsDelay.current()},
@@ -1695,6 +1705,13 @@ void from_json(const nlohmann::json &j, ExtrasSettings &s) {
 		&& *material <= static_cast<int>(WindowMaterial::Acrylic))
 		? static_cast<WindowMaterial>(material->get<int>())
 		: WindowMaterial::Off;
+	const auto transparency = j.find("acrylicTransparency");
+	s._acrylicTransparency = (transparency != j.end()
+		&& transparency->is_number_integer()
+		&& *transparency >= -1
+		&& *transparency <= 100)
+		? transparency->get<int>()
+		: defaults.acrylicTransparency();
 	s._removeMessageTail = j.value("removeMessageTail", defaults._removeMessageTail.current());
 	s._disableNotificationsDelay = j.value("disableNotificationsDelay", defaults._disableNotificationsDelay.current());
 	s._localPremium = j.value("localPremium", defaults._localPremium.current());

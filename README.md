@@ -25,7 +25,7 @@
 
 <br>
 
-> **AstraGram** is an unofficial cross-platform desktop client built on [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) and [AyuGram](https://github.com/AyuGram/AyuGramDesktop). It pairs Mica and Acrylic window backgrounds on Windows 11 and macOS with a standalone cover player, desktop Secret Chats, and fine-grained interface craft.
+> **AstraGram** is an unofficial cross-platform desktop client built on [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) and [AyuGram](https://github.com/AyuGram/AyuGramDesktop). It pairs Mica and Acrylic window backgrounds on Windows 11, macOS, and supported Linux desktops with a standalone cover player, desktop Secret Chats, and fine-grained interface craft.
 
 <br>
 
@@ -76,7 +76,7 @@ Open **Settings → AstraGram Preferences** and search for any option. Most chan
 
 | Area | Capabilities |
 | --- | --- |
-| **Appearance & Glass** | Mica and Acrylic on Windows 11 and macOS, MingCute icons, avatar &amp; bubble radius / tails, Pure White / Black &amp; `.tdesktop-theme` visual grid |
+| **Appearance & Glass** | Mica and Acrylic on Windows 11, macOS, and supported Linux desktops, MingCute icons, avatar &amp; bubble radius / tails, Pure White / Black &amp; `.tdesktop-theme` visual grid |
 | **Chats & Workflow** | On-device folder rules, right-click chat preview, themed **Message Shot** cards, forum topic switcher, drag-reorderable drawer &amp; proxies, JSON transfer |
 | **Privacy & Security** | Native desktop **Secret Chats** (key fingerprint check, self-destruct timer, 32 MB encrypted files), OS-level Streamer Mode, Ed25519 V2 signed updates |
 | **Standalone Media** | Free-resizing cover-art player &amp; floating mini pill, in-window media viewer with scroll-wheel zoom, video cover inspection, context-menu cache cleanup |
@@ -88,7 +88,8 @@ Open **Settings → AstraGram Preferences** and search for any option. Most chan
 <br>
 
 **Appearance & Themes**
-- Choose Mica or Acrylic on Windows 11 and macOS. On Mac, Mica uses the system window background and Acrylic blurs what's behind the window. Turn either effect off to restore your saved chat wallpaper.
+- Choose Mica or Acrylic on Windows 11 and macOS. On Mac, both blur what's behind the active window. Turn either effect off to restore your saved chat wallpaper.
+- Linux shows each effect when available. Mica uses colors from a local desktop wallpaper on KDE Plasma or GNOME. Acrylic uses the compositor’s background blur on Wayland or KWin’s blur effect on X11.
 - Preview, apply, or remove local `.tdesktop-theme` files in the visual theme grid, with built-in Simple White and Simple Black themes, MingCute icons, circular file previews, and compact lists.
 - Fine-tune avatar and bubble corner radii, toggle bubble tails and shadows, widen messages up to 4×, and scale stickers from 0.5× to 1.6×.
 - Customize app title, sidebar logo (PNG / JPG / WebP / GIF), and monospace font, or hide unread counters in the taskbar and tray.

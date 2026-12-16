@@ -24,7 +24,7 @@ namespace {
 [[nodiscard]] QPainter::CompositionMode FrameCompositionMode(QPainter &p) {
 	// 消息列表快照不含父层壁纸，只有系统材质生效时才需要替换透明度。
 	const auto widget = dynamic_cast<const QWidget*>(p.device());
-	return ExtrasFeatures::WindowMaterial::isActive(widget)
+	return ExtrasFeatures::WindowMaterial::usesNativeBackdrop(widget)
 		? QPainter::CompositionMode_Source
 		: QPainter::CompositionMode_SourceOver;
 }

@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+class QPainter;
 class QWidget;
 enum class WindowMaterial;
 
@@ -13,6 +14,10 @@ class Backend {
 public:
 	virtual ~Backend() = default;
 	[[nodiscard]] virtual bool apply(::WindowMaterial mode, bool dark) = 0;
+	// 客户端绘制的材质直接铺在窗口底层，原生材质沿用系统背景和遮罩。
+	[[nodiscard]] virtual bool paintBackground(QPainter &painter) {
+		return false;
+	}
 
 	// 以下供独立面板和菜单使用，平台不支持时保持原样。
 	[[nodiscard]] virtual bool panelSupported(::WindowMaterial mode) {
