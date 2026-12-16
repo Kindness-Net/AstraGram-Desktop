@@ -1,5 +1,6 @@
 #include "extras/ui/settings/settings_window_material.h"
 
+#include "base/algorithm.h"
 #include "extras/extras_settings.h"
 #include "extras/features/window_material/window_material.h"
 #include "extras/ui/settings/extras_builder.h"
@@ -77,7 +78,9 @@ void buildWindowMaterial(Builder::SectionBuilder &builder) {
 		},
 		.keywords = tr::extras_WindowMaterialSearchKeywords(tr::now).split(' '),
 	});
-#if defined Q_OS_WIN || defined Q_OS_MAC
+	if (!base::contains(modes, WindowMaterial::Acrylic)) {
+		return;
+	}
 	builder.scope([&] {
 		ExtrasBuilder::ExtrasSectionBuilder(builder).addSlider({
 			.id = u"extras/acrylicTransparency"_q,
@@ -100,7 +103,6 @@ void buildWindowMaterial(Builder::SectionBuilder &builder) {
 	}, settings.windowMaterialValue() | rpl::map([](WindowMaterial mode) {
 		return mode == WindowMaterial::Acrylic;
 	}));
-#endif
 }
 
 } // namespace Settings

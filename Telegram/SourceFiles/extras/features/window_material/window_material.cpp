@@ -139,7 +139,7 @@ public:
 		_window->installEventFilter(this);
 		ExtrasSettings::getInstance().windowMaterialValue(
 		) | rpl::on_next([=] { refresh(); }, _window->lifetime());
-		acrylicTransparencyChanges(_window) | rpl::on_next([=] {
+		acrylicTransparencyChanges(_window) | rpl::on_next([this] {
 			_window->update();
 		}, _window->lifetime());
 		style::PaletteChanged(
@@ -259,7 +259,7 @@ public:
 		_panel->installEventFilter(this);
 		ExtrasSettings::getInstance().windowMaterialValue(
 		) | rpl::on_next([=] { refresh(); }, _panel->lifetime());
-		acrylicTransparencyChanges(_panel) | rpl::on_next([=] {
+		acrylicTransparencyChanges(_panel) | rpl::on_next([this] {
 			_panel->setSystemBackdrop(true, rootTintColor(_panel.get()));
 		}, _panel->lifetime());
 		style::PaletteChanged(
@@ -318,7 +318,7 @@ public:
 		_menu->installEventFilter(this);
 		ExtrasSettings::getInstance().windowMaterialValue(
 		) | rpl::on_next([=] { settingsChanged(); }, _menu->lifetime());
-		acrylicTransparencyChanges(_menu) | rpl::on_next([=] {
+		acrylicTransparencyChanges(_menu) | rpl::on_next([this] {
 			_menu->setSystemBackdrop(true, rootTintColor(_menu.get()));
 		}, _menu->lifetime());
 		style::PaletteChanged(
@@ -491,12 +491,10 @@ QColor rootTintColor(not_null<const QWidget*> widget) {
 			? QColor(0, 0, 0, 153)
 			: QColor(27, 27, 27, 179);
 	}
-#if defined Q_OS_WIN || defined Q_OS_MAC
 	const auto transparency = ExtrasSettings::getInstance().acrylicTransparency();
 	if (transparency >= 0) {
 		color.setAlpha(qRound((100 - transparency) * 255. / 100));
 	}
-#endif
 	return color;
 }
 

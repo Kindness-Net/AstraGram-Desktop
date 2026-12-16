@@ -38,7 +38,7 @@
 `settings.set <key> <value>` 修改单个完整键名，返回实际生效值。写入调用原有设置访问器，
 保留通知、缓存更新和保存流程；已有的隐身模式对象继续沿用。
 
-Windows 和 macOS 上，选择亚克力（`windowMaterial = 2`）后显示 `extras/acrylicTransparency` 滑块。
+在支持亚克力的 Windows、macOS 和 Linux 桌面上，选择亚克力（`windowMaterial = 2`）后显示 `extras/acrylicTransparency` 滑块。
 `acrylicTransparency` 为 -1 时跟随主题，0 至 100 表示底色透明度百分比。用 `window.material` 核对实际 `mode` 和 `rootTint` 的第四项，透明度越高，底色的 alpha 越小。
 
 `core.dialogsWithChatWidthRatio`、`core.dialogsNoChatWidthRatio` 和第三栏的 `core.tabbedSelectorSectionEnabled`、`core.thirdSectionInfoEnabled`、`core.thirdSectionExtendedBy`、`core.tabbedReplacedWithInfo`、`core.thirdColumnWidth` 对应当前活动聊天窗口的栏位状态。
