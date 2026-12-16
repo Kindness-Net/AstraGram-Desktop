@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_bottom_controls.h"
 
 #include "api/api_news_feed.h"
+#include "extras/extras_settings.h"
 #include "extras/ui/components/chat_surface_button.h"
 #include "ui/chat/floating_bar.h"
 #include "apiwrap.h"
@@ -61,6 +62,7 @@ BottomControls::BottomControls(
 			{ _joinChannel.get(), u"chatAction.join"_q },
 			{ _joinGroup.get(), u"chatAction.joinGroup"_q },
 			{ _muteUnmute.get(), u"chatAction.notify"_q },
+			{ _discuss.get(), u"chatAction.discuss"_q },
 			{ _reportMessages.get(), u"chatAction.report"_q },
 			{ _openChatButton.get(), u"chatAction.openSource"_q },
 			{ _aboutHiddenAuthor.get(), u"chatAction.hiddenSource"_q } }) {
@@ -168,46 +170,26 @@ void BottomControls::updateControlsVisibility() {
 		_isButtonActive = false;
 		return;
 	}
-	const auto toggle = [&](Ui::FlatButton *shown) {
-		const auto toggleOne = [&](Ui::FlatButton *button) {
-			if (!button) {
-				return;
-			}
-			if (button != shown) {
-				button->hide();
-			} else if (button->isHidden()) {
-				button->clearState();
-				button->show();
-			}
-		};
-		toggleOne(_reportMessages.get());
-		toggleOne(_joinChannel.get());
-		toggleOne(_joinGroup.get());
-		toggleOne(_muteUnmute.get());
-		toggleOne(_botStart.get());
-		toggleOne(_unblock.get());
-	};
-	const auto active = isButtonActive();
-	if (active) {
-		if (isReportMessages()) {
-			toggle(_reportMessages.get());
-		} else if (isBlocked()) {
-			toggle(_unblock.get());
-		} else if (isJoinChannel()) {
-			toggle(_joinChannel.get());
-		} else if (isJoinGroup()) {
-			toggle(_joinGroup.get());
-		} else if (isMuteUnmute()) {
-			toggle(_muteUnmute.get());
-		} else if (isBotStart()) {
-			toggle(_botStart.get());
-		} else {
-			toggle(nullptr);
+	const auto shown = activeButton();
+	const auto toggleOne = [&](Ui::FlatButton *button) {
+		if (!button) {
+			return;
 		}
-	} else {
-		toggle(nullptr);
-	}
-	_isButtonActive = active;
+		if (button != shown) {
+			button->hide();
+		} else if (button->isHidden()) {
+			button->clearState();
+			button->show();
+		}
+	};
+	toggleOne(_reportMessages.get());
+	toggleOne(_joinChannel.get());
+	toggleOne(_joinGroup.get());
+	toggleOne(_muteUnmute.get());
+	toggleOne(_discuss.get());
+	toggleOne(_botStart.get());
+	toggleOne(_unblock.get());
+	_isButtonActive = isButtonActive();
 	recomputeContentHeight();
 }
 
@@ -274,6 +256,10 @@ void BottomControls::setupButtons() {
 			this,
 			tr::lng_channel_mute(tr::now, tr::upper),
 			st::historyComposeButton);
+		_discuss = std::make_unique<ExtrasUi::ChatSurfaceButton>(
+			this,
+			Ui::Text::Upper(tr::extras_ChannelBottomButtonDiscuss(tr::now)),
+			st::historyComposeButton);
 		_reportMessages = std::make_unique<ExtrasUi::ChatSurfaceButton>(
 			this,
 			QString(),
@@ -282,6 +268,7 @@ void BottomControls::setupButtons() {
 		_botStart->hide();
 		_joinChannel->hide();
 		_muteUnmute->hide();
+		_discuss->hide();
 		_reportMessages->hide();
 		_unblock->setClickedCallback([=] {
 			_actionRequests.fire(BottomControlsAction::Unblock);
@@ -305,6 +292,9 @@ void BottomControls::setupButtons() {
 					show)) {
 				_actionRequests.fire(BottomControlsAction::MuteUnmute);
 			}
+		});
+		_discuss->setClickedCallback([=] {
+			OpenChannelDiscussion(_controller, _peer);
 		});
 		_reportMessages->setClickedCallback([=] {
 			_actionRequests.fire(BottomControlsAction::Report);
@@ -371,7 +361,10 @@ void BottomControls::setupOverlayIconButton(
 		not_null<Ui::IconButton*> button,
 		bool alignRight,
 		Fn<void()> refresh) {
-	rpl::merge(_muteUnmute->widthValue(), _joinChannel->widthValue()
+	rpl::merge(
+		_muteUnmute->widthValue(),
+		_joinChannel->widthValue(),
+		_discuss->widthValue()
 	) | rpl::on_next([=] {
 		if (alignRight) {
 			button->moveToRight(0, 0);
@@ -381,15 +374,20 @@ void BottomControls::setupOverlayIconButton(
 	}, button->lifetime());
 	rpl::combine(
 		_muteUnmute->shownValue(),
-		_joinChannel->shownValue()
-	) | rpl::on_next([=](bool muteUnmute, bool joinChannel) {
-		const auto newParent = (muteUnmute && !joinChannel)
-			? _muteUnmute.get()
-			: (joinChannel && !muteUnmute)
-			? _joinChannel.get()
+		_joinChannel->shownValue(),
+		_discuss->shownValue()
+	) | rpl::on_next([=](bool muteUnmute, bool joinChannel, bool discuss) {
+		const auto newParent = (muteUnmute && !joinChannel && !discuss)
+			? static_cast<QWidget*>(_muteUnmute.get())
+			: (joinChannel && !muteUnmute && !discuss)
+			? static_cast<QWidget*>(_joinChannel.get())
+			: (discuss && !muteUnmute && !joinChannel)
+			? static_cast<QWidget*>(_discuss.get())
 			: nullptr;
 		if (newParent) {
-			button->setParent(newParent);
+			if (button->parentWidget() != newParent) {
+				button->setParent(newParent);
+			}
 			if (alignRight) {
 				button->moveToRight(0, 0);
 			} else {
@@ -477,6 +475,11 @@ void BottomControls::setupPeerUpdates() {
 			refreshMuteUnmuteText();
 		}, lifetime());
 	}
+	ExtrasSettings::getInstance().channelBottomButtonChanges(
+	) | rpl::on_next([=] {
+		refreshMuteUnmuteText();
+		updateControlsVisibility();
+	}, lifetime());
 }
 
 void BottomControls::refreshJoinChannelText() {
@@ -556,7 +559,7 @@ void BottomControls::recomputeContentHeight() {
 		? _openChatButton->height()
 		: _aboutHiddenAuthor
 		? st::historyUnblock.height
-		: isButtonActive()
+		: activeButton()
 		? st::historyComposeButton.height
 		: 0;
 	// 搜索取代整条底部操作栏，可见性和布局高度使用同一状态。
@@ -624,8 +627,36 @@ bool BottomControls::isMuteUnmute() const {
 		|| _peer->isVerifyCodes();
 }
 
+bool BottomControls::hasDiscussionGroup() const {
+	return HasChannelDiscussion(_peer);
+}
+
 bool BottomControls::isReportMessages() const {
 	return (_mode == BottomControlsMode::History) && _inReportMode;
+}
+
+Ui::FlatButton *BottomControls::activeButton() const {
+	if (!isButtonActive()) {
+		return nullptr;
+	}
+	if (isReportMessages()) {
+		return _reportMessages.get();
+	} else if (isBlocked()) {
+		return _unblock.get();
+	} else if (isJoinChannel()) {
+		return _joinChannel.get();
+	} else if (isJoinGroup()) {
+		return _joinGroup.get();
+	} else if (isMuteUnmute()) {
+		if (ExtrasSettings::getInstance().channelBottomButton()
+			== ChannelBottomButton::Hidden) {
+			return nullptr;
+		}
+		return hasDiscussionGroup() ? _discuss.get() : _muteUnmute.get();
+	} else if (isBotStart()) {
+		return _botStart.get();
+	}
+	return nullptr;
 }
 
 void BottomControls::resizeEvent(QResizeEvent *e) {
@@ -656,6 +687,9 @@ void BottomControls::resizeEvent(QResizeEvent *e) {
 	}
 	if (_muteUnmute) {
 		_muteUnmute->setGeometry(fullRect);
+	}
+	if (_discuss) {
+		_discuss->setGeometry(fullRect);
 	}
 	if (_reportMessages) {
 		_reportMessages->setGeometry(fullRect);

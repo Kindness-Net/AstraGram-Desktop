@@ -955,6 +955,7 @@ ChatWidget::ChatWidget(
 			| PeerUpdateFlag::ChannelAmIn
 			| PeerUpdateFlag::BotStartToken
 			| PeerUpdateFlag::FullInfo
+			| PeerUpdateFlag::DiscussionLink
 			| PeerUpdateFlag::Members
 			| PeerUpdateFlag::ManagedBot
 			| PeerUpdateFlag::StarsPerMessage
@@ -6709,6 +6710,8 @@ void ChatWidget::searchRequested() {
 int ChatWidget::composeHeightCurrent() const {
 	return _composeSearch
 		? (_composeSearch->height() + 2 * st::historyComposeCapsuleMargin)
+		: _bottom->isButtonActive()
+		? 0
 		: _composeControls->heightCurrent();
 }
 

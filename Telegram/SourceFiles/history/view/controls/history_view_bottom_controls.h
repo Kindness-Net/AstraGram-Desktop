@@ -110,7 +110,9 @@ private:
 	[[nodiscard]] bool isJoinChannel() const;
 	[[nodiscard]] bool isJoinGroup() const;
 	[[nodiscard]] bool isMuteUnmute() const;
+	[[nodiscard]] bool hasDiscussionGroup() const;
 	[[nodiscard]] bool isReportMessages() const;
+	[[nodiscard]] Ui::FlatButton *activeButton() const;
 
 	void resizeEvent(QResizeEvent *e) override;
 
@@ -127,6 +129,7 @@ private:
 	std::unique_ptr<ChannelBarButton> _joinChannel;
 	std::unique_ptr<Ui::FlatButton> _joinGroup;
 	std::unique_ptr<ChannelBarButton> _muteUnmute;
+	std::unique_ptr<Ui::FlatButton> _discuss;
 	std::unique_ptr<Ui::FlatButton> _reportMessages;
 	QPointer<Ui::IconButton> _giftToChannel;
 	QPointer<Ui::IconButton> _directMessage;

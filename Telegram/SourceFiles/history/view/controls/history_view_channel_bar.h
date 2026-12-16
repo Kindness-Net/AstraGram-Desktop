@@ -14,10 +14,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class ChannelData;
 class History;
+class PeerData;
 
 namespace ChatHelpers {
 class Show;
 } // namespace ChatHelpers
+
+namespace Window {
+class SessionController;
+} // namespace Window
 
 namespace Ui {
 class PopupMenu;
@@ -87,5 +92,9 @@ bool HandleChannelBarClick(
 	not_null<ChannelBarButton*> feedbackOwner,
 	not_null<History*> history,
 	std::shared_ptr<ChatHelpers::Show> show);
+[[nodiscard]] bool HasChannelDiscussion(PeerData *peer);
+void OpenChannelDiscussion(
+	not_null<Window::SessionController*> controller,
+	PeerData *peer);
 
 } // namespace HistoryView

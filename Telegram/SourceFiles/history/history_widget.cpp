@@ -1042,6 +1042,7 @@ HistoryWidget::HistoryWidget(
 		ExtrasSettings::getInstance().removeMessageTailChanges() | rpl::to_empty
 	) | rpl::on_next([=] {
 		refreshSendGiftToggle();
+		updateNotifyControls();
 		updateHistoryGeometry();
 		updateControlsVisibility();
 		updateControlsGeometry();
