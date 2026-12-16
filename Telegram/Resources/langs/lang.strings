@@ -8865,6 +8865,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_rename_file" = "Rename file";
 
 "lng_sr_playback_order" = "Playback order";
+"lng_sr_player_close" = "Close media player";
 "lng_sr_group_call_menu" = "Video chat menu";
 "lng_sr_group_call_column_show" = "Show participants";
 "lng_sr_group_call_column_hide" = "Hide participants";
