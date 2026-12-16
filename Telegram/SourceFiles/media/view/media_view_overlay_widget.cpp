@@ -130,8 +130,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QGraphicsOpacityEffect>
 
 #ifdef Q_OS_MACOS
-#include "platform/mac/main_window_mac.h"
-#include "platform/mac/touchbar/mac_touchbar_media_view.h"
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 #include <qpa/qplatformbackingstore.h>
 #include <rhi/qrhi.h>
@@ -788,18 +786,7 @@ OverlayWidget::OverlayWidget()
 	updateGeometry();
 	updateControlsGeometry();
 
-#ifdef Q_OS_MACOS
-	if (Platform::TouchBarEnabled()) {
-		TouchBar::SetupMediaViewTouchBar(
-			_window->winId(),
-			tr::lng_mediaview_title(tr::now),
-			static_cast<PlaybackControls::Delegate*>(this),
-			_touchbarTrackState.events(),
-			_touchbarDisplay.events(),
-			_touchbarFullscreenToggled.events(),
-			lifetime());
-	}
-#endif // Q_OS_MACOS
+	_helper->setupMediaTouchBar(_window, this, lifetime());
 
 	using namespace rpl::mappers;
 	rpl::combine(
@@ -4189,7 +4176,7 @@ void OverlayWidget::displayPhoto(
 		displayDocument(nullptr, activation, screenshotProtected);
 		return;
 	}
-	_touchbarDisplay.fire(TouchBarItemType::Photo);
+	_helper->setMediaTouchBarDisplay(Platform::MediaTouchBarDisplay::Photo);
 
 	clearStreaming();
 	refreshScreenshotProtection(screenshotProtected);
@@ -4316,7 +4303,7 @@ void OverlayWidget::displayDocument(
 		clearRecognitionSelection();
 	}
 
-	_touchbarDisplay.fire(TouchBarItemType::None);
+	_helper->setMediaTouchBarDisplay(Platform::MediaTouchBarDisplay::None);
 
 	refreshMediaViewer();
 	if (_document) {
@@ -4350,14 +4337,16 @@ void OverlayWidget::displayDocument(
 						.path = location.name(),
 					}));
 					if (!_staticContent.isNull()) {
-						_touchbarDisplay.fire(TouchBarItemType::Photo);
+						_helper->setMediaTouchBarDisplay(
+							Platform::MediaTouchBarDisplay::Photo);
 					}
 				} else {
 					setStaticContent(PrepareStaticImage({
 						.content = _documentMedia->bytes(),
 					}));
 					if (!_staticContent.isNull()) {
-						_touchbarDisplay.fire(TouchBarItemType::Photo);
+						_helper->setMediaTouchBarDisplay(
+							Platform::MediaTouchBarDisplay::Photo);
 					}
 				}
 				location.accessDisable();
@@ -4443,7 +4432,7 @@ void OverlayWidget::displayVideoStream(
 	_rotation = 0;
 	_radial.stop();
 
-	_touchbarDisplay.fire(TouchBarItemType::None);
+	_helper->setMediaTouchBarDisplay(Platform::MediaTouchBarDisplay::None);
 
 	contentSizeChanged();
 	_blurred = false;

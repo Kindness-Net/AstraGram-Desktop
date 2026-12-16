@@ -461,8 +461,6 @@ void Document::createComponents() {
 		if (_data->hasThumbnail() && !_data->isSong()) {
 			_data->loadThumbnail(_realParent->fullId());
 			mask |= HistoryDocumentThumbed::Bit();
-		} else if (_data->isSvgImage()) {
-			mask |= HistoryDocumentThumbed::Bit();
 		}
 	}
 	UpdateComponents(mask);
@@ -1000,16 +998,9 @@ void Document::validateThumbnail(
 		not_null<const HistoryDocumentThumbed*> thumbed,
 		int size,
 		Ui::BubbleRounding rounding) const {
-	const auto good = _data->isSvgImage()
-		? _dataMedia->goodThumbnail()
-		: nullptr;
-	const auto normal = good ? good : _dataMedia->thumbnail();
+	const auto normal = _dataMedia->thumbnail();
 	const auto blurred = _dataMedia->thumbnailInline();
 	if (!normal && !blurred) {
-		if (_data->isSvgImage()) {
-			_dataMedia->goodThumbnailWanted();
-			Data::DocumentMedia::CheckGoodThumbnail(_data);
-		}
 		return;
 	}
 	const auto outer = QSize(size, size);
@@ -1069,10 +1060,6 @@ void Document::ensureDataMediaCreated() const {
 		|| _data->isSongWithCover()
 		|| _transcribedRound) {
 		_dataMedia->thumbnailWanted(_realParent->fullId());
-	}
-	if (_data->isSvgImage()) {
-		_dataMedia->goodThumbnailWanted();
-		Data::DocumentMedia::CheckGoodThumbnail(_data);
 	}
 	history()->owner().registerHeavyViewPart(_parent);
 }

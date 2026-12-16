@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_content_widget.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
-#include "info/info_top_bar.h"
 #include "main/main_session.h"
 #include "info/media/info_media_widget.h"
 #include "ui/widgets/buttons.h"

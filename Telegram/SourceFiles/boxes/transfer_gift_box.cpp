@@ -180,15 +180,6 @@ void ExportOnBlockchain(
 	});
 }
 
-[[nodiscard]] bool ListedGift(
-		const Gram::NftItem &item,
-		const std::shared_ptr<Data::UniqueGift> &gift) {
-	return Wallet::UniqueGiftMatchesAddress(gift, item.address)
-		|| (item.kind == Gram::NftKind::TelegramGift
-			&& !item.key.isEmpty()
-			&& !item.key.compare(gift->slug, Qt::CaseInsensitive));
-}
-
 [[nodiscard]] rpl::producer<TextWithEntities> CollectiblesPathText() {
 	return rpl::single(
 		rpl::empty
@@ -1219,6 +1210,15 @@ TextWithEntities WalletCollectiblesPath() {
 			&st::giftMoveToWalletCollectiblesEmoji,
 			tr::lng_wallet_rows_collectibles(tr::now)),
 		tr::marked);
+}
+
+bool ListedGift(
+		const Gram::NftItem &item,
+		const std::shared_ptr<Data::UniqueGift> &gift) {
+	return Wallet::UniqueGiftMatchesAddress(gift, item.address)
+		|| (item.kind == Gram::NftKind::TelegramGift
+			&& !item.key.isEmpty()
+			&& !item.key.compare(gift->slug, Qt::CaseInsensitive));
 }
 
 void ShowTransferToBox(

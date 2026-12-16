@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_card_layout.h"
 
 #include "base/event_filter.h"
-#include "base/unixtime.h"
 #include "core/application.h"
 #include "data/business/data_business_info.h"
 #include "data/data_session.h"
@@ -20,7 +19,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/business/settings_recipients_helper.h"
 #include "ui/boxes/dialog_layout.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"

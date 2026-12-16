@@ -46,6 +46,11 @@ public:
 		Storage::Cache::Database *cache = nullptr,
 		Fn<void(Storage::Cache::Key)> cacheUsed = nullptr);
 
+	static void RemoveFromCache(
+		not_null<Storage::Cache::Database*> cache,
+		Storage::Cache::Key baseKey,
+		int64 size);
+
 	void setLoaderPriority(int priority);
 
 	// Any thread.

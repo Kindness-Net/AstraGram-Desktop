@@ -36,7 +36,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/shadow.h"
 #include "ui/ui_utility.h"
-#include "window/themes/window_theme.h"
 #include "window/window_session_controller.h"
 #include "ui/search_field_controller.h"
 #include "styles/style_td_common.h"
