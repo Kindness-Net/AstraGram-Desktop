@@ -96,7 +96,7 @@ void buildWindowMaterial(Builder::SectionBuilder &builder) {
 			},
 			.formatLabel = [](int value) {
 				return (value < 0)
-					? tr::lng_settings_angle_backend_auto(tr::now)
+					? tr::extras_AcrylicTransparencyDefault(tr::now)
 					: QString::number(value) + u'%';
 			},
 		});
