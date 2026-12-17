@@ -1,25 +1,7 @@
-- Adapted to official Telegram Desktop 7.5.3
-- Improved bot reply keyboards, which now align with the message input field
-- Improved emoji and sticker settings, which now show the current emoji set name, updated emoji icons, and animated set covers
-- Improved gift crafting, which now lets you buy and move an on-chain gift directly from the craft list
-- Changed how TON Connect requests show amounts; they now display what you send rather than an emulated net balance
-- Improved video calls, which now support decoding AV1 video
-- Improved the macOS Touch Bar, which now supports animated stickers, accessible pinned chat buttons, and background emoji loading
-- Fixed an issue with channel file auto-download exceptions that previously ignored the Always rule
-- Fixed an issue with media viewer translations that previously broke multiline text
-- Fixed an issue with voice recording and self-destructing videos that previously caused muted starts or kept expiring videos in the media cache
-- Improved file, SVG, and Mini App safety, which now disables SVG previews in chats, checks Mini App write access permissions, and warns on vulnerable Linux WebKitGTK versions
+- Fixed an issue with the channel bottom button setting that previously caused joined channels to always show the Added to Chats bar instead of your selected option
+- Added a News toggle in Appearance -> Main Menu Items, so you can now hide or reorder the News entry in the sidebar menu
 
 ---
 
-- 适配了官方 Telegram Desktop 7.5.3
-- 对机器人回复键盘进行了改善，现在会与消息输入框对齐
-- 对表情和贴纸设置进行了改善，现在会显示当前表情包名称、更新后的表情图标和动态贴纸包封面
-- 对礼物合成进行了改善，现在可以直接从合成列表购买并转入链上礼物
-- 调整了 TON Connect 请求的金额显示方式，现在会直接展示实际发送金额而非模拟净额
-- 对视频通话进行了改善，现在支持解码 AV1 视频
-- 对 macOS Touch Bar 进行了改善，现在支持动态贴纸、置顶聊天无障碍按钮和后台加载表情
-- 修复了关于频道文件自动下载例外的错误，该问题曾导致「始终」规则不生效
-- 修复了关于媒体查看器翻译的错误，该问题曾导致多行译文显示异常
-- 修复了关于语音录制和阅后即焚视频的错误，该问题曾导致录音开头静音或将阅后即焚视频留在媒体缓存中
-- 对文件、SVG 和小程序安全性进行了改善，现在会停用聊天中的 SVG 预览、校验小程序写入权限，并在存在漏洞的 Linux WebKitGTK 版本上弹出提醒
+- 修复了关于频道底部按钮设置的错误，该问题曾导致已加入频道始终显示「已添加到聊天列表」栏而不遵循所选模式
+- 新增了外观「主菜单项目」中的新闻开关，现在可以在侧边栏主菜单中隐藏「新闻」入口并调整其排序
