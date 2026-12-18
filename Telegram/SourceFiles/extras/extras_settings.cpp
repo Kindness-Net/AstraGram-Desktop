@@ -34,7 +34,7 @@ std::vector<QString> normalizeDrawerOrder(std::vector<QString> order) {
 	const auto defaults = std::vector<QString>{
 		u"archiveChats"_q, u"myProfile"_q, u"bots"_q,
 		u"newGroup"_q, u"newChannel"_q, u"contacts"_q, u"calls"_q,
-		u"savedMessages"_q, u"wallet"_q, u"proxy"_q, u"settings"_q,
+		u"savedMessages"_q, u"wallet"_q, u"news"_q, u"proxy"_q, u"settings"_q,
 		u"donation"_q, u"nightTheme"_q, u"ghostMode"_q, u"streamerMode"_q,
 	};
 	auto result = std::vector<QString>();
@@ -1221,6 +1221,12 @@ void ExtrasSettings::setShowSavedMessagesInDrawer(bool val) {
 	save();
 }
 
+void ExtrasSettings::setShowNewsInDrawer(bool val) {
+	if (_showNewsInDrawer.current() == val) return;
+	_showNewsInDrawer = val;
+	save();
+}
+
 void ExtrasSettings::setShowArchiveInDrawer(bool val) {
 	if (_showArchiveInDrawer.current() == val) return;
 	_showArchiveInDrawer = val;
@@ -1579,6 +1585,7 @@ void to_json(nlohmann::json &j, const ExtrasSettings &s) {
 		{"showContactsInDrawer", s._showContactsInDrawer.current()},
 		{"showCallsInDrawer", s._showCallsInDrawer.current()},
 		{"showSavedMessagesInDrawer", s._showSavedMessagesInDrawer.current()},
+		{"showNewsInDrawer", s._showNewsInDrawer.current()},
 		{"showArchiveInDrawer", s._showArchiveInDrawer.current()},
 		{"showDonationDetailsInDrawer", s._showDonationDetailsInDrawer.current()},
 		{"showNightModeToggleInDrawer", s._showNightModeToggleInDrawer.current()},
@@ -1765,6 +1772,7 @@ void from_json(const nlohmann::json &j, ExtrasSettings &s) {
 	s._showContactsInDrawer = j.value("showContactsInDrawer", defaults._showContactsInDrawer.current());
 	s._showCallsInDrawer = j.value("showCallsInDrawer", defaults._showCallsInDrawer.current());
 	s._showSavedMessagesInDrawer = j.value("showSavedMessagesInDrawer", defaults._showSavedMessagesInDrawer.current());
+	s._showNewsInDrawer = j.value("showNewsInDrawer", defaults._showNewsInDrawer.current());
 	s._showArchiveInDrawer = j.value("showArchiveInDrawer", defaults._showArchiveInDrawer.current());
 	s._showDonationDetailsInDrawer = j.value("showDonationDetailsInDrawer", defaults._showDonationDetailsInDrawer.current());
 	s._showNightModeToggleInDrawer = j.value("showNightModeToggleInDrawer", defaults._showNightModeToggleInDrawer.current());

@@ -733,9 +733,14 @@ void HistoryWidget::handlePeerUpdate() {
 	}
 	if (!_showAnimation) {
 		const auto blockChanged = (_unblock->isHidden() == isBlocked());
+		const auto muteUnmute = isMuteUnmute();
+		const auto discuss = muteUnmute && hasDiscussionGroup();
+		const auto showMute = muteUnmute && !discuss;
 		if (blockChanged
 			|| ((!isBlocked() && _joinChannel->isHidden() == isJoinChannel())
-				|| (isMuteUnmute() && _discuss->isHidden() == hasDiscussionGroup()))) {
+				|| (!isBlocked() && !isJoinChannel()
+					&& (_muteUnmute->isHidden() == showMute
+						|| _discuss->isHidden() == discuss)))) {
 			resize = true;
 		}
 		if (updateCanSendMessage()) {

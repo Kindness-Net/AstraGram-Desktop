@@ -955,6 +955,7 @@ ChatWidget::ChatWidget(
 			| PeerUpdateFlag::ChannelAmIn
 			| PeerUpdateFlag::BotStartToken
 			| PeerUpdateFlag::FullInfo
+			| PeerUpdateFlag::DiscussionLink
 			| PeerUpdateFlag::Members
 			| PeerUpdateFlag::ManagedBot
 			| PeerUpdateFlag::StarsPerMessage
@@ -5650,12 +5651,15 @@ void ChatWidget::listItemsAddedToEnd(
 	if (!unreadAdded) {
 		return;
 	}
-	_inner->clearUnreadBar();
 	if (!_inner->markingMessagesRead()) {
+		// 隐藏或非激活状态下保留仍在未读首条的分割线，仅清理已读旧分割线。
+		_inner->clearReadUnreadBar();
 		// The unread count grows only after this slice update.
 		crl::on_main(this, [=] { _inner->checkUnreadBarCreation(); });
 		return;
-	} else if (!readTill) {
+	}
+	_inner->clearUnreadBar();
+	if (!readTill) {
 		return;
 	}
 	if (readTill->isUnreadMention() && !readTill->isUnreadMedia()) {
@@ -6709,6 +6713,8 @@ void ChatWidget::searchRequested() {
 int ChatWidget::composeHeightCurrent() const {
 	return _composeSearch
 		? (_composeSearch->height() + 2 * st::historyComposeCapsuleMargin)
+		: _bottom->isButtonActive()
+		? 0
 		: _composeControls->heightCurrent();
 }
 

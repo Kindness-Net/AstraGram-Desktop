@@ -481,6 +481,13 @@ void BuildDrawerElements(SectionBuilder &builder, ExtrasSectionBuilder &extras) 
 			.setter = &ExtrasSettings::setShowSavedMessagesInDrawer,
 			.icon = { &st::menuIconSavedMessages },
 		});
+		addToggle(u"news"_q, {
+			.id = u"extras/showNewsInDrawer"_q,
+			.title = tr::lng_menu_news(),
+			.getter = &ExtrasSettings::showNewsInDrawer,
+			.setter = &ExtrasSettings::setShowNewsInDrawer,
+			.icon = { &st::menuIconNews },
+		});
 		addToggle(u"archiveChats"_q, {
 			.id = u"extras/showArchiveInDrawer"_q,
 			.title = tr::extras_ArchiveChatsInMenu(),

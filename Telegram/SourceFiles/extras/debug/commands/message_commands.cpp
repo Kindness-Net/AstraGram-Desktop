@@ -66,10 +66,12 @@ namespace {
 
 using json = nlohmann::json;
 
-// 本地消息 id 从远离服务端空间的正数递增，肉眼可辨且不与真实 id 冲突。
-// addNewMessage 的 id 取自 MTPMessage，不能用负数本地 id。
-[[nodiscard]] int32 nextSimulationMessageId() {
+// 模拟来信编号高于场景末条消息，确保沿尾部追加路径进入列表。
+[[nodiscard]] int32 nextSimulationMessageId(not_null<History*> history) {
 	static auto counter = int32(1000001);
+	if (const auto last = history->lastMessage()) {
+		counter = int32(std::max<int64>(counter, last->id.bare + 1));
+	}
 	return counter++;
 }
 
@@ -280,7 +282,7 @@ using json = nlohmann::json;
 	}
 	const auto fromPeer = fromUser->id;
 
-	const auto messageId = nextSimulationMessageId();
+	const auto messageId = nextSimulationMessageId(session->data().history(peer));
 	auto media = MTPMessageMedia();
 	if (!photoPath.isEmpty()) {
 		const auto photo = simulationPhotoMedia(session, photoPath, messageId);

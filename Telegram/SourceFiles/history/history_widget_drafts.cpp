@@ -939,7 +939,10 @@ void HistoryWidget::setupGiftToChannelButton() {
 		_muteUnmute.data(),
 		st::historyGiftToChannel);
 	_giftToChannel->setAccessibleName(tr::lng_gift_channel_title(tr::now));
-	rpl::merge(_muteUnmute->widthValue(), _joinChannel->widthValue()
+	rpl::merge(
+		_muteUnmute->widthValue(),
+		_joinChannel->widthValue(),
+		_discuss->widthValue()
 	) | rpl::on_next([=] {
 		_giftToChannel->moveToRight(0, 0);
 	}, _giftToChannel->lifetime());
@@ -948,15 +951,20 @@ void HistoryWidget::setupGiftToChannelButton() {
 	});
 	rpl::combine(
 		_muteUnmute->shownValue(),
-		_joinChannel->shownValue()
-	) | rpl::on_next([=](bool muteUnmute, bool joinChannel) {
-		const auto newParent = (muteUnmute && !joinChannel)
-			? _muteUnmute.data()
-			: (joinChannel && !muteUnmute)
-			? _joinChannel.data()
+		_joinChannel->shownValue(),
+		_discuss->shownValue()
+	) | rpl::on_next([=](bool muteUnmute, bool joinChannel, bool discuss) {
+		const auto newParent = (muteUnmute && !joinChannel && !discuss)
+			? static_cast<QWidget*>(_muteUnmute.data())
+			: (joinChannel && !muteUnmute && !discuss)
+			? static_cast<QWidget*>(_joinChannel.data())
+			: (discuss && !muteUnmute && !joinChannel)
+			? static_cast<QWidget*>(_discuss.data())
 			: nullptr;
 		if (newParent) {
-			_giftToChannel->setParent(newParent);
+			if (_giftToChannel->parentWidget() != newParent) {
+				_giftToChannel->setParent(newParent);
+			}
 			_giftToChannel->moveToRight(0, 0);
 			refreshGiftToChannelShown();
 		}
@@ -967,8 +975,11 @@ void HistoryWidget::setupDirectMessageButton() {
 	_directMessage = Ui::CreateChild<Ui::IconButton>(
 		_muteUnmute.data(),
 		st::historyDirectMessage);
-		_directMessage->setAccessibleName(tr::lng_profile_direct_messages(tr::now));
-	rpl::merge(_muteUnmute->widthValue(), _joinChannel->widthValue()
+	_directMessage->setAccessibleName(tr::lng_profile_direct_messages(tr::now));
+	rpl::merge(
+		_muteUnmute->widthValue(),
+		_joinChannel->widthValue(),
+		_discuss->widthValue()
 	) | rpl::on_next([=] {
 		_directMessage->moveToLeft(0, 0);
 	}, _directMessage->lifetime());
@@ -986,15 +997,20 @@ void HistoryWidget::setupDirectMessageButton() {
 	});
 	rpl::combine(
 		_muteUnmute->shownValue(),
-		_joinChannel->shownValue()
-	) | rpl::on_next([=](bool muteUnmute, bool joinChannel) {
-		const auto newParent = (muteUnmute && !joinChannel)
-			? _muteUnmute.data()
-			: (joinChannel && !muteUnmute)
-			? _joinChannel.data()
+		_joinChannel->shownValue(),
+		_discuss->shownValue()
+	) | rpl::on_next([=](bool muteUnmute, bool joinChannel, bool discuss) {
+		const auto newParent = (muteUnmute && !joinChannel && !discuss)
+			? static_cast<QWidget*>(_muteUnmute.data())
+			: (joinChannel && !muteUnmute && !discuss)
+			? static_cast<QWidget*>(_joinChannel.data())
+			: (discuss && !muteUnmute && !joinChannel)
+			? static_cast<QWidget*>(_discuss.data())
 			: nullptr;
 		if (newParent) {
-			_directMessage->setParent(newParent);
+			if (_directMessage->parentWidget() != newParent) {
+				_directMessage->setParent(newParent);
+			}
 			_directMessage->moveToLeft(0, 0);
 			refreshDirectMessageShown();
 		}

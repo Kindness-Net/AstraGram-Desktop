@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
+#include "extras/extras_settings.h"
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -26,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "window/window_controller.h"
 #include "window/window_peer_menu.h"
+#include "window/window_session_controller.h"
 
 #include <QtGui/QScreen>
 
@@ -536,10 +538,6 @@ void UpdateMuteBarButton(
 		not_null<ChannelBarButton*> button,
 		not_null<History*> history) {
 	const auto muted = history->muted();
-	if (Api::UsesNewsSubscription(history->peer)) {
-		button->setChannelState(ChannelBarState::AddedToChats, muted);
-		return;
-	}
 	button->setChannelState(ChannelBarState::None);
 	button->setText(muted
 		? tr::lng_channel_unmute(tr::now, tr::upper)
@@ -560,15 +558,15 @@ bool HandleChannelBarClick(
 		.visit = feedbackOwner->visit(),
 	};
 	const auto state = button->channelState();
-	if (state == ChannelBarState::AddToChats) {
+	if (state == ChannelBarState::None) {
+		return false;
+	} else if (state == ChannelBarState::AddToChats) {
 		if (FeedbackOwner(feedback, channel) && !channel->amIn()) {
 			AddToChats(channel, feedback);
 		}
 		return true;
 	} else if (state != CurrentState(channel)) {
 		return true;
-	} else if (state == ChannelBarState::None) {
-		return false;
 	} else if (state == ChannelBarState::AddToNews) {
 		AddToNews(channel, feedback);
 	} else {
@@ -582,6 +580,36 @@ bool HandleChannelBarClick(
 		});
 	}
 	return true;
+}
+
+bool HasChannelDiscussion(PeerData *peer) {
+	if (ExtrasSettings::getInstance().channelBottomButton()
+		!= ChannelBottomButton::DiscussWithFallback) {
+		return false;
+	}
+	const auto channel = peer ? peer->asChannel() : nullptr;
+	return channel
+		&& channel->isBroadcast()
+		&& (channel->discussionLink()
+			|| (channel->flags() & ChannelDataFlag::HasLink));
+}
+
+void OpenChannelDiscussion(
+		not_null<Window::SessionController*> controller,
+		PeerData *peer) {
+	const auto channel = peer ? peer->asChannel() : nullptr;
+	const auto chat = channel ? channel->discussionLink() : nullptr;
+	if (!chat) {
+		if (channel && !channel->discussionLinkKnown()) {
+			channel->updateFull();
+		}
+		return;
+	}
+	if (channel->invitePeekExpires()) {
+		controller->showToast(tr::lng_channel_invite_private(tr::now));
+		return;
+	}
+	controller->showPeerHistory(chat, Window::SectionShow::Way::Forward);
 }
 
 } // namespace HistoryView

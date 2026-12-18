@@ -388,6 +388,7 @@ public:
 	[[nodiscard]] bool showContactsInDrawer() const { return _showContactsInDrawer.current(); }
 	[[nodiscard]] bool showCallsInDrawer() const { return _showCallsInDrawer.current(); }
 	[[nodiscard]] bool showSavedMessagesInDrawer() const { return _showSavedMessagesInDrawer.current(); }
+	[[nodiscard]] bool showNewsInDrawer() const { return _showNewsInDrawer.current(); }
 	[[nodiscard]] bool showArchiveInDrawer() const { return _showArchiveInDrawer.current(); }
 	[[nodiscard]] bool showDonationDetailsInDrawer() const { return _showDonationDetailsInDrawer.current(); }
 	[[nodiscard]] bool showNightModeToggleInDrawer() const { return _showNightModeToggleInDrawer.current(); }
@@ -513,6 +514,7 @@ public:
 	void setShowContactsInDrawer(bool val);
 	void setShowCallsInDrawer(bool val);
 	void setShowSavedMessagesInDrawer(bool val);
+	void setShowNewsInDrawer(bool val);
 	void setShowArchiveInDrawer(bool val);
 	void setShowDonationDetailsInDrawer(bool val);
 	void setShowNightModeToggleInDrawer(bool val);
@@ -690,6 +692,8 @@ public:
 	[[nodiscard]] rpl::producer<bool> showCallsInDrawerValue() const { return _showCallsInDrawer.value(); }
 	[[nodiscard]] rpl::producer<bool> showCallsInDrawerChanges() const { return _showCallsInDrawer.changes(); }
 	[[nodiscard]] rpl::producer<bool> showSavedMessagesInDrawerValue() const { return _showSavedMessagesInDrawer.value(); }
+	[[nodiscard]] rpl::producer<bool> showNewsInDrawerValue() const { return _showNewsInDrawer.value(); }
+	[[nodiscard]] rpl::producer<bool> showNewsInDrawerChanges() const { return _showNewsInDrawer.changes(); }
 	[[nodiscard]] rpl::producer<bool> showArchiveInDrawerValue() const { return _showArchiveInDrawer.value(); }
 	[[nodiscard]] rpl::producer<bool> showSavedMessagesInDrawerChanges() const { return _showSavedMessagesInDrawer.changes(); }
 	[[nodiscard]] rpl::producer<bool> showNightModeToggleInDrawerValue() const { return _showNightModeToggleInDrawer.value(); }
@@ -850,6 +854,7 @@ private:
 	rpl::variable<bool> _showContactsInDrawer = true;
 	rpl::variable<bool> _showCallsInDrawer = true;
 	rpl::variable<bool> _showSavedMessagesInDrawer = true;
+	rpl::variable<bool> _showNewsInDrawer = true;
 	rpl::variable<bool> _showArchiveInDrawer = true;
 	rpl::variable<bool> _showDonationDetailsInDrawer = true;
 	rpl::variable<bool> _showNightModeToggleInDrawer = true;

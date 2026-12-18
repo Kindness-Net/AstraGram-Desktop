@@ -974,24 +974,11 @@ void HistoryWidget::toggleMuteUnmute() {
 }
 
 void HistoryWidget::goToDiscussionGroup() {
-	const auto channel = _peer ? _peer->asChannel() : nullptr;
-	const auto chat = channel ? channel->discussionLink() : nullptr;
-	if (!chat) {
-		return;
-	}
-	controller()->showPeerHistory(chat, Window::SectionShow::Way::Forward);
+	HistoryView::OpenChannelDiscussion(controller(), _peer);
 }
 
 bool HistoryWidget::hasDiscussionGroup() const {
-	const auto &settings = ExtrasSettings::getInstance();
-	if (settings.channelBottomButton() != ChannelBottomButton::DiscussWithFallback) {
-		return false;
-	}
-
-	const auto channel = _peer ? _peer->asChannel() : nullptr;
-	return channel
-		&& channel->isBroadcast()
-		&& (channel->flags() & ChannelDataFlag::HasLink);
+	return HistoryView::HasChannelDiscussion(_peer);
 }
 
 void HistoryWidget::reportSelectedMessages() {

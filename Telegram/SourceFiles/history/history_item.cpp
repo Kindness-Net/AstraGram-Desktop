@@ -5125,7 +5125,8 @@ TextWithEntities HistoryItem::notificationText(
 }
 
 ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
-	if (FiltersController::filtered(const_cast<HistoryItem*>(this))) {
+	if (!options.ignoreFilters
+		&& FiltersController::filtered(const_cast<HistoryItem*>(this))) {
 		return {};
 	}
 
@@ -5223,12 +5224,13 @@ ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 		topic ? topic->titleWithIcon() : TextWithEntities());
 }
 
-TextWithEntities HistoryItem::inReplyText() const {
+TextWithEntities HistoryItem::inReplyText(bool ignoreFilters) const {
 	if (!isService()) {
 		return toPreview({
 			.hideSender = true,
 			.generateImages = false,
 			.ignoreGroup = true,
+			.ignoreFilters = ignoreFilters,
 			.translated = true,
 		}).text;
 	}

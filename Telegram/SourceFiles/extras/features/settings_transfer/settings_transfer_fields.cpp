@@ -310,6 +310,8 @@ Fields customFields() {
 		&S::showCallsInDrawer, &S::setShowCallsInDrawer);
 	addField(fields, "showSavedMessagesInDrawer", settings,
 		&S::showSavedMessagesInDrawer, &S::setShowSavedMessagesInDrawer);
+	addField(fields, "showNewsInDrawer", settings,
+		&S::showNewsInDrawer, &S::setShowNewsInDrawer);
 	addField(fields, "showArchiveInDrawer", settings,
 		&S::showArchiveInDrawer, &S::setShowArchiveInDrawer);
 	addField(fields, "showDonationDetailsInDrawer", settings,

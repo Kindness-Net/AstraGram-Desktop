@@ -331,6 +331,7 @@ void HistoryWidget::updateControlsVisibility() {
 			toggleOne(_reportMessages);
 			toggleOne(_joinChannel);
 			toggleOne(_muteUnmute);
+			toggleOne(_discuss);
 			toggleOne(_botStart);
 			toggleOne(_unblock);
 		};
@@ -341,28 +342,18 @@ void HistoryWidget::updateControlsVisibility() {
 		} else if (isSearching()) {
 			// 查找栏接替输入区胶囊，频道静音等底部按钮一并隐藏。
 			toggle(nullptr);
-			_discuss->hide();
 		} else if (isReportMessages()) {
 			toggle(_reportMessages);
 		} else if (isBlocked()) {
 			toggle(_unblock);
-			_discuss->hide();
 		} else if (isJoinChannel()) {
 			toggle(_joinChannel);
-			_discuss->hide();
 		} else if (isMuteUnmute()) {
-			toggle(_muteUnmute);
-			if (hasDiscussionGroup()) {
-				if (_discuss->isHidden()) {
-					_discuss->clearState();
-					_discuss->show();
-				}
-			} else {
-				_discuss->hide();
-			}
+			toggle(hasDiscussionGroup()
+				? static_cast<Ui::FlatButton*>(_discuss.data())
+				: static_cast<Ui::FlatButton*>(_muteUnmute.data()));
 		} else if (isBotStart()) {
 			toggle(_botStart);
-			_discuss->hide();
 
 			const auto startToken = _peer->asUser()->botInfo->startToken;
 			if (!startToken.isEmpty()) {
