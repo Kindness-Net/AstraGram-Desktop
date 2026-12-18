@@ -48,6 +48,7 @@ struct ToPreviewOptions {
 	bool generateImages = true;
 	bool ignoreGroup = false;
 	bool ignoreTopic = true;
+	bool ignoreFilters = false;
 	bool spoilerLoginCode = false;
 	bool translated = false;
 };

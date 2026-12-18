@@ -457,7 +457,7 @@ public:
 	// Returns text with link-start and link-end commands for service-color highlighting.
 	// Example: "[link1-start]You:[link1-end] [link1-start]Photo,[link1-end] caption text"
 	[[nodiscard]] ItemPreview toPreview(ToPreviewOptions options) const;
-	[[nodiscard]] TextWithEntities inReplyText() const;
+	[[nodiscard]] TextWithEntities inReplyText(bool ignoreFilters = false) const;
 	[[nodiscard]] const TextWithEntities &originalText() const;
 	[[nodiscard]] const TextWithEntities &translatedText() const;
 	[[nodiscard]] TextWithEntities translatedTextWithLocalEntities() const;

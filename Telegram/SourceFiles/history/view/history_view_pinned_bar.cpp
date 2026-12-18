@@ -37,9 +37,10 @@ namespace {
 
 [[nodiscard]] Ui::MessageBarContent ContentWithoutPreview(
 		not_null<HistoryItem*> item,
-		Fn<void()> repaint) {
+		Fn<void()> repaint,
+		bool ignoreFilters = false) {
 	return Ui::MessageBarContent{
-		.text = item->inReplyText(),
+		.text = item->inReplyText(ignoreFilters),
 		.context = Core::TextContext({
 			.session = &item->history()->session(),
 			.repaint = std::move(repaint),
@@ -113,8 +114,9 @@ QImage PreviewImage::image(int size) {
 		not_null<HistoryItem*> item,
 		Image *preview,
 		bool spoiler,
-		Fn<void()> repaint) {
-	auto result = ContentWithoutPreview(item, repaint);
+		Fn<void()> repaint,
+		bool ignoreFilters = false) {
+	auto result = ContentWithoutPreview(item, repaint, ignoreFilters);
 	result.preview = std::make_shared<PreviewImage>(
 		(preview
 			? Images::Round(preview->original(), ImageRoundRadius::Small)
@@ -125,7 +127,8 @@ QImage PreviewImage::image(int size) {
 
 [[nodiscard]] rpl::producer<Ui::MessageBarContent> ContentByItem(
 		not_null<HistoryItem*> item,
-		Fn<void()> repaint) {
+		Fn<void()> repaint,
+		bool ignoreFilters = false) {
 	const auto changes = &item->history()->session().changes();
 	return rpl::make_producer<Ui::MessageBarContent>([=](auto consumer) {
 		auto lifetime = rpl::lifetime();
@@ -144,7 +147,8 @@ QImage PreviewImage::image(int size) {
 				? item->media()
 				: nullptr;
 			if (!media || !media->hasReplyPreview()) {
-				return rpl::single(ContentWithoutPreview(item, repaint));
+				return rpl::single(
+					ContentWithoutPreview(item, repaint, ignoreFilters));
 			}
 			// 媒体重置在编辑通知前就会释放旧对象。
 			const auto owned = [=] {
@@ -174,14 +178,15 @@ QImage PreviewImage::image(int size) {
 				rpl::single(kFullLoaded)
 			) | rpl::take_while(owned) | rpl::map([=] {
 				if (!item->computeUnavailableReason().isEmpty()) {
-					return ContentWithoutPreview(item, repaint);
+					return ContentWithoutPreview(item, repaint, ignoreFilters);
 				}
 				const auto current = item->media();
 				return ContentWithPreview(
 					item,
 					current->replyPreview(),
 					current->hasSpoilerForPreview(),
-					repaint);
+					repaint,
+					ignoreFilters);
 			});
 		}) | rpl::flatten_latest(
 		) | rpl::on_next([=](Ui::MessageBarContent &&value) {
@@ -195,11 +200,12 @@ QImage PreviewImage::image(int size) {
 		not_null<Main::Session*> session,
 		FullMsgId id,
 		Fn<void()> repaint,
-		bool alreadyLoaded = false) {
+		bool alreadyLoaded = false,
+		bool ignoreFilters = false) {
 	if (!id) {
 		return rpl::single(Ui::MessageBarContent());
 	} else if (const auto item = session->data().message(id)) {
-		return ContentByItem(item, repaint);
+		return ContentByItem(item, repaint, ignoreFilters);
 	} else if (alreadyLoaded) {
 		return rpl::single(Ui::MessageBarContent()); // Deleted message?..
 	}
@@ -215,7 +221,7 @@ QImage PreviewImage::image(int size) {
 	return std::move(
 		load
 	) | rpl::then(rpl::deferred([=] {
-		return ContentByItemId(session, id, repaint, true);
+		return ContentByItemId(session, id, repaint, true, ignoreFilters);
 	}));
 }
 
@@ -293,10 +299,13 @@ rpl::producer<Ui::MessageBarContent> PinnedBarContent(
 		id
 	) | rpl::distinct_until_changed(
 	) | rpl::map([=](PinnedId id) {
+		// 仅置顶栏忽略消息过滤，保留回复根栏等其他消息栏的过滤行为。
 		return ContentByItemId(
 			session,
 			id.message,
-			repaint
+			repaint,
+			false,
+			true
 		) | rpl::map(WithPinnedTitle(session, id));
 	}) | rpl::flatten_latest();
 }
