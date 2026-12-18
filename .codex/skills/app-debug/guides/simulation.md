@@ -109,7 +109,7 @@ simulation.widget state + screenshot.take
 
 | 视图 | 适用范围 |
 |---|---|
-| `alternate` | 另一套聊天组件 |
+| `alternate` | 强制使用现代 `ChatWidget` |
 | `scheduled` | 计划消息；`saved` 有 30 条可滚动的提醒样本 |
 | `shortcuts` | 快捷回复 `/layout` 的编辑页，18 条可滚动的样本，低于 20 条上限以保留输入框；进入模拟模式时生成，也可从 Telegram Business 页进入 |
 | `pinned` | 含置顶消息的场景；`group` 补齐为 22 条本地置顶消息，可验证长列表滚动 |
@@ -120,6 +120,9 @@ simulation.widget state + screenshot.take
 | `topic-general` / `topic-pinned` / `topic-long` / `topic-french` | `topic-tabs` 的常规话题、含置顶的话题、超长标题话题、法语话题 |
 | `source-self` / `source-private` / `source-channel` | `saved` 的三个收藏来源 |
 | `source-hidden` | 隐藏来源的收藏说明与 20 条本地收藏消息 |
+
+`main` 沿当前 `experimental.use-modern-chat-view` 设置选用聊天组件；验证经典视图时临时设为 `false`，
+切换到其他会话再重新打开，用 `cache.layout.view` 确认 `legacy`，完成后恢复原值。
 
 `--input` 只用于私聊和话题的聊天视图：`keep` 保留草稿，`empty` 清空，`reply` 安装回复草稿，`edit` 安装编辑草稿，`forward` 安装隐藏发送者的固定转发草稿。
 未读话题只有来信，可使用 `keep`、`empty`、`reply`、`forward`；已关闭话题仅接受 `keep`。
@@ -166,7 +169,8 @@ simulation.widget state + screenshot.take
 `simulation.archive <peerId> <on|off>` 只在本地把会话移入或移出归档，走正式的列表移入移出流程，用于验证会话列表的增删过渡；归档只改本地列表。
 
 `simulation.message <text> [--peer <peerId>] [--from <userId>] [--blocked] [--shadow-ban]`
-向指定会话插入本地消息，默认收藏夹、自己发送。屏蔽标记须配合 `--from`，隐藏链仅处理他人发送的消息。
+向指定会话插入本地消息，默认收藏夹、自己发送。编号高于该会话当前末条消息，按真实尾部来信路径追加。
+屏蔽标记须配合 `--from`，隐藏链仅处理他人发送的消息。
 `--blocked` 配合 `filtersEnabled` 与 `hideFromBlocked`；`--shadow-ban` 配合 `filtersEnabled`。
 
 图片参数：`--sticker <imagePath>` 生成不超过 512 像素的静态贴纸；`--photo <imagePath>` 生成不超过 2048 像素的照片。
