@@ -1128,6 +1128,7 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 		_translateTracker->addBunchFrom(_items);
 	}
 	updateAroundPositionFromNearest(nearestIndex);
+	trackUnreadAutoScrollStop(addedToEndCount, scrolledTillEnd);
 
 	updateItemsGeometry();
 
@@ -1598,6 +1599,7 @@ void ListWidget::showAtPosition(
 		const Window::SectionShow &params,
 		Fn<void(bool found)> done) {
 	clearKeptPosition();
+	_unreadAutoScrollStopId = FullMsgId();
 	const auto showAtUnread = (position == Data::UnreadMessagePosition);
 	if (position != Data::MaxMessagePosition) {
 		cancelSendingLanding();
@@ -1654,7 +1656,10 @@ void ListWidget::showAtPosition(
 }
 
 void ListWidget::clearUnreadBar() {
-	_barItemId = FullMsgId();
+	const auto clearedBarId = base::take(_barItemId);
+	if (_unreadAutoScrollStopId == clearedBarId) {
+		_unreadAutoScrollStopId = FullMsgId();
+	}
 	if (!_bar.element) {
 		_bar = {};
 		return;
@@ -1664,6 +1669,12 @@ void ListWidget::clearUnreadBar() {
 	Assert(i != end(_items));
 	refreshAttachmentsAtIndex(i - begin(_items));
 	_bar = {};
+}
+
+void ListWidget::clearReadUnreadBar() {
+	if (_bar.element && !_delegate->listElementShownUnread(_bar.element)) {
+		clearUnreadBar();
+	}
 }
 
 bool ListWidget::unreadBelowVisibleBottom(
@@ -3181,6 +3192,7 @@ void ListWidget::saveState(not_null<ListMemento*> memento) {
 
 void ListWidget::restoreState(not_null<ListMemento*> memento) {
 	clearKeptPosition();
+	_unreadAutoScrollStopId = FullMsgId();
 	_aroundPosition = memento->aroundPosition();
 	_aroundIndex = -1;
 	if (const auto limit = memento->idsLimit()) {
@@ -3292,6 +3304,7 @@ void ListWidget::shiftScrollBaseline(int delta) {
 }
 
 void ListWidget::armSendingLanding(not_null<HistoryItem*> item) {
+	_unreadAutoScrollStopId = FullMsgId();
 	if (_inverted) {
 		return;
 	} else if (!_sendingLanding.active) {
@@ -3580,6 +3593,76 @@ int ListWidget::resizeGetHeight(int newWidth) {
 		+ countBottomPadding();
 }
 
+void ListWidget::trackUnreadAutoScrollStop(
+		int addedToEndCount,
+		bool scrolledTillEnd) {
+	if (markingMessagesRead()) {
+		_unreadAutoScrollStopId = FullMsgId();
+		return;
+	}
+	if (!scrolledTillEnd
+		|| addedToEndCount <= 0
+		|| _inverted
+		|| _sendingLanding.active) {
+		return;
+	}
+	// 保留当前未读区首条边界，防止后续来信覆盖首个未读锚点。
+	if (_bar.element
+		&& !_bar.hidden
+		&& _bar.focus
+		&& (viewForItem(_barItemId) == _bar.element)
+		&& _delegate->listElementShownUnread(_bar.element)) {
+		_unreadAutoScrollStopId = _bar.element->data()->fullId();
+		return;
+	}
+	if (_unreadAutoScrollStopId) {
+		const auto existing = viewForItem(_unreadAutoScrollStopId);
+		if (existing && _delegate->listElementShownUnread(existing)) {
+			return;
+		}
+		_unreadAutoScrollStopId = FullMsgId();
+	}
+	const auto count = std::min(addedToEndCount, int(_items.size()));
+	for (auto i = end(_items) - count; i != end(_items); ++i) {
+		const auto view = *i;
+		const auto item = view->data();
+		if (!item->out()
+			&& (item->isRegular() || item->history()->peer->isSecretChat())
+			&& _delegate->listElementShownUnread(view)) {
+			_unreadAutoScrollStopId = item->fullId();
+			return;
+		}
+	}
+}
+
+std::optional<int> ListWidget::unreadAutoScrollLimit() const {
+	if (_inverted
+		|| _sendingLanding.active
+		|| markingMessagesRead()
+		|| (_visibleBottom <= _visibleTop)) {
+		return std::nullopt;
+	}
+	const auto barActive = _bar.element
+		&& !_bar.hidden
+		&& _bar.focus
+		&& (viewForItem(_barItemId) == _bar.element)
+		&& _delegate->listElementShownUnread(_bar.element);
+	const auto view = barActive
+		? _bar.element
+		: _unreadAutoScrollStopId
+		? viewForItem(_unreadAutoScrollStopId)
+		: nullptr;
+	if (!view || !_delegate->listElementShownUnread(view)) {
+		return std::nullopt;
+	}
+	const auto shift = (view == _bar.element && !_bar.hidden)
+		? (st::lineWidth
+			+ st::historyUnreadBarMargin
+			+ view->displayedDateHeight())
+		: 0;
+	return itemTop(view) + shift;
+}
+
 void ListWidget::restoreScrollPosition() {
 	if (applyKeptPosition()) {
 		return;
@@ -3589,6 +3672,17 @@ void ListWidget::restoreScrollPosition() {
 		: _inverted
 		? 0
 		: ScrollMax;
+	if (!_visibleTopItem && !_inverted) {
+		if (const auto limit = unreadAutoScrollLimit()) {
+			const auto bottomTop = height()
+				- _bottomPadding
+				- (_visibleBottom - _visibleTop);
+			// 未读消息超过一屏时停在未读起点，不跳过首条未读直接滚到底部。
+			if (bottomTop > *limit && _visibleTop <= *limit) {
+				newVisibleTop = *limit;
+			}
+		}
+	}
 	_delegate->listScrollTo(newVisibleTop);
 }
 

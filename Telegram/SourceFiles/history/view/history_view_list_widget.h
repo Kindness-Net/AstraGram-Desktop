@@ -484,6 +484,7 @@ public:
 	void checkActivation();
 	void refreshReadMetricTags();
 	void clearUnreadBar();
+	void clearReadUnreadBar();
 	void checkUnreadBarCreation(bool markLastAsRead = false);
 
 	[[nodiscard]] bool hasCopyRestriction(HistoryItem *item = nullptr) const;
@@ -797,6 +798,8 @@ private:
 	void saveScrollState();
 	void restoreScrollState();
 	void applyScrollTopState();
+	void trackUnreadAutoScrollStop(int addedToEndCount, bool scrolledTillEnd);
+	[[nodiscard]] std::optional<int> unreadAutoScrollLimit() const;
 
 	[[nodiscard]] bool jumpToBottomInsteadOfUnread() const;
 	void showAroundPosition(
@@ -1161,6 +1164,7 @@ private:
 
 	MessagesBar _bar;
 	FullMsgId _barItemId;
+	FullMsgId _unreadAutoScrollStopId;
 	rpl::variable<QString> _barText;
 
 	LinkPreview _linkPreview;
