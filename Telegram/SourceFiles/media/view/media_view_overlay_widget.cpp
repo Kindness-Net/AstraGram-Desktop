@@ -1329,9 +1329,15 @@ void OverlayWidget::startFullScreenAnimation(float64 from) {
 				_viewerHost->setFullScreenBackdrop(false);
 			}
 			updateWindowMask();
+			if (!_fullscreen) {
+				_viewerHost->setFullScreenState(false);
+			}
 		}
 	}, from, to, st::extrasViewerFullScreenDuration, anim::easeOutCubic);
 	updateWindowMask();
+	if (_fullscreen) {
+		_viewerHost->setFullScreenState(true);
+	}
 	updateBodyGeometry();
 	update();
 }
@@ -5321,6 +5327,7 @@ void OverlayWidget::clearAfterHide() {
 	_backdrop = QImage();
 	if (_viewerHost) {
 		_viewerHost->setFullScreenBackdrop(false);
+		_viewerHost->setFullScreenState(false);
 	}
 	_backdropRefreshTimer.cancel();
 	_fullScreenAnimation.stop();

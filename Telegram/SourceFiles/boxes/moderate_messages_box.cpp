@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "extras/ui/toasts.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -1719,7 +1720,9 @@ void DeleteChatBox(
 			return checked ? tr::lng_box_delete() : tr::lng_box_leave();
 		}) | rpl::flatten_latest();
 
-	const auto finish = [=](
+	const auto show = box->uiShow();
+	const auto isGroup = peer->isChat() || peer->isMegagroup();
+	const auto executeFinish = [=](
 			bool revoke,
 			bool stopBot,
 			bool removeFromChats) {
@@ -1738,18 +1741,41 @@ void DeleteChatBox(
 		//}
 		peer->session().api().deleteConversation(peer, revoke);
 	};
+	const auto finish = [=](
+			bool revoke,
+			bool stopBot,
+			bool removeFromChats) {
+		if (isGroup && !revoke) {
+			Extras::Ui::ShowUndoCountdownToast({
+				.show = show,
+				.session = &peer->session(),
+				.text = tr::extras_LeaveGroupPending(
+					tr::now,
+					lt_chat,
+					tr::bold(peer->name()),
+					tr::rich),
+				.toastObjectName = u"leaveGroupToast"_q,
+				.buttonObjectName = u"leaveGroupUndo"_q,
+				.onTimeout = [=] {
+					executeFinish(false, stopBot, removeFromChats);
+				},
+			});
+			return;
+		}
+		executeFinish(revoke, stopBot, removeFromChats);
+	};
 	const auto close = crl::guard(box, [=] { box->closeBox(); });
 	box->addButton(std::move(buttonText), [=] {
 		const auto revoke = maybeCheckbox && maybeCheckbox->checked();
 		const auto stopBot = maybeBotCheckbox && maybeBotCheckbox->checked();
 		const auto removeFromChats = maybeChatsFiltersCheckbox
 			&& maybeChatsFiltersCheckbox->checked();
+		close();
 		if (!revoke && leaveAsCreator) {
 			leaveAsCreator([=] { finish(false, stopBot, removeFromChats); });
 		} else {
 			finish(revoke, stopBot, removeFromChats);
 		}
-		close();
 	}, st::attentionBoxButton);
 	box->addButton(tr::lng_cancel(), close);
 }

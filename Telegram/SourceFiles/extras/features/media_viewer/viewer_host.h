@@ -50,6 +50,7 @@ public:
 	[[nodiscard]] QMarginsF cornerMargins() const;
 	[[nodiscard]] QImage grabBackdrop() const;
 	void setFullScreenBackdrop(bool enabled);
+	void setFullScreenState(bool fullscreen);
 	[[nodiscard]] bool nativeBackdrop() const;
 	[[nodiscard]] bool hosts(not_null<QWidget*> window) const;
 	void minimizeHost() const;
@@ -68,6 +69,7 @@ private:
 	std::unique_ptr<WindowMaterial::Platform::Backend> _backdropBackend;
 	bool _nativeBackdrop = false;
 	bool _fullScreenBackdrop = false;
+	bool _fullScreenTaskbar = false;
 	rpl::lifetime _materialLifetime;
 
 };

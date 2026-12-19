@@ -44,6 +44,34 @@ constexpr auto kBackdropDownscale = 8;
 constexpr auto kBackdropBlurRadius = 3;
 
 #ifdef Q_OS_WIN
+constexpr auto kNonRudeWindowProp = L"NonRudeHWND";
+
+void refreshFullScreenTaskbar(HWND handle) {
+	if (!handle
+		|| !IsWindowVisible(handle)
+		|| GetForegroundWindow() != handle) {
+		return;
+	}
+	auto cloaked = DWORD();
+	if (SUCCEEDED(DwmGetWindowAttribute(
+			handle,
+			DWMWA_CLOAKED,
+			&cloaked,
+			sizeof(cloaked)))
+		&& cloaked) {
+		return;
+	}
+	// 窗口内模式保持系统全屏窗口，切入或退出视觉全屏时刷新任务栏层级。
+	constexpr auto kHideFlags = UINT(SWP_HIDEWINDOW
+		| SWP_NOACTIVATE
+		| SWP_NOMOVE
+		| SWP_NOREPOSITION
+		| SWP_NOSIZE
+		| SWP_NOZORDER);
+	SetWindowPos(handle, nullptr, 0, 0, 0, 0, kHideFlags);
+	ShowWindow(handle, SW_SHOW);
+}
+
 // 保留查看器的全屏合成余量，激活期间宿主保持激活外观。
 class ViewerWindowFilter final : public QAbstractNativeEventFilter {
 public:
@@ -182,6 +210,11 @@ ViewerHost::ViewerHost(
 	viewer->windowHandle()->setTransientParent(host->windowHandle());
 	updateCorners();
 #ifdef Q_OS_WIN
+	// 窗口内显示时虽占用全屏原生窗口，但不应触发任务栏全屏避让。
+	SetProp(
+		reinterpret_cast<HWND>(viewer->winId()),
+		kNonRudeWindowProp,
+		HANDLE(1));
 	_windowFilter = std::make_unique<ViewerWindowFilter>(viewer, host);
 	QCoreApplication::instance()->installNativeEventFilter(
 		_windowFilter.get());
@@ -216,6 +249,11 @@ ViewerHost::ViewerHost(
 
 ViewerHost::~ViewerHost() {
 	setFullScreenBackdrop(false);
+#ifdef Q_OS_WIN
+	if (const auto id = _viewer->internalWinId()) {
+		RemoveProp(reinterpret_cast<HWND>(id), kNonRudeWindowProp);
+	}
+#endif // Q_OS_WIN
 	if (const auto handle = _viewer->windowHandle()) {
 		handle->setTransientParent(nullptr);
 	}
@@ -309,6 +347,26 @@ void ViewerHost::setFullScreenBackdrop(bool enabled) {
 	_viewer->setProperty("ExtrasWindowMaterialEffectiveMode", int(
 		_nativeBackdrop ? mode : ::WindowMaterial::Off));
 	_viewer->setProperty("ExtrasWindowMaterialActive", _nativeBackdrop);
+}
+
+void ViewerHost::setFullScreenState(bool fullscreen) {
+	if (_fullScreenTaskbar == fullscreen) {
+		return;
+	}
+	_fullScreenTaskbar = fullscreen;
+#ifdef Q_OS_WIN
+	const auto id = _viewer->internalWinId();
+	if (!id) {
+		return;
+	}
+	const auto handle = reinterpret_cast<HWND>(id);
+	if (fullscreen) {
+		RemoveProp(handle, kNonRudeWindowProp);
+	} else {
+		SetProp(handle, kNonRudeWindowProp, HANDLE(1));
+	}
+	refreshFullScreenTaskbar(handle);
+#endif // Q_OS_WIN
 }
 
 bool ViewerHost::nativeBackdrop() const {

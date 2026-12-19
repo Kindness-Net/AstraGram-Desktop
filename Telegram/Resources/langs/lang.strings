@@ -9942,6 +9942,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "extras_DeleteOwnMessagesConfirmation" = "Are you sure you want to delete all your messages from this group?";
 "extras_DeleteOwnMessagesPending" = "About to delete all your messages in {chat}";
 "extras_DeleteOwnMessagesUndo" = "Undo ({seconds})";
+"extras_LeaveGroupPending" = "About to leave group {chat}";
 "extras_SuggestGhostModeTitle" = "Ghost Mode";
 "extras_SuggestGhostModeStoryText" = "Do you want to enable **Ghost Mode** before viewing the story?";
 "extras_SuggestGhostModeStoryActionTextYes" = "Yes";
