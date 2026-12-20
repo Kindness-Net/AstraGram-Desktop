@@ -8,6 +8,7 @@
 #include <memory>
 
 class QAbstractNativeEventFilter;
+class QWindow;
 
 namespace Ui {
 class LayerWidget;
@@ -52,6 +53,10 @@ public:
 	void setFullScreenBackdrop(bool enabled);
 	void setFullScreenState(bool fullscreen);
 	[[nodiscard]] bool nativeBackdrop() const;
+#ifdef Q_OS_WIN
+	// 按宿主客户区的屏幕矩形设置原生窗口区域，避免 Qt 按窗框偏移。
+	bool applyInWindowMask(not_null<QWindow*> window) const;
+#endif // Q_OS_WIN
 	[[nodiscard]] bool hosts(not_null<QWidget*> window) const;
 	void minimizeHost() const;
 	// 须在鼠标左键按住时调用，由系统接管拖动宿主窗口。

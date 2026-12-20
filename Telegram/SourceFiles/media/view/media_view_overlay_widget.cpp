@@ -1312,10 +1312,14 @@ void OverlayWidget::updateWindowMask() {
 	// 窗口内只露出宿主那块，区域外的点击落到下层窗口；展开和全屏时整窗可见。
 	if (!_viewerHost || _fullscreen || _fullScreenAnimation.animating()) {
 		handle->setMask(QRegion());
-	} else if (_window->isFullScreen()) {
+	} else {
 		// 全屏前窗口带系统外框，Qt 会按外框偏移区域，所以全屏后再设置；
 		// 设在 QWindow 上，区域相同也会重新应用。
 		handle->setMask(QRegion(hostRect()));
+#ifdef Q_OS_WIN
+		// 宿主标题栏也在客户区内，用原生区域覆盖 Qt 按窗框偏移的结果。
+		_viewerHost->applyInWindowMask(handle);
+#endif // Q_OS_WIN
 	}
 }
 
@@ -4541,6 +4545,12 @@ void OverlayWidget::showAndActivate() {
 	if (_viewerHost) {
 		_window->showFullScreen();
 		updateGeometryToHost();
+		// 窗口显示后再刷新一次遮罩，避免系统外框状态变化留下偏移区域。
+		InvokeQueued(_window, [=] {
+			if (_viewerHost && !isHidden()) {
+				updateWindowMask();
+			}
+		});
 		if (!_stories) {
 			startShowAnimation();
 		}

@@ -375,6 +375,47 @@ bool ViewerHost::nativeBackdrop() const {
 	return _nativeBackdrop;
 }
 
+#ifdef Q_OS_WIN
+bool ViewerHost::applyInWindowMask(not_null<QWindow*> window) const {
+	if (!_host) {
+		return false;
+	}
+	const auto hostHandle = reinterpret_cast<HWND>(_host->internalWinId());
+	const auto viewerHandle = reinterpret_cast<HWND>(window->winId());
+	if (!hostHandle || !viewerHandle) {
+		return false;
+	}
+	auto hostClient = RECT();
+	auto hostOrigin = POINT();
+	auto viewerRect = RECT();
+	if (!GetClientRect(hostHandle, &hostClient)
+		|| !ClientToScreen(hostHandle, &hostOrigin)
+		|| !GetWindowRect(viewerHandle, &viewerRect)) {
+		return false;
+	}
+	const auto hostLeft = int(hostOrigin.x);
+	const auto hostTop = int(hostOrigin.y);
+	const auto hostRight = hostLeft + int(hostClient.right);
+	const auto hostBottom = hostTop + int(hostClient.bottom);
+	const auto left = std::max(hostLeft, int(viewerRect.left)) - int(viewerRect.left);
+	const auto top = std::max(hostTop, int(viewerRect.top)) - int(viewerRect.top);
+	const auto right = std::min(hostRight, int(viewerRect.right)) - int(viewerRect.left);
+	const auto bottom = std::min(hostBottom, int(viewerRect.bottom)) - int(viewerRect.top);
+	if (right <= left || bottom <= top) {
+		return false;
+	}
+	const auto region = CreateRectRgn(left, top, right, bottom);
+	if (!region) {
+		return false;
+	}
+	if (!SetWindowRgn(viewerHandle, region, TRUE)) {
+		DeleteObject(region);
+		return false;
+	}
+	return true;
+}
+#endif // Q_OS_WIN
+
 bool ViewerHost::hosts(not_null<QWidget*> window) const {
 	return _host == window.get();
 }
