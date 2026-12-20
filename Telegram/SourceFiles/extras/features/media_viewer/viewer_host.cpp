@@ -61,15 +61,17 @@ void refreshFullScreenTaskbar(HWND handle) {
 		&& cloaked) {
 		return;
 	}
-	// 窗口内模式保持系统全屏窗口，切入或退出视觉全屏时刷新任务栏层级。
-	constexpr auto kHideFlags = UINT(SWP_HIDEWINDOW
+	// 1 像素往返位置变化触发 Shell 重新评估全屏任务栏，避免隐藏再显示造成闪帧。
+	auto rect = RECT();
+	if (!GetWindowRect(handle, &rect)) {
+		return;
+	}
+	constexpr auto kFlags = SWP_NOSIZE
+		| SWP_NOZORDER
 		| SWP_NOACTIVATE
-		| SWP_NOMOVE
-		| SWP_NOREPOSITION
-		| SWP_NOSIZE
-		| SWP_NOZORDER);
-	SetWindowPos(handle, nullptr, 0, 0, 0, 0, kHideFlags);
-	ShowWindow(handle, SW_SHOW);
+		| SWP_NOOWNERZORDER;
+	SetWindowPos(handle, nullptr, rect.left + 1, rect.top, 0, 0, kFlags);
+	SetWindowPos(handle, nullptr, rect.left, rect.top, 0, 0, kFlags);
 }
 
 // 保留查看器的全屏合成余量，激活期间宿主保持激活外观。
