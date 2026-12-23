@@ -441,6 +441,8 @@ set(extras_files
         extras/data/conversation_cache_preload.cpp
         extras/data/conversation_cache_updates.cpp
         extras/data/conversation_cache_serialization.h
+        extras/data/conversation_cache_storage.cpp
+        extras/data/conversation_cache_storage.h
         extras/data/sticker_set_cache.cpp
         extras/data/sticker_set_cache.h
         extras/data/media_cache_index.cpp

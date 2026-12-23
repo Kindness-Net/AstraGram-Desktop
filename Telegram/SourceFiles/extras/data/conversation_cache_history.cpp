@@ -1,9 +1,11 @@
 #include "extras/data/conversation_cache.h"
 
 #include "extras/data/conversation_cache_serialization.h"
+#include "extras/data/conversation_cache_storage.h"
 #include "apiwrap.h"
 #include "core/version.h"
 #include "crl/crl_async.h"
+#include "base/random.h"
 #include "base/unixtime.h"
 #include "data/data_channel.h"
 #include "data/data_changes.h"
@@ -15,13 +17,31 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
-#include "storage/cache/storage_cache_database.h"
 #include "storage/serialize_peer.h"
 
 namespace Extras {
 namespace {
 
 using namespace CacheSerialization;
+using CacheStorage::Database;
+using CacheStorage::WriteResult;
+
+constexpr auto kPageBytes = 64 * 1024;
+constexpr auto kLastPeer = PeerId(CacheStorage::kPeerPage - 1);
+
+template <typename Id>
+void invalidatePage(std::map<Id, uint64> &pages, Id id, Id last) {
+	const auto i = pages.lower_bound(id);
+	if (i == end(pages)) {
+		pages.emplace(last, 0);
+	} else {
+		i->second = 0;
+	}
+}
+
+[[nodiscard]] uint64 newPageId() {
+	return base::RandomValue<uint64>() | uint64(1);
+}
 
 class PeerRestorer final : public std::enable_shared_from_this<PeerRestorer> {
 public:
@@ -228,7 +248,7 @@ void ConversationCache::traceHistory(
 }
 #endif
 
-Storage::Cache::Key ConversationCache::storageKey(HistoryCacheKey key) const {
+Storage::Cache::Key ConversationCache::storageKey(HistoryCacheKey key) {
 	return {
 		SerializePeerId(key.peer),
 		key.sublistPeer
@@ -301,6 +321,8 @@ void ConversationCache::loadHistory(
 			}
 			auto &entry = found->second;
 			entry.messages = std::move(result.entry.messages);
+			entry.pages = std::move(result.entry.pages);
+			entry.peerPages = std::move(result.entry.peerPages);
 			entry.ranges = std::move(result.entry.ranges);
 			entry.topics = std::move(result.entry.topics);
 			entry.count = result.entry.count;
@@ -322,38 +344,75 @@ void ConversationCache::loadHistory(
 		std::make_shared<PeerRestorer>(
 			_session, std::move(peers), std::move(finish))->process();
 	});
-	_database->get(storageKey(key), [userId, loaded](QByteArray bytes) {
-		crl::async([userId, loaded, bytes = std::move(bytes)] {
+	_database.with([target = storageKey(key), userId, loaded](Database &db) {
+		auto data = CacheStorage::readHistory(db, target);
+		crl::async([userId, loaded, data = std::move(data)] {
 			auto result = LoadedHistory();
-			QDataStream stream(bytes);
-			if (!bytes.isEmpty() && readHeader(stream, userId)) {
-				auto payload = QByteArray();
-				auto rangeCount = qint32();
-				stream >> result.peers >> payload >> rangeCount;
-				for (auto i = 0; i < rangeCount && !stream.atEnd(); ++i) {
-					auto from = qint64();
-					auto till = qint64();
-					stream >> from >> till;
-					result.entry.ranges.push_back({ MsgId(from), MsgId(till) });
-				}
-				const auto parsed = decode<MTPmessages_Messages>(payload);
-				if (stream.status() == QDataStream::Ok && stream.atEnd()
-					&& parsed && parsed->type() == mtpc_messages_messagesSlice) {
-					const auto &data = parsed->c_messages_messagesSlice();
-					result.entry.count = data.vcount().v;
-					result.entry.topics = data.vtopics().v;
-					for (const auto &message : data.vmessages().v) {
-						if (cacheable(message)) {
-							result.entry.messages.emplace(IdFromMessage(message), message);
-						}
-					}
-				} else {
-					result = LoadedHistory();
-				}
+			if (!unpackHistory(data, userId, result.entry, result.peers)) {
+				result = LoadedHistory();
 			}
 			loaded(std::move(result));
 		});
 	});
+}
+
+bool ConversationCache::unpackHistory(
+		const CacheStorage::History &data,
+		UserId userId,
+		HistoryEntry &entry,
+		QByteArray &peers) {
+	auto stream = QDataStream(data.metadata);
+	if (!readHeader(stream, userId)) {
+		return false;
+	}
+	auto payload = QByteArray();
+	auto rangeCount = qint32();
+	stream >> peers >> payload >> rangeCount;
+	for (auto i = 0; i < rangeCount && !stream.atEnd(); ++i) {
+		auto from = qint64();
+		auto till = qint64();
+		stream >> from >> till;
+		entry.ranges.push_back({ MsgId(from), MsgId(till) });
+	}
+	if (stream.status() != QDataStream::Ok || !stream.atEnd()
+		|| rangeCount != entry.ranges.size()) {
+		return false;
+	}
+	const auto parsed = decode<MTPmessages_Messages>(payload);
+	if (!parsed || parsed->type() != mtpc_messages_messagesSlice) {
+		return false;
+	}
+	const auto &slice = parsed->c_messages_messagesSlice();
+	entry.count = slice.vcount().v;
+	entry.topics = slice.vtopics().v;
+	const auto append = [&](const QVector<MTPMessage> &messages) {
+		auto complete = true;
+		for (const auto &message : messages) {
+			if (cacheable(message)) {
+				entry.messages.emplace(IdFromMessage(message), message);
+			} else {
+				complete = false;
+			}
+		}
+		return complete;
+	};
+	// 旧记录内嵌消息与资料，首次修改时再分块。
+	append(slice.vmessages().v);
+	for (const auto &page : data.pages) {
+		if (page.till & CacheStorage::kPeerPage) {
+			peers += page.bytes;
+			entry.peerPages.emplace(PeerId(page.till & ~CacheStorage::kPeerPage), page.id);
+			continue;
+		}
+		const auto messages = decode<MTPvector<MTPMessage>>(page.bytes);
+		if (!messages) {
+			return false;
+		}
+		// 下次保存时丢弃读取期间已经过期的消息。
+		const auto complete = append(messages->v);
+		entry.pages.emplace(MsgId(page.till), complete ? page.id : 0);
+	}
+	return true;
 }
 
 void ConversationCache::restoreHistoryMetadata(
@@ -509,8 +568,8 @@ std::optional<CachedHistorySlice> ConversationCache::slice(
 		HistoryEntry &entry) {
 	for (auto i = begin(entry.messages); i != end(entry.messages);) {
 		if (!cacheable(i->second)) {
+			entry.markChanged(i->first);
 			i = entry.messages.erase(i);
-			entry.dirty = true;
 			scheduleSave();
 		} else {
 			++i;
@@ -632,24 +691,24 @@ void ConversationCache::putHistory(
 			}
 			for (const auto &user : data.vusers().v) {
 				user.match([&](const auto &user) {
-					entry.peers.emplace(peerFromUser(UserId(user.vid())));
+					entry.rememberPeer(peerFromUser(UserId(user.vid())));
 				});
 			}
 			for (const auto &chat : data.vchats().v) {
 				chat.match([&](const MTPDchat &chat) {
-					entry.peers.emplace(peerFromChat(ChatId(chat.vid())));
+					entry.rememberPeer(peerFromChat(ChatId(chat.vid())));
 				}, [&](const MTPDchatForbidden &chat) {
-					entry.peers.emplace(peerFromChat(ChatId(chat.vid())));
+					entry.rememberPeer(peerFromChat(ChatId(chat.vid())));
 				}, [&](const MTPDchatEmpty &chat) {
-					entry.peers.emplace(peerFromChat(ChatId(chat.vid())));
+					entry.rememberPeer(peerFromChat(ChatId(chat.vid())));
 				}, [&](const auto &channel) {
-					entry.peers.emplace(peerFromChannel(ChannelId(channel.vid())));
+					entry.rememberPeer(peerFromChannel(ChannelId(channel.vid())));
 				});
 			}
 		});
-		entry.peers.emplace(query.key.peer);
+		entry.rememberPeer(query.key.peer);
 		if (query.key.sublistPeer) {
-			entry.peers.emplace(query.key.sublistPeer);
+			entry.rememberPeer(query.key.sublistPeer);
 		}
 		auto received = base::flat_set<MsgId>();
 		auto changed = QVector<MTPMessage>();
@@ -660,6 +719,7 @@ void ConversationCache::putHistory(
 			if (previous == end(entry.messages)
 				|| encode(previous->second) != encode(message)) {
 				changed.push_back(message);
+				entry.markChanged(id);
 			}
 			received.emplace(id);
 			range.from = std::min(range.from, id);
@@ -704,6 +764,7 @@ void ConversationCache::putHistory(
 			if (i->first >= range.from && i->first <= deleteTill
 				&& !received.contains(i->first)) {
 				deleted.push_back(MTP_int(i->first));
+				entry.markChanged(i->first);
 				i = entry.messages.erase(i);
 			} else {
 				++i;
@@ -725,6 +786,7 @@ void ConversationCache::putHistory(
 				if (const auto last = _lastMessages.find(query.key.peer);
 					last != end(_lastMessages) && IdFromMessage(last->second) == preview->second) {
 					_lastMessages.erase(last);
+					scheduleDialogsSave();
 				}
 				_previewMessages.erase(preview);
 			}
@@ -820,6 +882,7 @@ void ConversationCache::trimHistory(HistoryCacheKey key, HistoryEntry &entry) {
 		if (!peerIsChannel(key.peer) && !sharedIndex) {
 			_nonChannelPeers.remove(entry.messages.begin()->first);
 		}
+		entry.markChanged(entry.messages.begin()->first);
 		entry.messages.erase(entry.messages.begin());
 	}
 	if (entry.messages.empty()) {
@@ -833,40 +896,141 @@ void ConversationCache::trimHistory(HistoryCacheKey key, HistoryEntry &entry) {
 	}), entry.ranges.end());
 }
 
+void ConversationCache::HistoryEntry::markChanged(MsgId id) {
+	dirty = true;
+	invalidatePage(pages, id, ServerMaxMsgId);
+}
+
+void ConversationCache::HistoryEntry::rememberPeer(PeerId peer) {
+	if (peers.emplace(peer).second) {
+		invalidatePage(peerPages, peer, kLastPeer);
+	}
+}
+
+CacheStorage::History ConversationCache::HistoryEntry::pack(UserId userId) {
+	auto result = CacheStorage::History();
+	auto stream = QDataStream(&result.metadata, QIODevice::WriteOnly);
+	writeHeader(stream, userId);
+	stream << QByteArray() << encode(makeSlice({}, topics, count))
+		<< qint32(ranges.size());
+	for (const auto range : ranges) {
+		stream << qint64(range.from.bare) << qint64(range.till.bare);
+	}
+
+	auto senders = base::flat_set<PeerId>();
+	if (pages.empty() && !messages.empty()) {
+		pages.emplace(ServerMaxMsgId, 0);
+	}
+	// 只对脏块重新分段。裁掉头部消息时，后续块的边界保持不变。
+	auto previous = MsgId();
+	for (const auto &[till, id] : pages) {
+		const auto from = std::exchange(previous, till);
+		if (id) {
+			result.pages.push_back({ uint64(till.bare), id });
+			continue;
+		}
+		auto block = QVector<MTPMessage>();
+		auto bytes = int64();
+		const auto last = messages.upper_bound(till);
+		for (auto i = messages.upper_bound(from); i != last; ++i) {
+			collectMessagePeers(senders, i->second);
+			block.push_back(i->second);
+			bytes += tl::count_length(i->second);
+			if (bytes < kPageBytes && std::next(i) != last) {
+				continue;
+			}
+			// 满块用实际末条编号封口，后续追加直接开新块。
+			const auto upper = (bytes >= kPageBytes) ? i->first : till;
+			result.pages.push_back({ uint64(upper.bare), newPageId(),
+				encode(MTP_vector<MTPMessage>(std::move(block))) });
+			block.clear();
+			bytes = 0;
+		}
+	}
+	pages.clear();
+	for (const auto &page : result.pages) {
+		pages.emplace(MsgId(page.till), page.id);
+	}
+	for (const auto peer : senders) {
+		rememberPeer(peer);
+	}
+	return result;
+}
+
+void ConversationCache::packPeers(
+		HistoryEntry &entry,
+		CacheStorage::History &data) const {
+	if (entry.peerPages.empty() && !entry.peers.empty()) {
+		entry.peerPages.emplace(kLastPeer, 0);
+	}
+	auto previous = PeerId();
+	auto stored = std::map<PeerId, uint64>();
+	for (const auto &[till, id] : entry.peerPages) {
+		const auto from = std::exchange(previous, till);
+		if (id) {
+			data.pages.push_back({ CacheStorage::kPeerPage | till.value, id });
+			stored.emplace(till, id);
+			continue;
+		}
+		auto i = entry.peers.upper_bound(from);
+		const auto last = entry.peers.upper_bound(till);
+		while (i != last) {
+			auto bytes = QByteArray();
+			auto stream = QDataStream(&bytes, QIODevice::WriteOnly);
+			stream.setVersion(QDataStream::Qt_5_1);
+			do {
+				const auto peer = _session->data().peerLoaded(*i++);
+				if (peer) {
+					Serialize::writePeer(stream, peer);
+				}
+			} while (i != last && bytes.size() < kPageBytes);
+			if (bytes.isEmpty()) {
+				continue;
+			}
+			const auto upper = (bytes.size() >= kPageBytes) ? *std::prev(i) : till;
+			const auto token = newPageId();
+			data.pages.push_back({ CacheStorage::kPeerPage | upper.value,
+				token, std::move(bytes) });
+			stored.emplace(upper, token);
+		}
+	}
+	entry.peerPages = std::move(stored);
+}
+
 void ConversationCache::saveHistories() {
 	for (auto &[key, entry] : _histories) {
 		if (!entry.loaded || !entry.dirty) {
 			continue;
 		}
 		entry.dirty = false;
-		auto messages = QVector<MTPMessage>();
-		for (const auto &[id, message] : entry.messages) {
-			messages.push_back(message);
-			collectMessagePeers(entry.peers, message);
-		}
-		auto bytes = QByteArray();
-		QDataStream stream(&bytes, QIODevice::WriteOnly);
-		writeHeader(stream, _session->userId());
-		stream << serializePeers(entry.peers)
-			<< encode(makeSlice(messages, entry.topics, entry.count))
-			<< qint32(entry.ranges.size());
-		for (const auto range : entry.ranges) {
-			stream << qint64(range.from.bare) << qint64(range.till.bare);
-		}
+		auto data = entry.pack(_session->userId());
+		packPeers(entry, data);
 		const auto generation = entry.generation;
 		++entry.pendingWrites;
-		_database->put(storageKey(key), std::move(bytes),
-			onMain<Storage::Cache::Error>(_session, [=](Storage::Cache::Error error) {
-				const auto i = _histories.find(key);
-				if (i == end(_histories) || i->second.generation != generation) {
-					return;
+		const auto saved = onMain<WriteResult>(_session, [=](WriteResult result) {
+			const auto i = _histories.find(key);
+			if (i == end(_histories) || i->second.generation != generation) {
+				return;
+			}
+			--i->second.pendingWrites;
+			if (result != WriteResult::Saved) {
+				i->second.pages.clear();
+				i->second.peerPages.clear();
+				i->second.dirty = true;
+				if (result == WriteResult::MissingPage) {
+					// 内存驻留期间旧块可能被磁盘限额淘汰，下一轮重建完整缓存。
+					scheduleSave();
 				}
-				--i->second.pendingWrites;
-				if (error.type != Storage::Cache::Error::Type::None) {
-					i->second.dirty = true;
-					LOG(("Conversation cache: could not save history."));
-				}
-			}));
+				LOG(("Conversation cache: could not save history."));
+			}
+		});
+		_database.with([
+			target = storageKey(key),
+			data = std::move(data),
+			saved
+		](Database &db) mutable {
+			saved(CacheStorage::writeHistory(db, target, std::move(data)));
+		});
 	}
 }
 
@@ -898,7 +1062,7 @@ void ConversationCache::messageReceived(
 					scheduleSave();
 				});
 			}
-			scheduleSave();
+			scheduleDialogsSave();
 		}
 	}
 	if (type == NewMessageType::Unread) {
@@ -934,7 +1098,7 @@ void ConversationCache::messageEdited(const MTPMessage &message) {
 	const auto i = _lastMessages.find(PeerFromMessage(message));
 	if (i != end(_lastMessages) && IdFromMessage(i->second) == IdFromMessage(message)) {
 		i->second = message;
-		scheduleSave();
+		scheduleDialogsSave();
 	}
 	applyMessage(message, false);
 }
@@ -961,7 +1125,8 @@ void ConversationCache::applyMessage(const MTPMessage &message, bool isNew) {
 					scheduleSave();
 				}
 				const auto ordinaryNew = isNew && !key.topicRootId && !key.sublistPeer;
-				if (!entry.messages.contains(id) && !ordinaryNew) {
+				const auto existing = entry.messages.find(id);
+				if (existing == end(entry.messages) && !ordinaryNew) {
 					return;
 				}
 				if (cacheable(message)) {
@@ -974,8 +1139,11 @@ void ConversationCache::applyMessage(const MTPMessage &message, bool isNew) {
 						if (newest) {
 							entry.bottomFresh = true;
 						}
+					} else if (existing != end(entry.messages)
+						&& encode(existing->second) == encode(message)) {
+						return;
 					}
-					entry.count += int(!entry.messages.contains(id));
+					entry.count += int(existing == end(entry.messages));
 					entry.messages[id] = message;
 					if (!peerIsChannel(peer)) {
 						_nonChannelPeers[id] = peer;
@@ -984,7 +1152,7 @@ void ConversationCache::applyMessage(const MTPMessage &message, bool isNew) {
 				} else {
 					entry.messages.remove(id);
 				}
-				entry.dirty = true;
+				entry.markChanged(id);
 				trimHistory(key, entry);
 				scheduleSave();
 			});
@@ -1043,6 +1211,7 @@ void ConversationCache::messagesDeleted(
 				if (last != end(_lastMessages)
 					&& ranges::contains(messages, IdFromMessage(last->second).bare, &MTPint::v)) {
 					_lastMessages.erase(last);
+					scheduleDialogsSave();
 				}
 			}
 		};
@@ -1096,7 +1265,7 @@ void ConversationCache::deleteMessagesFromEntry(
 	for (const auto id : ids) {
 		if (entry.messages.remove(id)) {
 			entry.count = std::max(0, entry.count - 1);
-			entry.dirty = true;
+			entry.markChanged(id);
 		}
 		if (!peerIsChannel(key.peer)) {
 			_nonChannelPeers.remove(id);
@@ -1116,6 +1285,7 @@ void ConversationCache::historyCleared(PeerId peer) {
 		return;
 	}
 	_lastMessages.remove(peer);
+	scheduleDialogsSave();
 	withIndex([=] {
 		forgetWidgetPeer(peer);
 		const auto keys = _historyKeys;
@@ -1126,12 +1296,18 @@ void ConversationCache::historyCleared(PeerId peer) {
 			// 保留正在等待的读取回调，清空其数据后再恢复正常请求流程。
 			loadHistory(key, [=](HistoryEntry &entry) {
 				entry.messages.clear();
+				entry.pages.clear();
+				entry.peers.clear();
+				entry.peerPages.clear();
 				entry.ranges.clear();
+				entry.topics.clear();
 				entry.count = 0;
 				entry.dirty = false;
 				entry.bottomFresh = false;
 				_historyKeys.remove(key);
-				_database->remove(storageKey(key));
+				_database.with([target = storageKey(key)](Database &db) {
+					(void)CacheStorage::removeHistory(db, target);
+				});
 			});
 		}
 		for (auto i = begin(_nonChannelPeers); i != end(_nonChannelPeers);) {
