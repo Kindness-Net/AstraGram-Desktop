@@ -43,6 +43,20 @@ void invalidatePage(std::map<Id, uint64> &pages, Id id, Id last) {
 	return base::RandomValue<uint64>() | uint64(1);
 }
 
+bool rememberNonChannelPeer(
+		base::flat_map<MsgId, PeerId> &index,
+		MsgId id,
+		PeerId peer) {
+	const auto [i, inserted] = index.emplace(id, peer);
+	if (!inserted) {
+		if (i->second == peer) {
+			return false;
+		}
+		i->second = peer;
+	}
+	return true;
+}
+
 class PeerRestorer final : public std::enable_shared_from_this<PeerRestorer> {
 public:
 	PeerRestorer(
@@ -676,6 +690,11 @@ void ConversationCache::putHistory(
 #endif
 		auto &owner = _session->data();
 		const auto previousCount = entry.count;
+		const auto previousRanges = entry.ranges;
+		const auto previousTopics = entry.topics.isEmpty()
+			? QByteArray()
+			: encode(MTP_vector<MTPForumTopic>(entry.topics));
+		auto entryChanged = false;
 		auto response = QVector<MTPMessage>();
 		messages.match([](const MTPDmessages_messagesNotModified &) {
 		}, [&](const auto &data) {
@@ -691,24 +710,24 @@ void ConversationCache::putHistory(
 			}
 			for (const auto &user : data.vusers().v) {
 				user.match([&](const auto &user) {
-					entry.rememberPeer(peerFromUser(UserId(user.vid())));
+					entryChanged |= entry.rememberPeer(peerFromUser(UserId(user.vid())));
 				});
 			}
 			for (const auto &chat : data.vchats().v) {
 				chat.match([&](const MTPDchat &chat) {
-					entry.rememberPeer(peerFromChat(ChatId(chat.vid())));
+					entryChanged |= entry.rememberPeer(peerFromChat(ChatId(chat.vid())));
 				}, [&](const MTPDchatForbidden &chat) {
-					entry.rememberPeer(peerFromChat(ChatId(chat.vid())));
+					entryChanged |= entry.rememberPeer(peerFromChat(ChatId(chat.vid())));
 				}, [&](const MTPDchatEmpty &chat) {
-					entry.rememberPeer(peerFromChat(ChatId(chat.vid())));
+					entryChanged |= entry.rememberPeer(peerFromChat(ChatId(chat.vid())));
 				}, [&](const auto &channel) {
-					entry.rememberPeer(peerFromChannel(ChannelId(channel.vid())));
+					entryChanged |= entry.rememberPeer(peerFromChannel(ChannelId(channel.vid())));
 				});
 			}
 		});
-		entry.rememberPeer(query.key.peer);
+		entryChanged |= entry.rememberPeer(query.key.peer);
 		if (query.key.sublistPeer) {
-			entry.rememberPeer(query.key.sublistPeer);
+			entryChanged |= entry.rememberPeer(query.key.sublistPeer);
 		}
 		auto received = base::flat_set<MsgId>();
 		auto changed = QVector<MTPMessage>();
@@ -719,7 +738,9 @@ void ConversationCache::putHistory(
 			if (previous == end(entry.messages)
 				|| encode(previous->second) != encode(message)) {
 				changed.push_back(message);
-				entry.markChanged(id);
+				if (cacheable(message)) {
+					entry.markChanged(id);
+				}
 			}
 			received.emplace(id);
 			range.from = std::min(range.from, id);
@@ -799,19 +820,30 @@ void ConversationCache::putHistory(
 		if (range.from <= range.till) {
 			mergeRange(entry.ranges, range);
 		}
-		entry.dirty = true;
-		_historyKeys.emplace(query.key);
+		const auto topics = entry.topics.isEmpty()
+			? QByteArray()
+			: encode(MTP_vector<MTPForumTopic>(entry.topics));
+		if (entryChanged || entry.count != previousCount
+			|| entry.ranges != previousRanges || topics != previousTopics) {
+			entry.dirty = true;
+		}
+		if (_historyKeys.emplace(query.key).second) {
+			_indexDirty = true;
+		}
 		if (!peerIsChannel(query.key.peer)) {
 			for (const auto &[id, message] : entry.messages) {
-				_nonChannelPeers[id] = query.key.peer;
+				if (rememberNonChannelPeer(_nonChannelPeers, id, query.key.peer)) {
+					_indexDirty = true;
+				}
 			}
 		}
-		_indexDirty = true;
 		trimHistory(query.key, entry);
 #ifdef _DEBUG
 		traceHistory("write-after", query, &messages, nullptr, deleted.size());
 #endif
-		scheduleSave();
+		if (entry.dirty || _indexDirty) {
+			scheduleSave();
+		}
 		if (replacePreviewTop) {
 			owner.processMessages(response, NewMessageType::Existing);
 			history->applyDialogTopMessage(responseLast);
@@ -901,10 +933,12 @@ void ConversationCache::HistoryEntry::markChanged(MsgId id) {
 	invalidatePage(pages, id, ServerMaxMsgId);
 }
 
-void ConversationCache::HistoryEntry::rememberPeer(PeerId peer) {
+bool ConversationCache::HistoryEntry::rememberPeer(PeerId peer) {
 	if (peers.emplace(peer).second) {
 		invalidatePage(peerPages, peer, kLastPeer);
+		return true;
 	}
+	return false;
 }
 
 CacheStorage::History ConversationCache::HistoryEntry::pack(UserId userId) {
@@ -1057,9 +1091,10 @@ void ConversationCache::messageReceived(
 			_lastMessages[peer] = message;
 			if (!peerIsChannel(peer)) {
 				withIndex([=] {
-					_nonChannelPeers[IdFromMessage(message)] = peer;
-					_indexDirty = true;
-					scheduleSave();
+					if (rememberNonChannelPeer(_nonChannelPeers, IdFromMessage(message), peer)) {
+						_indexDirty = true;
+						scheduleSave();
+					}
 				});
 			}
 			scheduleDialogsSave();
@@ -1145,12 +1180,12 @@ void ConversationCache::applyMessage(const MTPMessage &message, bool isNew) {
 					}
 					entry.count += int(existing == end(entry.messages));
 					entry.messages[id] = message;
-					if (!peerIsChannel(peer)) {
-						_nonChannelPeers[id] = peer;
+					if (!peerIsChannel(peer)
+						&& rememberNonChannelPeer(_nonChannelPeers, id, peer)) {
 						_indexDirty = true;
 					}
-				} else {
-					entry.messages.remove(id);
+				} else if (!entry.messages.remove(id)) {
+					return;
 				}
 				entry.markChanged(id);
 				trimHistory(key, entry);
@@ -1231,7 +1266,6 @@ void ConversationCache::messagesDeleted(
 				}
 			}
 		}
-		scheduleSave();
 		oneDone();
 	});
 }
@@ -1262,17 +1296,22 @@ void ConversationCache::deleteMessagesFromEntry(
 	if (ids.empty()) {
 		return;
 	}
+	auto indexChanged = false;
 	for (const auto id : ids) {
 		if (entry.messages.remove(id)) {
 			entry.count = std::max(0, entry.count - 1);
 			entry.markChanged(id);
 		}
-		if (!peerIsChannel(key.peer)) {
-			_nonChannelPeers.remove(id);
+		if (!peerIsChannel(key.peer) && _nonChannelPeers.remove(id)) {
+			indexChanged = true;
 		}
 	}
-	_indexDirty = true;
-	scheduleSave();
+	if (indexChanged) {
+		_indexDirty = true;
+	}
+	if (entry.dirty || indexChanged) {
+		scheduleSave();
+	}
 }
 
 void ConversationCache::historyCleared(PeerId peer) {

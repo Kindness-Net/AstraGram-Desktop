@@ -18,6 +18,8 @@
 #include "storage/storage_account.h"
 #include "storage/storage_encryption.h"
 #include "storage/serialize_peer.h"
+#include "mainwindow.h"
+#include "window/window_session_controller.h"
 
 namespace Extras {
 namespace {
@@ -27,6 +29,10 @@ using CacheStorage::Database;
 using CacheStorage::Error;
 
 constexpr auto kListMetadataPref = "conversation-list-metadata";
+constexpr auto kForegroundSaveDelay = crl::time(5000);
+constexpr auto kBackgroundSaveDelay = crl::time(30000);
+constexpr auto kForegroundDialogsSaveDelay = crl::time(30000);
+constexpr auto kBackgroundDialogsSaveDelay = crl::time(60000);
 
 void clearLegacyDialogs(not_null<Main::Session*> session) {
 	session->local().clearPref(kSnapshotPref);
@@ -287,15 +293,30 @@ void ConversationCache::restoreListMetadata(const QByteArray &bytes) {
 	}
 }
 
+bool ConversationCache::hasVisibleWindow() const {
+	return ranges::any_of(_session->windows(), [](const auto window) {
+		const auto widget = window->widget();
+		return widget->isVisible() && !widget->isMinimized();
+	});
+}
+
 void ConversationCache::scheduleSave() {
 	if (_enabled && _ready && !_restoring && !_saveTimer.isActive()) {
-		_saveTimer.callOnce(5000);
+		_saveTimer.callOnce(hasVisibleWindow()
+			? kForegroundSaveDelay
+			: kBackgroundSaveDelay);
 	}
 }
 
 void ConversationCache::scheduleDialogsSave() {
-	if (_enabled && _ready && !_restoring && !_dialogsTimer.isActive()) {
-		_dialogsTimer.callOnce(30000);
+	if (!_enabled || !_ready || _restoring) {
+		return;
+	}
+	_dialogsDirty = true;
+	if (!_dialogsTimer.isActive()) {
+		_dialogsTimer.callOnce(hasVisibleWindow()
+			? kForegroundDialogsSaveDelay
+			: kBackgroundDialogsSaveDelay);
 	}
 }
 
@@ -326,9 +347,11 @@ void ConversationCache::saveChanges() {
 void ConversationCache::saveDialogs() {
 	_dialogsTimer.cancel();
 	const auto &filters = _session->data().chatsFilters();
-	if (!_enabled || !_ready || _restoring || _storageClearing || !filters.loaded()) {
+	if (!_dialogsDirty || !_enabled || !_ready || _restoring
+		|| _storageClearing || !filters.loaded()) {
 		return;
 	}
+	_dialogsDirty = false;
 	auto peers = base::flat_set<PeerId>();
 	auto dialogs = QVector<MTPDialog>();
 	auto messages = QVector<MTPMessage>();
@@ -414,6 +437,7 @@ void ConversationCache::saveDialogs() {
 		<< metadata;
 	const auto saved = onMain<Error>(_session, [=](Error error) {
 		if (error.type != Error::Type::None) {
+			_dialogsDirty = true;
 			LOG(("Conversation cache: could not save dialogs."));
 			return;
 		}
@@ -623,6 +647,7 @@ void ConversationCache::clearStorage(
 				forgetWidgetPeer(peer);
 			}
 			_indexDirty = true;
+			_dialogsDirty = true;
 			if (_enabled) {
 				flush();
 			}

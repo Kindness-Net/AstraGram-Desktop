@@ -2,7 +2,7 @@
 
 ## 离线缓存
 
-- `cache.memory-stats`：查询历史协议缓存的常驻会话数、消息数、协议字节数、淘汰次数、磁盘读取次数及限制；`messageBytes` 统计序列化字节数。正在使用、读取或保存的条目受保护，可暂时超过预算；闲置项每 15 秒检查，超过 2 分钟可释放，磁盘缓存保留。
+- `cache.memory-stats`：查询历史协议缓存的常驻会话数、消息数、协议字节数、淘汰次数、磁盘读取次数及限制；`messageBytes` 统计序列化字节数。正在使用、读取或保存的条目受保护，可暂时超过预算；闲置项每 30 秒检查，超过 2 分钟可释放，磁盘缓存保留。
 
 - `cache.state [peerId]`：查询恢复的会话数、缓存命中次数、当前分组、连接状态；指定会话时附带已显示消息范围。
 - 其中 `history` 还返回 `inboxReadTillKnown`、`inboxReadTillId`、`outboxReadTillId`、`unreadCountKnown` 和 `unreadCount`。已读编号表示本地已知的接收/发送阅读进度；接收进度和未读数需结合对应的 `Known` 字段判断。

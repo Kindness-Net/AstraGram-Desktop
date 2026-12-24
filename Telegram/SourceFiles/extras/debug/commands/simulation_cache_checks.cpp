@@ -1329,6 +1329,7 @@ private:
 			}
 			if (!_enabled) {
 				cache._saveTimer.cancel();
+				cache._dialogsTimer.cancel();
 			}
 		}
 		finishJob(_job, pass, { { "cases", _results }, { "pass", pass },

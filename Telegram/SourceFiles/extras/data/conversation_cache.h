@@ -200,6 +200,8 @@ private:
 	struct Range {
 		MsgId from = 0;
 		MsgId till = 0;
+
+		friend inline bool operator==(Range, Range) = default;
 	};
 	struct HistoryEntry {
 		struct Pending {
@@ -224,10 +226,11 @@ private:
 		bool bottomFresh = false;
 
 		void markChanged(MsgId id);
-		void rememberPeer(PeerId peer);
+		bool rememberPeer(PeerId peer);
 		[[nodiscard]] CacheStorage::History pack(UserId userId);
 	};
 
+	[[nodiscard]] bool hasVisibleWindow() const;
 	void scheduleSave();
 	void scheduleDialogsSave();
 	void saveChanges();
@@ -333,6 +336,7 @@ private:
 	bool _hasDialogsSnapshot = false;
 	bool _indexReady = false;
 	bool _indexDirty = false;
+	bool _dialogsDirty = false;
 	bool _storageClearing = false;
 	uint64 _historyGeneration = 0;
 	rpl::lifetime _lifetime;

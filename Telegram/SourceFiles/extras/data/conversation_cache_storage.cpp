@@ -47,7 +47,7 @@ constexpr auto kDirectoryTag = uint8(1);
 		auto id = quint64();
 		stream >> till >> id;
 		if (stream.status() != QDataStream::Ok || !id
-			|| !till || (till > ServerMaxMsgId.bare && till < kPeerPage)
+			|| !till || (till > ServerMaxMsgId.bare && till <= kPeerPage)
 			|| (!result.pages.empty() && till <= result.pages.back().till)) {
 			return {};
 		}
