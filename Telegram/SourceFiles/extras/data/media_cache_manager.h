@@ -126,6 +126,7 @@ public:
 
 private:
 	struct ClearOperation;
+	struct WriteState;
 	struct Key {
 		bool bigFile = false;
 		Storage::Cache::Key storage;
@@ -141,6 +142,11 @@ private:
 	};
 
 	void restore();
+	[[nodiscard]] QString indexPath() const;
+	[[nodiscard]] bool parseIndex(const QByteArray &bytes);
+	[[nodiscard]] QByteArray serializeIndex() const;
+	[[nodiscard]] bool hasVisibleWindow() const;
+	void saveAsync();
 	void enumerate(Fn<void(Storage::Cache::Error)> done);
 	void requestSnapshot(Fn<void(MediaCacheSnapshot)> done);
 	void finishSnapshot(MediaCacheSnapshot snapshot);
@@ -151,7 +157,10 @@ private:
 		Fn<void(Storage::Cache::Error)> done);
 	void clearKeys(std::vector<Key> keys, Fn<void(MediaCacheClearResult)> done);
 	void clearNextBatch(const std::shared_ptr<ClearOperation> &operation);
-	[[nodiscard]] bool selectForClearing(Entry &entry, PeerId peer);
+	[[nodiscard]] bool selectForClearing(
+		Entry &entry,
+		PeerId peer,
+		bool &ownersChanged);
 	void scheduleSave();
 	[[nodiscard]] MediaCacheSnapshot collectSnapshot() const;
 	[[nodiscard]] Storage::Cache::Database &database(bool bigFile) const;
@@ -163,6 +172,7 @@ private:
 		const Data::FileOrigin &origin) const;
 
 	const not_null<Main::Session*> _session;
+	std::shared_ptr<WriteState> _writeState;
 	std::map<Key, Entry> _entries;
 	QCache<std::pair<uint64, uint64>, DecodedPhoto> _decodedPhotos;
 	std::array<rpl::variable<int>, kMediaCacheChatTypeCount> _retention;
@@ -172,6 +182,7 @@ private:
 	std::vector<Fn<void(MediaCacheSnapshot)>> _snapshotCallbacks;
 	std::vector<Fn<void(MediaCacheSnapshot)>> _waitingSnapshots;
 	bool _dirty = false;
+	bool _clearLegacyPref = false;
 	bool _pruning = false;
 	bool _clearing = false;
 	bool _refreshing = false;

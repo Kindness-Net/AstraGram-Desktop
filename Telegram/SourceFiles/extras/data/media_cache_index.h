@@ -19,5 +19,12 @@ struct MediaCacheIndexResult {
 	const QString &path,
 	const Storage::EncryptionKey &key,
 	const Storage::Cache::details::Settings &settings);
+[[nodiscard]] std::optional<QByteArray> readMediaCacheIndexFile(
+	const QString &path,
+	const Storage::EncryptionKey &key);
+[[nodiscard]] bool writeMediaCacheIndexFile(
+	const QString &path,
+	const Storage::EncryptionKey &key,
+	const QByteArray &payload);
 
 } // namespace Extras
