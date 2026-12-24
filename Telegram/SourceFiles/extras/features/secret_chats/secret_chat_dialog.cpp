@@ -27,7 +27,7 @@ namespace Extras::SecretChats {
 Dialog::Dialog(not_null<Main::Session*> session, Chat chat)
 : Thread(&session->data(), Type::SecretChat)
 , _user(session->data().user(chat.userId))
-, _history(session->data().history(SecretChatId(chat.id)))
+, _history(session->data().history(peerIdFromChatId(chat.id)))
 , _chat(std::move(chat)) {
 	static_cast<Peer*>(_history->peer.get())->setUser(_user);
 	_history->clearFolder();

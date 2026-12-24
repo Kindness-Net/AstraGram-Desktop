@@ -53,7 +53,7 @@ HistoryItem *ResolveNotificationMessage(not_null<History*> history, MsgId id) {
 	if (!history->peer->isSecretChat()) {
 		return history->owner().message(history->peer, id);
 	}
-	const auto chatId = int(history->peer->id.to<SecretChatId>().bare);
+	const auto chatId = Extras::SecretChats::chatIdFromPeerId(history->peer->id);
 	const auto dialog = history->session().secretChats().dialog(chatId);
 	return dialog
 		? history->owner().message(history->peer, dialog->localId(id.bare))

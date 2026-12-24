@@ -337,10 +337,10 @@ void Manager::Private::pumpHandshakes() {
 	const auto weak = base::make_weak(owner.get());
 	for (auto i = state->creations.cbegin(); i != state->creations.cend(); ++i) {
 		const auto id = i.key();
-		if (handshakes.contains(-id)) {
+		if (creationHandshakes.contains(id)) {
 			continue;
 		}
-		handshakes.insert(-id, 0);
+		creationHandshakes.insert(id, 0);
 		if (i->dh.power.isEmpty()) {
 			getDh([weak, id](int generator, QByteArray prime, QByteArray random, int version, QString error) {
 				const auto manager = weak.get();
@@ -372,7 +372,7 @@ void Manager::Private::pumpHandshakes() {
 				}, [weak, id, error, validationError](QString storageError) {
 					if (const auto manager = weak.get()) {
 						auto &p = *manager->_private;
-						p.handshakes.remove(-id);
+						p.creationHandshakes.remove(id);
 						const auto failure = !storageError.isEmpty() ? storageError
 							: !error.isEmpty() ? error : *validationError;
 						if (!failure.isEmpty()) {
@@ -387,7 +387,7 @@ void Manager::Private::pumpHandshakes() {
 		const auto creation = *i;
 		const auto inputUser = Details::deserializeTl<MTPInputUser>(creation.inputUser);
 		Expects(inputUser.has_value());
-		handshakes[-id] = owner->request(MTPmessages_RequestEncryption(
+		creationHandshakes[id] = owner->request(MTPmessages_RequestEncryption(
 			*inputUser, MTP_int(id), MTP_bytes(creation.dh.publicValue)))
 			.done([weak, id](const MTPEncryptedChat &result) {
 				const auto manager = weak.get();
@@ -408,7 +408,7 @@ void Manager::Private::pumpHandshakes() {
 				}, [weak, id, chatId, rejected](QString error) {
 					if (const auto manager = weak.get()) {
 						auto &p = *manager->_private;
-						p.handshakes.remove(-id);
+						p.creationHandshakes.remove(id);
 						const auto callback = p.createCallbacks.take(id);
 						if (error.isEmpty() && rejected) error = u"Secret chat creation was declined"_q;
 						if (callback) callback(error.isEmpty() ? chatId : 0, error);
@@ -422,7 +422,7 @@ void Manager::Private::pumpHandshakes() {
 					}, [weak, id, failure = error.type()](QString storageError) {
 						if (const auto manager = weak.get()) {
 							auto &p = *manager->_private;
-							p.handshakes.remove(-id);
+							p.creationHandshakes.remove(id);
 							const auto callback = p.createCallbacks.take(id);
 							if (callback) callback(0, storageError.isEmpty() ? failure : storageError);
 						}
