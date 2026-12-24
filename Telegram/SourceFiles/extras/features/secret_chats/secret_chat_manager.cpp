@@ -596,7 +596,7 @@ void Manager::logout(Fn<void(bool)> done) {
 	p.enabled = false;
 	p.dialogs.clear();
 	p.timer.cancel();
-	for (const auto &map : { p.handshakes, p.sending, p.reading }) {
+	for (const auto &map : { p.creationHandshakes, p.handshakes, p.sending, p.reading }) {
 		for (const auto requestId : map) {
 			request(requestId).cancel();
 		}

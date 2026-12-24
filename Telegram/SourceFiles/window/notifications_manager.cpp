@@ -203,7 +203,7 @@ void ReplySecretNotification(
 		not_null<History*> history,
 		MsgId messageId,
 		const TextWithTags &reply) {
-	const auto chatId = int(history->peer->id.to<SecretChatId>().bare);
+	const auto chatId = Extras::SecretChats::chatIdFromPeerId(history->peer->id);
 	const auto dialog = session->secretChats().dialog(chatId);
 	if (!dialog) {
 		return;
@@ -1596,7 +1596,7 @@ void Manager::notificationActivated(
 	}
 	const auto item = ResolveNotificationMessage(history, id.msgId);
 	if (history->peer->isSecretChat() && !options.draft.text.isEmpty()) {
-		const auto chatId = int(history->peer->id.to<SecretChatId>().bare);
+		const auto chatId = Extras::SecretChats::chatIdFromPeerId(history->peer->id);
 		const auto dialog = session->secretChats().dialog(chatId);
 		if (!dialog) {
 			return;
@@ -1691,7 +1691,7 @@ Window::SessionController *Manager::openNotificationMessage(
 		const auto window = history->session().tryResolveWindow();
 		if (window) {
 			window->widget()->showFromTray();
-			Extras::SecretChats::showChat(window, int(history->peer->id.to<SecretChatId>().bare));
+			Extras::SecretChats::showChat(window, Extras::SecretChats::chatIdFromPeerId(history->peer->id));
 			system()->clearFromHistory(history);
 		}
 		return window;

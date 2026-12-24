@@ -17,6 +17,15 @@ namespace Extras::SecretChats {
 
 class Dialog;
 
+// 协议加密会话编号为 32 位有符号整数，先转无符号低 32 位再拼入类型位。
+[[nodiscard]] inline constexpr PeerId peerIdFromChatId(int chatId) noexcept {
+	return PeerId(SecretChatId(static_cast<BareId>(static_cast<quint32>(chatId))));
+}
+
+[[nodiscard]] inline constexpr int chatIdFromPeerId(PeerId id) noexcept {
+	return static_cast<int>(static_cast<qint32>(static_cast<quint32>(id.to<SecretChatId>().bare)));
+}
+
 enum class State { Waiting, Requested, Active, Discarded };
 enum class Delivery { Pending, Sent, Failed, Read };
 

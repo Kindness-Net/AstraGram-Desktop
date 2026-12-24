@@ -225,6 +225,7 @@ struct Manager::Private {
 	bool stopping = false;
 	QString failure;
 	QVector<Fn<void(bool)>> initializeCallbacks;
+	QMap<int, mtpRequestId> creationHandshakes;
 	QMap<int, mtpRequestId> handshakes;
 	QMap<int, mtpRequestId> sending;
 	QMap<int, mtpRequestId> lastRequests;

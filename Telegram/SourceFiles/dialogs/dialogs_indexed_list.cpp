@@ -17,7 +17,7 @@ namespace {
 
 Entry *entryForPeer(not_null<PeerData*> peer) {
 	if (peer->isSecretChat()) {
-		return peer->session().secretChats().dialog(int(peer->id.to<SecretChatId>().bare));
+		return peer->session().secretChats().dialog(Extras::SecretChats::chatIdFromPeerId(peer->id));
 	}
 	return peer->owner().historyLoaded(peer);
 }
