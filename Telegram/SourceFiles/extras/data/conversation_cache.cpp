@@ -32,7 +32,7 @@ constexpr auto kListMetadataPref = "conversation-list-metadata";
 constexpr auto kForegroundSaveDelay = crl::time(5000);
 constexpr auto kBackgroundSaveDelay = crl::time(30000);
 constexpr auto kForegroundDialogsSaveDelay = crl::time(30000);
-constexpr auto kBackgroundDialogsSaveDelay = crl::time(60000);
+constexpr auto kBackgroundDialogsSaveDelay = crl::time(180000);
 
 void clearLegacyDialogs(not_null<Main::Session*> session) {
 	session->local().clearPref(kSnapshotPref);
