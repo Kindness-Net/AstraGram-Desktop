@@ -1367,10 +1367,11 @@ void OverlayWidget::startFullScreenAnimation(float64 from) {
 		// 扩屏前抓取整屏磨砂快照并合入宿主原图，过渡全程保持连续模糊且无边界接缝。
 		_fullScreenBackdrop = _viewerHost->grabFullScreenBackdrop();
 #ifdef Q_OS_WIN
+		// 先锁定过渡起点进度，避免 _fullscreen 已置位导致快照和重绘短暂按 progress=1 隐藏背景模糊。
+		_fullScreenProgressOverride = from;
 		_widget->repaint();
 		const auto snapshot = _body->grab().toImage();
 		auto bridge = _viewerHost->createResizeBridge(snapshot);
-		_fullScreenProgressOverride = from;
 		// 扩屏前先移除 NonRude 标记，由扩屏 SetWindowPos 顺带隐藏任务栏，避免 1 像素抖动。
 		_viewerHost->setFullScreenState(true, false);
 		_viewerHost->setFullScreenMode(true);
@@ -1386,14 +1387,20 @@ void OverlayWidget::startFullScreenAnimation(float64 from) {
 		_window->repaint();
 		_widget->repaint();
 #ifdef _DEBUG
-		LOG(("MediaViewer: Enter bridge ready win=%1,%2 %3x%4 wrap=%5x%6 body=%7,%8 %9x%10 surface=%11x%12 content=%13,%14 %15x%16.")
+		const auto sampleX = std::min(16, std::max(0, snapshot.width() - 1));
+		const auto sampleY = snapshot.height() / 2;
+		const auto sampleAlpha = snapshot.isNull()
+			? -1
+			: snapshot.pixelColor(sampleX, sampleY).alpha();
+		LOG(("MediaViewer: Enter bridge ready win=%1,%2 %3x%4 wrap=%5x%6 body=%7,%8 %9x%10 surface=%11x%12 content=%13,%14 %15x%16 snapshotAlpha=%17.")
 			.arg(_window->geometry().x()).arg(_window->geometry().y())
 			.arg(_window->geometry().width()).arg(_window->geometry().height())
 			.arg(_wrap->widget()->width()).arg(_wrap->widget()->height())
 			.arg(_body->x()).arg(_body->y())
 			.arg(_body->width()).arg(_body->height())
 			.arg(_widget->width()).arg(_widget->height())
-			.arg(_x).arg(_y).arg(_w).arg(_h));
+			.arg(_x).arg(_y).arg(_w).arg(_h)
+			.arg(sampleAlpha));
 #endif // _DEBUG
 		bridge.finish();
 		_fullScreenProgressOverride = std::nullopt;
