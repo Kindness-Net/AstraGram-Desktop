@@ -28,6 +28,9 @@ public:
 	}
 	virtual void activatePopupBackdrop() {
 	}
+	// 关闭原生材质时仍保留 DWM 透明玻璃框架，避免切换 WS_EX_LAYERED 闪烁。
+	virtual void keepTransparentSurface(bool keep) {
+	}
 	// 撤销全部原生设置，窗口恢复原有的透明绘制方式。
 	virtual void release() {
 	}

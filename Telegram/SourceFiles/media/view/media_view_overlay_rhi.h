@@ -221,6 +221,7 @@ private:
 	quint64 _backdropKey = 0;
 	bool _shadowTopFlip = false;
 	bool _shadowsForStories = false;
+	bool _shadowsForLightbox = false;
 
 #ifdef Q_OS_MACOS
 	MetalTextureCache _metalTextureCache;

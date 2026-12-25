@@ -342,7 +342,9 @@ void OverlayWidget::RendererGL::deinit(QOpenGLFunctions *f) {
 	for (auto &part : _storiesSiblingParts) {
 		part.destroy(f);
 	}
-	_backdropImage.destroy(f);
+	_backdropTexture.destroy(f);
+	_backdropKey = 0;
+	_backdropSize = QSize();
 }
 
 void OverlayWidget::RendererGL::paint(
@@ -381,11 +383,13 @@ std::optional<QColor> OverlayWidget::RendererGL::clearColor() {
 		return QColor(0, 0, 0, 0);
 	} else if (const auto shown = _owner->shownProgress();
 		shown < 1. || _owner->lightboxStyle()) {
-		// 开合动画中背景随进度出现，磨砂玻璃之后再叠在清屏色上，颜色需预乘。
+		// 全屏展开期间容器大于宿主快照，容器外围保持完整底色，快照再以标准混合叠在上方。
 		const auto bg = _owner->backdropColor();
-		const auto alpha = shown
-			* (1. - _owner->backdropOpacity())
-			* bg.alphaF();
+		const auto fullBackdrop = (_owner->backdropOpacity() >= 1.)
+			|| (_owner->fullScreenProgress() <= 0.);
+		const auto alpha = fullBackdrop
+			? (shown * (1. - _owner->backdropOpacity()) * bg.alphaF())
+			: (shown * bg.alphaF());
 		return QColor::fromRgbF(
 			bg.redF() * alpha,
 			bg.greenF() * alpha,
@@ -435,20 +439,73 @@ void OverlayWidget::RendererGL::paintBackground() {
 }
 
 void OverlayWidget::RendererGL::paintBackdrop(float64 opacity) {
-	const auto &image = _owner->_backdrop;
+	const auto &image = _owner->backdropImage();
+	if (image.isNull()) {
+		return;
+	}
 	_f->glActiveTexture(GL_TEXTURE0);
-	_backdropImage.setImage(image);
-	_backdropImage.bind(*_f);
-	// 快照保持屏幕原位，只淡出到系统模糊，不随查看器放大。
+	// 缩小后的背景快照须走线性过滤与归一纹理坐标，避免整除采样与锯齿放大。
+	_backdropTexture.ensureCreated(*_f, GL_LINEAR, GL_CLAMP_TO_EDGE);
+	_backdropTexture.bind(*_f, 0);
+	const auto cacheKey = image.cacheKey();
+	if (_backdropKey != cacheKey) {
+		_backdropKey = cacheKey;
+		const auto source = (image.format() == QImage::Format_ARGB32_Premultiplied)
+			? image
+			: image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+		_f->glPixelStorei(GL_UNPACK_ROW_LENGTH, source.bytesPerLine() / 4);
+		if (_backdropSize != source.size()) {
+			_backdropSize = source.size();
+			_f->glTexImage2D(
+				GL_TEXTURE_2D,
+				0,
+				Ui::GL::kFormatRGBA,
+				source.width(),
+				source.height(),
+				0,
+				Ui::GL::kFormatRGBA,
+				GL_UNSIGNED_BYTE,
+				source.constBits());
+		} else {
+			_f->glTexSubImage2D(
+				GL_TEXTURE_2D,
+				0,
+				0,
+				0,
+				source.width(),
+				source.height(),
+				Ui::GL::kFormatRGBA,
+				GL_UNSIGNED_BYTE,
+				source.constBits());
+		}
+		_f->glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	}
+	const auto geometry = transformRect(_owner->backdropRect());
+	const GLfloat coords[] = {
+		geometry.left(), geometry.top(),
+		0.f, 1.f,
+
+		geometry.right(), geometry.top(),
+		1.f, 1.f,
+
+		geometry.right(), geometry.bottom(),
+		1.f, 0.f,
+
+		geometry.left(), geometry.bottom(),
+		0.f, 0.f,
+	};
+	const auto offset = extrasBufferOffset();
+	_contentBuffer->bind();
+	_contentBuffer->write(
+		offset * 4 * sizeof(GLfloat),
+		coords,
+		sizeof(coords));
 	toggleBlending(true);
-	_f->glBlendFunc(GL_ONE, GL_ONE);
-	paintTexturedQuad(
-		_backdropImage,
-		_owner->backdropRect(),
-		QRect(QPoint(), image.size()),
-		extrasBufferOffset(),
-		opacity);
 	_f->glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	_controlsProgram->bind();
+	_controlsProgram->setUniformValue("viewport", _uniformViewport);
+	_controlsProgram->setUniformValue("g_opacity", GLfloat(opacity));
+	FillTexturedRectangle(*_f, &*_controlsProgram, offset);
 }
 
 void OverlayWidget::RendererGL::paintTopBarSeparator(
@@ -772,6 +829,7 @@ void OverlayWidget::RendererGL::paintTransformedContent(
 	_contentBuffer->write(0, coords, sizeof(coords));
 
 	program->setUniformValue("viewport", _uniformViewport);
+	const auto forLightbox = !_owner->_stories && _owner->lightboxStyle();
 	if (_owner->_stories) {
 		const auto &top = st::storiesShadowTop.size();
 		const auto shadowTop = geometry.topShadowShown
@@ -781,6 +839,11 @@ void OverlayWidget::RendererGL::paintTransformedContent(
 			"shadowTopRect",
 			Uniform(transformRect(
 				QRect(QPoint(geometry.rect.x(), shadowTop), top))));
+	} else if (forLightbox) {
+		program->setUniformValue(
+			"shadowTopRect",
+			Uniform(transformRect(
+				QRect(0, 0, _owner->width(), kLightboxTopScrimHeight))));
 	} else {
 		const auto &top = st::mediaviewShadowTop.size();
 		const auto point = QPoint(
@@ -790,12 +853,17 @@ void OverlayWidget::RendererGL::paintTransformedContent(
 			"shadowTopRect",
 			Uniform(transformRect(QRect(point, top))));
 	}
-	const auto &bottom = _owner->_stories
-		? st::storiesShadowBottom
-		: st::mediaviewShadowBottom;
+	const auto bottomHeight = _owner->_stories
+		? st::storiesShadowBottom.height()
+		: forLightbox
+		? kLightboxBottomScrimHeight
+		: st::mediaviewShadowBottom.height();
+	// 窗口内模式画布高度保持全屏，内容容器位于顶部，底部暗幕需向上补齐画布余量。
+	const auto bottomSkip = geometry.bottomShadowSkip
+		+ std::max(0, _viewport.height() - _owner->height());
 	program->setUniformValue("shadowBottomSkipOpacityFullFade", QVector4D(
-		bottom.height() * _factor,
-		geometry.bottomShadowSkip * _factor,
+		bottomHeight * _factor,
+		bottomSkip * _factor,
 		geometry.controlsOpacity,
 		1.f - float(geometry.fade)));
 	program->setUniformValue("g_opacity", GLfloat(geometry.opacity));
@@ -948,11 +1016,14 @@ void OverlayWidget::RendererGL::paintControl(
 	const auto meta = controlMeta(control);
 	Assert(meta.icon == &icon);
 
-	const auto overAlpha = overOpacity * kOverBackgroundOpacity;
 	const auto offset = kControlsOffset + (meta.index * kControlValues) / 4;
 	const auto fgOffset = offset + 4;
 	const auto nav = (control == Over::Left) || (control == Over::Right);
-	const auto overTexture = !_owner->lightboxStyle()
+	const auto lightbox = _owner->lightboxStyle();
+	const auto overAlpha = (lightbox && nav)
+		? overOpacity
+		: (overOpacity * kOverBackgroundOpacity);
+	const auto overTexture = !lightbox
 		? kControlsCount
 		: nav
 		? (kControlsCount + 3)
@@ -1098,8 +1169,7 @@ void OverlayWidget::RendererGL::validateControls() {
 			QSize(st::mediaviewIconOver, st::mediaviewIconOver) * _ifactor);
 		height += st::mediaviewIconOver;
 
-		const auto radius = st::extrasViewerTopBarButtonRadius;
-		p.drawRoundedRect(QRect(0, height, rounded, rounded), radius, radius);
+		p.drawEllipse(QRect(0, height, rounded, rounded));
 		_controlsTextures[index++] = QRect(
 			QPoint(0, height) * _ifactor,
 			QSize(rounded, rounded) * _ifactor);
@@ -1111,7 +1181,7 @@ void OverlayWidget::RendererGL::validateControls() {
 			QSize(solid - 2 * solidSkip, solid - 2 * solidSkip) * _ifactor);
 		height += solid;
 
-		p.drawEllipse(QRect(0, height, nav, nav));
+		PaintLightboxNavCircle(p, QRect(0, height, nav, nav));
 		_controlsTextures[index++] = QRect(
 			QPoint(0, height) * _ifactor,
 			QSize(nav, nav) * _ifactor);
@@ -1127,14 +1197,36 @@ void OverlayWidget::RendererGL::invalidateControls() {
 
 void OverlayWidget::RendererGL::validateControlsFade() {
 	const auto forStories = (_owner->_stories != nullptr);
-	const auto flip = !forStories && !_owner->topShadowOnTheRight();
+	const auto forLightbox = !forStories && _owner->lightboxStyle();
+	const auto flip = !forStories && !forLightbox && !_owner->topShadowOnTheRight();
 	if (!_controlsFadeImage.image().isNull()
 		&& _shadowTopFlip == flip
-		&& _shadowsForStories == forStories) {
+		&& _shadowsForStories == forStories
+		&& _shadowsForLightbox == forLightbox) {
 		return;
 	}
 	_shadowTopFlip = flip;
 	_shadowsForStories = forStories;
+	_shadowsForLightbox = forLightbox;
+	if (forLightbox) {
+		constexpr auto width = 8;
+		const auto bottomTop = kLightboxTopScrimHeight;
+		const auto height = bottomTop + kLightboxBottomScrimHeight;
+		auto image = QImage(
+			QSize(width, height) * _ifactor,
+			QImage::Format_ARGB32_Premultiplied);
+		image.fill(Qt::transparent);
+		image.setDevicePixelRatio(_ifactor);
+		{
+			auto p = QPainter(&image);
+			PaintLightboxTopScrim(p, QRect(0, 0, width, bottomTop));
+			PaintLightboxBottomScrim(
+				p,
+				QRect(0, bottomTop, width, kLightboxBottomScrimHeight));
+		}
+		_controlsFadeImage.setImage(std::move(image));
+		return;
+	}
 	const auto &top = _shadowsForStories
 		? st::storiesShadowTop
 		: st::mediaviewShadowTop;

@@ -73,12 +73,21 @@ constexpr auto kLeftSiblingTextureIndex = 1;
 constexpr auto kRightSiblingTextureIndex = 2;
 
 // 窗口内顶栏的文字和分隔线不透明度。
-constexpr auto kTopBarSecondaryOpacity = 0.62;
-constexpr auto kTopBarSeparatorOpacity = 0.2;
+constexpr auto kTopBarSecondaryOpacity = 0.78;
+constexpr auto kTopBarSeparatorOpacity = 0.24;
 
-// 窗口内翻页按钮的底色强度：常驻约为白色 10%，悬停约为 22%。
-constexpr auto kLightboxNavIdleLevel = 0.36;
-constexpr auto kLightboxNavOverLevel = 0.8;
+// 窗口内翻页按钮深色圆底的不透明度：常驻 68%、悬停 100%（底色自身为 72% 深黑）。
+constexpr auto kLightboxNavIdleLevel = 0.68;
+constexpr auto kLightboxNavOverLevel = 1.;
+
+constexpr auto kLightboxTopScrimTopOpacity = 0.62;
+constexpr auto kLightboxTopScrimMidOpacity = 0.28;
+constexpr auto kLightboxBottomScrimOpacity = 0.42;
+constexpr auto kLightboxBottomScrimMidOpacity = 0.16;
+constexpr auto kLightboxNavBgAlpha = 184;
+constexpr auto kLightboxNavBorderAlpha = 56;
+constexpr auto kTopBarUserpicBorderOpacity = 0.18;
+constexpr auto kCaptionBorderOpacity = 0.12;
 
 void RefreshCaptionQuoteCaches(
 		Ui::Text::QuotePaintCache &blockquote,
@@ -103,6 +112,49 @@ void RefreshCaptionQuoteCaches(
 }
 
 } // namespace
+
+void PaintLightboxTopScrim(QPainter &p, QRect rect) {
+	if (rect.isEmpty()) {
+		return;
+	}
+	auto gradient = QLinearGradient(
+		QPointF(rect.left(), rect.top()),
+		QPointF(rect.left(), rect.bottom() + 1));
+	gradient.setColorAt(0., QColor(0, 0, 0, base::SafeRound(kLightboxTopScrimTopOpacity * 255)));
+	gradient.setColorAt(0.52, QColor(0, 0, 0, base::SafeRound(kLightboxTopScrimMidOpacity * 255)));
+	gradient.setColorAt(1., QColor(0, 0, 0, 0));
+	p.fillRect(rect, gradient);
+}
+
+void PaintLightboxBottomScrim(QPainter &p, QRect rect) {
+	if (rect.isEmpty()) {
+		return;
+	}
+	auto gradient = QLinearGradient(
+		QPointF(rect.left(), rect.top()),
+		QPointF(rect.left(), rect.bottom() + 1));
+	gradient.setColorAt(0., QColor(0, 0, 0, 0));
+	gradient.setColorAt(0.46, QColor(0, 0, 0, base::SafeRound(kLightboxBottomScrimMidOpacity * 255)));
+	gradient.setColorAt(1., QColor(0, 0, 0, base::SafeRound(kLightboxBottomScrimOpacity * 255)));
+	p.fillRect(rect, gradient);
+}
+
+void PaintLightboxNavCircle(QPainter &p, QRect rect, float64 opacity) {
+	if (rect.isEmpty() || opacity <= 0.) {
+		return;
+	}
+	const auto saved = p.opacity();
+	auto hq = PainterHighQualityEnabler(p);
+	const auto inner = QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5);
+	p.setOpacity(saved * opacity);
+	p.setPen(Qt::NoPen);
+	p.setBrush(QColor(15, 17, 22, kLightboxNavBgAlpha));
+	p.drawEllipse(inner);
+	p.setBrush(Qt::NoBrush);
+	p.setPen(QPen(QColor(255, 255, 255, kLightboxNavBorderAlpha), 1.));
+	p.drawEllipse(inner);
+	p.setOpacity(saved);
+}
 
 void OverlayWidget::updateControls() {
 	if (_document && documentBubbleShown()) {
@@ -1808,8 +1860,8 @@ QRect OverlayWidget::footerGeometry() const {
 }
 
 void OverlayWidget::updateTopBarHeaderGeometry() {
-	// 文字最多排到最左侧可见按钮之前。
-	auto right = _fullScreenNav.x();
+	// 文字最多排到最左侧可见按钮之前；文章内嵌模式无全屏按钮，退回更多按钮。
+	auto right = _fullScreenNav.isEmpty() ? _moreNav.x() : _fullScreenNav.x();
 	const auto take = [&](bool visible, const QRect &rect) {
 		if (visible) {
 			right = std::min(right, rect.x());
@@ -1877,6 +1929,11 @@ void OverlayWidget::paintTopBarHeaderContent(
 				&_message->history()->session(),
 				_message->fullId());
 		}
+		auto hq = PainterHighQualityEnabler(p);
+		p.setOpacity(opacity * kTopBarUserpicBorderOpacity);
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(QColor(255, 255, 255), 1.));
+		p.drawEllipse(QRectF(userpic).adjusted(0.5, 0.5, -0.5, -0.5));
 	}
 	p.setPen(st::mediaviewControlFg);
 	const auto underline = [&](QRect rect, int ascent, float64 over) {
@@ -1958,6 +2015,7 @@ void OverlayWidget::paintCaptionContent(
 			_stories->drawRepostInfo(p, full.x(), full.y(), full.width());
 		}
 	} else {
+		auto hq = PainterHighQualityEnabler(p);
 		p.setOpacity(opacity);
 		p.setBrush(st::mediaviewCaptionBg);
 		p.setPen(Qt::NoPen);
@@ -1965,6 +2023,16 @@ void OverlayWidget::paintCaptionContent(
 			outer,
 			st::mediaviewCaptionRadius,
 			st::mediaviewCaptionRadius);
+		if (lightboxStyle()) {
+			p.setOpacity(opacity * kCaptionBorderOpacity);
+			p.setBrush(Qt::NoBrush);
+			p.setPen(QPen(QColor(255, 255, 255), 1.));
+			p.drawRoundedRect(
+				QRectF(outer).adjusted(0.5, 0.5, -0.5, -0.5),
+				st::mediaviewCaptionRadius,
+				st::mediaviewCaptionRadius);
+			p.setOpacity(opacity);
+		}
 	}
 	if (inner.intersects(clip)) {
 		p.setPen(st::mediaviewCaptionFg);

@@ -89,18 +89,24 @@ void OverlayWidget::RendererSW::paintBackground() {
 	}
 	const auto bg = _owner->backdropColor();
 	const auto backdrop = _owner->backdropOpacity();
-	_p->setCompositionMode(QPainter::CompositionMode_Plus);
-	_p->setOpacity(shown * (1. - backdrop));
-	if (backdrop < 1.) {
+	const auto fullBackdrop = (backdrop >= 1.) || (_owner->fullScreenProgress() <= 0.);
+	const auto bgOpacity = fullBackdrop ? (shown * (1. - backdrop)) : shown;
+	if (bgOpacity > 0.) {
+		_p->setCompositionMode(QPainter::CompositionMode_Source);
+		_p->setOpacity(bgOpacity);
 		for (const auto &rect : region) {
 			_p->fillRect(rect, bg);
 		}
 	}
 	if (backdrop > 0.) {
-		_p->setClipRegion(region);
-		_p->setOpacity(shown * backdrop);
-		_p->drawImage(_owner->backdropRect(), _owner->_backdrop);
-		_p->setClipping(false);
+		if (const auto &image = _owner->backdropImage(); !image.isNull()) {
+			auto hq = PainterHighQualityEnabler(*_p);
+			_p->setCompositionMode(QPainter::CompositionMode_SourceOver);
+			_p->setClipRegion(region);
+			_p->setOpacity(shown * backdrop);
+			_p->drawImage(_owner->backdropRect(), image);
+			_p->setClipping(false);
+		}
 	}
 	_p->setOpacity(1.);
 	_p->setCompositionMode(QPainter::CompositionMode_Source);
@@ -223,6 +229,33 @@ void OverlayWidget::RendererSW::paintControlsFade(
 	_p->setClipRect(content);
 	const auto width = _owner->width();
 	const auto stories = (_owner->_stories != nullptr);
+	const auto forLightbox = !stories && _owner->lightboxStyle();
+	if (forLightbox) {
+		const auto topShadow = QRect(0, 0, width, kLightboxTopScrimHeight);
+		if (topShadow.intersected(content).intersects(_clipOuter)) {
+			PaintLightboxTopScrim(*_p, topShadow);
+		}
+		const auto bottomStart = _owner->height() - geometry.bottomShadowSkip;
+		const auto bottomShadow = QRect(
+			0,
+			bottomStart - kLightboxBottomScrimHeight,
+			width,
+			kLightboxBottomScrimHeight);
+		if (bottomShadow.intersected(content).intersects(_clipOuter)) {
+			PaintLightboxBottomScrim(*_p, bottomShadow);
+		}
+		_p->setClipping(false);
+		_p->setOpacity(1.);
+		if (bottomStart < content.y() + content.height()) {
+			_p->fillRect(
+				content.x(),
+				bottomStart,
+				content.width(),
+				content.y() + content.height() - bottomStart,
+				QColor(0, 0, 0, 88));
+		}
+		return;
+	}
 	if (!stories || geometry.topShadowShown) {
 		const auto flip = !stories && !_owner->topShadowOnTheRight();
 		const auto &top = stories
@@ -351,15 +384,14 @@ void OverlayWidget::RendererSW::paintControl(
 		return;
 	}
 	if (!over.isEmpty() && overOpacity > 0 && _owner->lightboxStyle()) {
-		auto hq = PainterHighQualityEnabler(*_p);
-		_p->setOpacity(overOpacity * kOverBackgroundOpacity);
-		_p->setPen(Qt::NoPen);
-		_p->setBrush(OverBackgroundColor());
 		if (control == Over::Left || control == Over::Right) {
-			_p->drawEllipse(over);
+			PaintLightboxNavCircle(*_p, over, overOpacity);
 		} else {
-			const auto radius = st::extrasViewerTopBarButtonRadius;
-			_p->drawRoundedRect(over, radius, radius);
+			auto hq = PainterHighQualityEnabler(*_p);
+			_p->setOpacity(overOpacity * kOverBackgroundOpacity);
+			_p->setPen(Qt::NoPen);
+			_p->setBrush(OverBackgroundColor());
+			_p->drawEllipse(over);
 		}
 	} else if (!over.isEmpty() && overOpacity > 0) {
 		if (_overControlImage.isNull()) {
