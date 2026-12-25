@@ -404,6 +404,7 @@ private:
 	bool startHostMove();
 	// 窗口内为 0，全屏为 1，展开和收回时取中间值。
 	[[nodiscard]] float64 fullScreenProgress() const;
+	[[nodiscard]] const QImage &backdropImage() const;
 	[[nodiscard]] float64 backdropOpacity() const;
 	[[nodiscard]] QRect backdropRect() const;
 	[[nodiscard]] bool nativeBackdrop() const;
@@ -777,8 +778,12 @@ private:
 	std::unique_ptr<ExtrasFeatures::MediaViewer::ViewerHost> _viewerHost;
 	std::unique_ptr<ExtrasFeatures::MediaViewer::EmbeddedViewerHost> _embeddedHost;
 	QImage _backdrop;
+	QImage _fullScreenBackdrop;
+	QSize _backdropHostSize;
 	base::Timer _backdropRefreshTimer;
 	Ui::Animations::Simple _fullScreenAnimation;
+	Ui::Animations::Simple _fullScreenBackdropFade;
+	std::optional<float64> _fullScreenProgressOverride;
 	bool _fullscreenForVideo = false;
 	Ui::Animations::Simple _showAnimation;
 	bool _showAnimationPending = false;

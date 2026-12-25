@@ -9689,6 +9689,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "extras_HidePremiumStatuses" = "Hide Premium Statuses";
 "extras_HideProxySettingsIcon" = "Hide Proxy Settings Icon";
 "extras_ShowDownloadsButtonInHeader" = "Show Downloads Button in Chat List Header";
+"extras_DisableHolidayEffects" = "Disable holiday effects";
 "extras_DisableNotificationsDelay" = "Disable Notify Delay";
 "extras_LocalPremium" = "Local Telegram Premium";
 "extras_HideReactions" = "Hide Reactions";

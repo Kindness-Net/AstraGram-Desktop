@@ -4,6 +4,7 @@
 #include "extras/debug/debug_login.h"
 #include "extras/data/conversation_cache.h"
 #include "extras/data/conversation_cache_serialization.h"
+#include "extras/data/media_cache_manager.h"
 
 #include "main/main_session.h"
 #include "mainwidget.h"
@@ -396,6 +397,7 @@ using json = nlohmann::json;
 		return Result::Err(u"no active session"_q);
 	}
 	session->conversationCache().flush();
+	session->mediaCache().flush();
 	return Result::Ok(u"cache writes scheduled"_q);
 }
 

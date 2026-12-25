@@ -12,10 +12,10 @@ namespace Extras {
 namespace {
 
 constexpr auto kMaxResidentHistories = 12;
-constexpr auto kMaxResidentMessages = 20000;
-constexpr auto kMaxResidentMessageBytes = int64(16 * 1024 * 1024);
+constexpr auto kMaxResidentMessages = 60000;
+constexpr auto kMaxResidentMessageBytes = int64(48 * 1024 * 1024);
 constexpr auto kIdleTimeout = crl::time(120000);
-constexpr auto kPruneInterval = crl::time(15000);
+constexpr auto kPruneInterval = crl::time(30000);
 
 } // namespace
 

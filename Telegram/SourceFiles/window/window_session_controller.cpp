@@ -3528,7 +3528,7 @@ void SessionController::showPeerHistory(
 		MsgId msgId) {
 	if (peerIsSecretChat(peerId)) {
 		Extras::SecretChats::showChat(
-			this, int(peerId.to<SecretChatId>().bare), params, msgId);
+			this, Extras::SecretChats::chatIdFromPeerId(peerId), params, msgId);
 		return;
 	}
 	if (const auto peer = session().data().peerLoaded(peerId)) {
@@ -3568,7 +3568,7 @@ void SessionController::showMessage(
 void SessionController::cancelUploadLayer(not_null<HistoryItem*> item) {
 	const auto itemId = item->fullId();
 	if (item->history()->peer->isSecretChat()) {
-		const auto chatId = int(itemId.peer.to<SecretChatId>().bare);
+		const auto chatId = Extras::SecretChats::chatIdFromPeerId(itemId.peer);
 		const auto dialog = session().secretChats().dialog(chatId);
 		Expects(dialog != nullptr);
 		const auto randomId = dialog->randomId(itemId.msg);

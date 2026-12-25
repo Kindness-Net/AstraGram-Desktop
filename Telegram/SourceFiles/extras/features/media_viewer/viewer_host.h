@@ -8,6 +8,7 @@
 #include <memory>
 
 class QAbstractNativeEventFilter;
+class QWindow;
 
 namespace Ui {
 class LayerWidget;
@@ -49,9 +50,40 @@ public:
 	// 系统边框内沿相对客户区的偏移，负值表示边框压在客户区上。
 	[[nodiscard]] QMarginsF cornerMargins() const;
 	[[nodiscard]] QImage grabBackdrop() const;
+	[[nodiscard]] QImage grabFullScreenBackdrop() const;
 	void setFullScreenBackdrop(bool enabled);
-	void setFullScreenState(bool fullscreen);
+	void refreshFullScreenBackdrop();
+	void setFullScreenState(bool fullscreen, bool refreshNow = true);
+	// 窗口内模式让查看器直接贴齐宿主客户区并同步移动，仅在全屏及过渡时铺满屏幕。
+	void setFullScreenMode(bool fullscreen);
+	[[nodiscard]] bool fullScreenMode() const;
 	[[nodiscard]] bool nativeBackdrop() const;
+#ifdef Q_OS_WIN
+	// 扩缩窗口期间用原位静态快照遮挡并隐藏查看器，避免旧交换链闪现到屏幕左上角。
+	class ResizeBridge final {
+	public:
+		ResizeBridge() = default;
+		ResizeBridge(not_null<QWidget*> viewer, not_null<QWidget*> host, const QImage &snapshot);
+		ResizeBridge(ResizeBridge &&other) noexcept;
+		ResizeBridge &operator=(ResizeBridge &&other) noexcept;
+		~ResizeBridge();
+
+		void finish();
+
+	private:
+		void *_viewerHandle = nullptr;
+		void *_bridgeHandle = nullptr;
+		bool _cloaked = false;
+	};
+
+	[[nodiscard]] ResizeBridge createResizeBridge(const QImage &snapshot) const;
+	// 按宿主客户区物理矩形同步查看器窗口，尺寸不变时仅移动避免重绘。
+	bool syncToHostWindow() const;
+	// 扩到宿主所在屏幕并跳过旧画面复制，避免全屏过渡首帧闪跳。
+	bool expandToScreen() const;
+	// 清除原生窗口遮罩，恢复整窗可见。
+	void clearWindowMask() const;
+#endif // Q_OS_WIN
 	[[nodiscard]] bool hosts(not_null<QWidget*> window) const;
 	void minimizeHost() const;
 	// 须在鼠标左键按住时调用，由系统接管拖动宿主窗口。
@@ -69,7 +101,10 @@ private:
 	std::unique_ptr<WindowMaterial::Platform::Backend> _backdropBackend;
 	bool _nativeBackdrop = false;
 	bool _fullScreenBackdrop = false;
+	bool _fullScreenMode = false;
 	bool _fullScreenTaskbar = false;
+	mutable bool _taskbarSyncPending = false;
+	bool _refreshingBackdrop = false;
 	rpl::lifetime _materialLifetime;
 
 };

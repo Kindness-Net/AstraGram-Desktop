@@ -313,6 +313,7 @@ public:
 	[[nodiscard]] bool hidePremiumStatuses() const { return _hidePremiumStatuses.current(); }
 	[[nodiscard]] bool hideProxySettingsIcon() const { return _hideProxySettingsIcon.current(); }
 	[[nodiscard]] bool showDownloadsButtonInHeader() const { return _showDownloadsButtonInHeader.current(); }
+	[[nodiscard]] bool disableHolidayEffects() const { return _disableHolidayEffects.current(); }
 	// 用户选择“本次忽略”的更新版本整数，0 表示没有忽略。
 	[[nodiscard]] uint64 skippedUpdateVersion() const { return _skippedUpdateVersion.current(); }
 	[[nodiscard]] bool showCommunityChannelInvite() const { return _showCommunityChannelInvite.current(); }
@@ -442,6 +443,7 @@ public:
 	void setHidePremiumStatuses(bool val);
 	void setHideProxySettingsIcon(bool val);
 	void setShowDownloadsButtonInHeader(bool val);
+	void setDisableHolidayEffects(bool val);
 	void setSkippedUpdateVersion(uint64 val);
 	void setShowCommunityChannelInvite(bool val);
 	void setShowOnlyAddedEmojisAndStickers(bool val);
@@ -580,6 +582,8 @@ public:
 	[[nodiscard]] rpl::producer<bool> hideProxySettingsIconValue() const { return _hideProxySettingsIcon.value(); }
 	[[nodiscard]] rpl::producer<bool> hideProxySettingsIconChanges() const { return _hideProxySettingsIcon.changes(); }
 	[[nodiscard]] rpl::producer<bool> showDownloadsButtonInHeaderValue() const { return _showDownloadsButtonInHeader.value(); }
+	[[nodiscard]] rpl::producer<bool> disableHolidayEffectsValue() const { return _disableHolidayEffects.value(); }
+	[[nodiscard]] rpl::producer<bool> disableHolidayEffectsChanges() const { return _disableHolidayEffects.changes(); }
 	[[nodiscard]] rpl::producer<bool> showOnlyAddedEmojisAndStickersValue() const { return _showOnlyAddedEmojisAndStickers.value(); }
 	[[nodiscard]] rpl::producer<bool> showOnlyAddedEmojisAndStickersChanges() const { return _showOnlyAddedEmojisAndStickers.changes(); }
 	[[nodiscard]] rpl::producer<bool> collapseSimilarChannelsValue() const { return _collapseSimilarChannels.value(); }
@@ -865,6 +869,7 @@ private:
 	rpl::variable<bool> _hidePremiumStatuses = false;
 	rpl::variable<bool> _hideProxySettingsIcon = false;
 	rpl::variable<bool> _showDownloadsButtonInHeader = true;
+	rpl::variable<bool> _disableHolidayEffects = false;
 	rpl::variable<uint64> _skippedUpdateVersion = 0;
 	rpl::variable<bool> _showCommunityChannelInvite = true;
 	rpl::variable<QString> _monoFont;

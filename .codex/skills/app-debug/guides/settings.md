@@ -79,6 +79,8 @@ settings.keys session.autoDownload
 
 下载入口设置键为 `showDownloadsButtonInHeader`，默认显示；旧配置文件中的 `showDownloadsButtonInSearch` 自动迁移。
 
+关闭节日特效开关为 `disableHolidayEffects`，默认关闭；开启后即时关闭夜间模式侧边栏封面中的节日雪花特效，对应外观设置项 `extras/disableHolidayEffects`。
+
 横向标签固定为跟随主题强调色的细下划线。
 
 自绘通知样式为 `notificationStyle`：0 卡片、1 叠放；切换时清空正在显示的通知，之后的通知按新样式出现。

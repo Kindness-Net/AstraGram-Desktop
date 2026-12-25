@@ -28,7 +28,7 @@ namespace View {
 inline constexpr auto kZoomToScreenLevel = 1024;
 inline constexpr auto kFrameStepThrottleMs = crl::time(150);
 inline constexpr auto kMaxDisplayImageSize = 4096;
-inline constexpr auto kShowControlsFrom = 0.4;
+inline constexpr auto kShowControlsFrom = 0.25;
 
 [[nodiscard]] inline QSize BoundDisplaySize(
 		QSize size,

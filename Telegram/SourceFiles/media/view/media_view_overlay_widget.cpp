@@ -136,6 +136,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif
 #endif // Q_OS_MACOS
 
+#ifdef Q_OS_WIN
+#include <QtCore/QEventLoop>
+#include <qpa/qwindowsysteminterface.h>
+#endif // Q_OS_WIN
+
 #include <QtWidgets/QApplication>
 #include <QtCore/QBuffer>
 #include <QtGui/QBackingStore>
@@ -593,11 +598,16 @@ OverlayWidget::OverlayWidget()
 							_viewerHost->minimizeHost();
 						}
 					});
-				} else if (!(state & Qt::WindowFullScreen)) {
-					// 窗口内模式依赖全屏窗口，被系统还原时重新铺满。
+				} else if (_viewerHost->fullScreenMode()
+					&& !(state & Qt::WindowFullScreen)) {
+					// 全屏模式被系统还原时重新铺满。
 					InvokeQueued(_window, [=] {
-						if (_viewerHost && !isHidden()) {
-							_window->showFullScreen();
+						if (_viewerHost
+							&& _viewerHost->fullScreenMode()
+							&& !isHidden()) {
+							if constexpr (!Platform::IsWindows()) {
+								_window->showFullScreen();
+							}
 							updateGeometryToHost();
 						}
 					});
@@ -1156,8 +1166,11 @@ void OverlayWidget::prepareOpenMode(const OpenRequest &request) {
 	_embeddedHost = nullptr;
 	_viewerHost = nullptr;
 	_backdrop = QImage();
+	_fullScreenBackdrop = QImage();
 	_fullscreenForVideo = false;
 	_fullScreenAnimation.stop();
+	_fullScreenBackdropFade.stop();
+	_fullScreenProgressOverride = std::nullopt;
 	const auto article = request.embeddedHost();
 	// Windows 上文章媒体与窗口内模式一样用独立窗口覆盖宿主，全屏才有展开动画。
 	if (const auto host = Platform::IsWindows() ? nullptr : article) {
@@ -1176,6 +1189,7 @@ void OverlayWidget::prepareOpenMode(const OpenRequest &request) {
 				restoreWindowMode();
 			});
 		_backdrop = _embeddedHost->grabBackdrop();
+		_backdropHostSize = _embeddedHost->geometry().size();
 		return;
 	}
 	const auto window = (article || !inWindowEnabled())
@@ -1202,6 +1216,7 @@ void OverlayWidget::prepareOpenMode(const OpenRequest &request) {
 			// 宿主已隐藏或即将销毁，不再播放收起动画。
 			[=] { hide(); });
 		_backdrop = _viewerHost->grabBackdrop();
+		_backdropHostSize = _viewerHost->geometry().size();
 		_fullscreen = _windowed = false;
 		_helper->setTitleControlsHidden(true);
 		// 自绘标题栏会在屏幕顶端留一条细边，窗口内样式用不到它。
@@ -1228,28 +1243,44 @@ void OverlayWidget::updateGeometryToHost() {
 	if (!_viewerHost) {
 		return;
 	}
-	// 窗口始终铺满宿主所在屏幕，进出全屏只改内容容器和窗口区域。
 	if (const auto screen = _viewerHost->screen()) {
 		if (_window->screen() != screen) {
 			_window->createWinId();
 			window()->setScreen(screen);
 		}
-		const auto available = screen->geometry();
-		if (_window->geometry() != available) {
-			_window->Ui::RpWidget::setGeometry(available);
+		if (_viewerHost->fullScreenMode()) {
+			const auto available = screen->geometry();
+#ifdef Q_OS_WIN
+			// 直接走 SWP_NOCOPYBITS 扩到整屏，避免 showFullScreen 触发框架重排和旧画面错位。
+			const auto expanded = _viewerHost->expandToScreen();
+#else // Q_OS_WIN
+			if (!_window->isFullScreen()) {
+				_window->showFullScreen();
+			}
+			const auto expanded = false;
+#endif // Q_OS_WIN
+			if (!expanded && _window->geometry() != available) {
+				_window->Ui::RpWidget::setGeometry(available);
+			}
 		}
 	}
+#ifdef Q_OS_WIN
+	if (!_viewerHost->fullScreenMode()) {
+		_viewerHost->syncToHostWindow();
+	}
+#endif // Q_OS_WIN
 	updateBodyGeometry();
 	updateWindowMask();
 	const auto size = _viewerHost->geometry().size();
-	if (inWindowShown()
-		&& _backdrop.size() != size * _backdrop.devicePixelRatio()) {
+	if (inWindowShown() && _backdropHostSize != size) {
 		_backdropRefreshTimer.callOnce(kBackdropRefreshDelay);
 	}
 }
 
 QRect OverlayWidget::hostRect() const {
-	return _viewerHost->geometry().translated(-_window->geometry().topLeft());
+	return _viewerHost->fullScreenMode()
+		? _viewerHost->geometry().translated(-_window->geometry().topLeft())
+		: _wrap->widget()->rect();
 }
 
 void OverlayWidget::updateBodyGeometry() {
@@ -1263,30 +1294,41 @@ void OverlayWidget::updateBodyGeometry() {
 		_body->setGeometry(outer);
 		return;
 	}
-	const auto host = hostRect().translated(-_wrap->widget()->pos());
-	const auto progress = fullScreenProgress();
-	const auto lerp = [&](int from, int to) {
-		return anim::interpolate(from, to, progress);
-	};
-	_body->setGeometry(
-		lerp(host.x(), outer.x()),
-		lerp(host.y(), outer.y()),
-		lerp(host.width(), outer.width()),
-		lerp(host.height(), outer.height()));
+	const auto target = [&] {
+		if (!_viewerHost->fullScreenMode()) {
+			return outer;
+		}
+		const auto host = hostRect().translated(-_wrap->widget()->pos());
+		const auto progress = fullScreenProgress();
+		const auto lerp = [&](int from, int to) {
+			return anim::interpolate(from, to, progress);
+		};
+		return QRect(
+			lerp(host.x(), outer.x()),
+			lerp(host.y(), outer.y()),
+			lerp(host.width(), outer.width()),
+			lerp(host.height(), outer.height()));
+	}();
+	const auto changed = (_body->geometry() != target);
+	if (changed) {
+		_body->setGeometry(target);
+	}
 	updateSurfaceGeometry();
-	// 内容容器移动后清除原位置，避免原生合成保留上一帧的控件。
-	_window->update();
-	if (nativeBackdrop()) {
-		updateWindowMask();
+	if (changed) {
+		// 内容容器移动后清除原位置，避免原生合成保留上一帧的控件。
+		_window->update();
 	}
 }
 
 void OverlayWidget::updateSurfaceGeometry() {
-	// 固定 OpenGL 画布，避免全屏过渡每帧重建帧缓冲；外层容器负责裁剪。
-	const auto size = (_viewerHost && _opengl)
+	// 全屏过渡期间固定 OpenGL 画布，避免每帧重建帧缓冲；外层容器负责裁剪。
+	const auto size = (_viewerHost && _viewerHost->fullScreenMode() && _opengl)
 		? _wrap->widget()->size()
 		: _body->size();
-	_widget->setGeometry(QRect(QPoint(), size));
+	const auto target = QRect(QPoint(), size);
+	if (_widget->geometry() != target) {
+		_widget->setGeometry(target);
+	}
 }
 
 void OverlayWidget::updateWindowMask() {
@@ -1295,51 +1337,154 @@ void OverlayWidget::updateWindowMask() {
 	if (!handle) {
 		return;
 	}
-	if (nativeBackdrop()) {
-		if (_fullscreen && !_fullScreenAnimation.animating()) {
+	// 窗口内贴齐宿主、全屏过渡走透明 GPU 合成、全屏落定整窗可见，均无需逐帧遮罩。
+	if (!_viewerHost
+		|| !_viewerHost->fullScreenMode()
+		|| _fullscreen
+		|| _fullScreenAnimation.animating()) {
+		if (!handle->mask().isEmpty()) {
 			handle->setMask(QRegion());
-			return;
 		}
-		// 系统模糊也随内容区域展开，避免一开始就铺满整个屏幕。
-		const auto offset = _body->mapTo(_window, QPoint());
-		auto shape = QPainterPath();
-		const auto radius = hostCornerRadius();
-		shape.addRoundedRect(roundingRect().translated(offset), radius, radius);
-		handle->setMask(QRegion(shape.toFillPolygon().toPolygon())
-			& QRegion(QRect(offset, _body->size())));
-		return;
-	}
-	// 窗口内只露出宿主那块，区域外的点击落到下层窗口；展开和全屏时整窗可见。
-	if (!_viewerHost || _fullscreen || _fullScreenAnimation.animating()) {
-		handle->setMask(QRegion());
-	} else if (_window->isFullScreen()) {
-		// 全屏前窗口带系统外框，Qt 会按外框偏移区域，所以全屏后再设置；
-		// 设在 QWindow 上，区域相同也会重新应用。
+#ifdef Q_OS_WIN
+		if (_viewerHost) {
+			_viewerHost->clearWindowMask();
+		}
+#endif // Q_OS_WIN
+	} else {
 		handle->setMask(QRegion(hostRect()));
 	}
 }
 
 void OverlayWidget::startFullScreenAnimation(float64 from) {
+	if (_showAnimation.animating() || _showAnimationPending) {
+		_showAnimation.stop();
+		_showAnimationPending = false;
+	}
 	const auto to = _fullscreen ? 1. : 0.;
-	_viewerHost->setFullScreenBackdrop(true);
+	const auto wasFullScreenMode = _viewerHost->fullScreenMode();
+	_fullScreenBackdropFade.stop();
+	if (!wasFullScreenMode && _fullscreen) {
+		// 扩屏前抓取整屏磨砂快照并合入宿主原图，过渡全程保持连续模糊且无边界接缝。
+		_fullScreenBackdrop = _viewerHost->grabFullScreenBackdrop();
+#ifdef Q_OS_WIN
+		// 先锁定过渡起点进度，避免 _fullscreen 已置位导致快照和重绘短暂按 progress=1 隐藏背景模糊。
+		_fullScreenProgressOverride = from;
+		_widget->repaint();
+		const auto snapshot = _body->grab().toImage();
+		auto bridge = _viewerHost->createResizeBridge(snapshot);
+		// 扩屏前先移除 NonRude 标记，由扩屏 SetWindowPos 顺带隐藏任务栏，避免 1 像素抖动。
+		_viewerHost->setFullScreenState(true, false);
+		_viewerHost->setFullScreenMode(true);
+		updateGeometryToHost();
+		// 把原生 SetWindowPos 产生的几何变更立即送达 Qt，避免按旧坐标绘制首帧。
+		QWindowSystemInterface::flushWindowSystemEvents(
+			QEventLoop::ExcludeUserInputEvents);
+		QCoreApplication::sendPostedEvents();
+		updateBodyGeometry();
+		updateWindowMask();
+		_window->update();
+		_widget->update();
+		_window->repaint();
+		_widget->repaint();
+#ifdef _DEBUG
+		const auto sampleX = std::min(16, std::max(0, snapshot.width() - 1));
+		const auto sampleY = snapshot.height() / 2;
+		const auto sampleAlpha = snapshot.isNull()
+			? -1
+			: snapshot.pixelColor(sampleX, sampleY).alpha();
+		LOG(("MediaViewer: Enter bridge ready win=%1,%2 %3x%4 wrap=%5x%6 body=%7,%8 %9x%10 surface=%11x%12 content=%13,%14 %15x%16 snapshotAlpha=%17.")
+			.arg(_window->geometry().x()).arg(_window->geometry().y())
+			.arg(_window->geometry().width()).arg(_window->geometry().height())
+			.arg(_wrap->widget()->width()).arg(_wrap->widget()->height())
+			.arg(_body->x()).arg(_body->y())
+			.arg(_body->width()).arg(_body->height())
+			.arg(_widget->width()).arg(_widget->height())
+			.arg(_x).arg(_y).arg(_w).arg(_h)
+			.arg(sampleAlpha));
+#endif // _DEBUG
+		bridge.finish();
+		_fullScreenProgressOverride = std::nullopt;
+#else // Q_OS_WIN
+		_viewerHost->setFullScreenState(true, false);
+		_viewerHost->setFullScreenMode(true);
+		updateGeometryToHost();
+#endif // Q_OS_WIN
+	} else {
+		if (_fullscreen) {
+			_viewerHost->setFullScreenState(true, false);
+		}
+		_viewerHost->setFullScreenMode(true);
+	}
 	_fullScreenAnimation.start([=] {
 		updateBodyGeometry();
 		if (!_fullScreenAnimation.animating()) {
 			if (!_fullscreen) {
-				_viewerHost->setFullScreenBackdrop(false);
-			}
-			updateWindowMask();
-			if (!_fullscreen) {
-				_viewerHost->setFullScreenState(false);
+#ifdef Q_OS_WIN
+				_widget->repaint();
+				const auto snapshot = _body->grab().toImage();
+				auto bridge = _viewerHost->createResizeBridge(snapshot);
+				_viewerHost->setFullScreenState(false, false);
+				_viewerHost->setFullScreenMode(false);
+				_fullScreenBackdrop = QImage();
+				const auto shrunk = _viewerHost->syncToHostWindow();
+				// 把缩窗后的几何变更立即送达 Qt，避免按全屏尺寸错位画进宿主窗口。
+				QWindowSystemInterface::flushWindowSystemEvents(
+					QEventLoop::ExcludeUserInputEvents);
+				QCoreApplication::sendPostedEvents();
+				updateBodyGeometry();
+				updateWindowMask();
+				_window->update();
+				_widget->update();
+				_window->repaint();
+				_widget->repaint();
+#ifdef _DEBUG
+				LOG(("MediaViewer: Exit bridge ready shrunk=%1 win=%2,%3 %4x%5 wrap=%6x%7 body=%8,%9 %10x%11 surface=%12x%13 content=%14,%15 %16x%17.")
+					.arg(shrunk ? 1 : 0)
+					.arg(_window->geometry().x()).arg(_window->geometry().y())
+					.arg(_window->geometry().width()).arg(_window->geometry().height())
+					.arg(_wrap->widget()->width()).arg(_wrap->widget()->height())
+					.arg(_body->x()).arg(_body->y())
+					.arg(_body->width()).arg(_body->height())
+					.arg(_widget->width()).arg(_widget->height())
+					.arg(_x).arg(_y).arg(_w).arg(_h));
+#endif // _DEBUG
+				bridge.finish();
+				if (!shrunk) {
+					_viewerHost->setFullScreenState(false, true);
+				}
+#else // Q_OS_WIN
+				_viewerHost->setFullScreenState(false, false);
+				_viewerHost->setFullScreenMode(false);
+				_fullScreenBackdrop = QImage();
+				updateGeometryToHost();
+				_window->update();
+				_widget->repaint();
+#endif // Q_OS_WIN
+			} else {
+				updateWindowMask();
+				_viewerHost->setFullScreenBackdrop(true);
+				_viewerHost->setFullScreenState(true, false);
+				if (_viewerHost->nativeBackdrop() && !_fullScreenBackdrop.isNull()) {
+					// 在整屏不透明磨砂快照下启用原生亚克力，再平滑淡出交接。
+					_fullScreenBackdropFade.start(
+						[=] { update(); },
+						1.,
+						0.,
+						st::widgetFadeDuration);
+				}
+				_widget->repaint();
 			}
 		}
 	}, from, to, st::extrasViewerFullScreenDuration, anim::easeOutCubic);
-	updateWindowMask();
-	if (_fullscreen) {
-		_viewerHost->setFullScreenState(true);
+	if (!_fullscreen && _viewerHost->nativeBackdrop()) {
+		// 退出时先同步铺回整屏磨砂快照，再关闭底层原生亚克力，避免瞬间失模糊或闪帧。
+		_widget->repaint();
+		_viewerHost->setFullScreenBackdrop(false);
 	}
-	updateBodyGeometry();
-	update();
+	if (wasFullScreenMode) {
+		updateGeometryToHost();
+		update();
+	}
 }
 
 void OverlayWidget::refreshBackdrop() {
@@ -1349,6 +1494,9 @@ void OverlayWidget::refreshBackdrop() {
 	_backdrop = _embeddedHost
 		? _embeddedHost->grabBackdrop()
 		: _viewerHost->grabBackdrop();
+	_backdropHostSize = _embeddedHost
+		? _embeddedHost->geometry().size()
+		: _viewerHost->geometry().size();
 	update();
 }
 
@@ -1361,18 +1509,45 @@ bool OverlayWidget::lightboxStyle() const {
 }
 
 float64 OverlayWidget::fullScreenProgress() const {
-	return _fullScreenAnimation.value(_fullscreen ? 1. : 0.);
+	return _fullScreenProgressOverride
+		? *_fullScreenProgressOverride
+		: _fullScreenAnimation.value(_fullscreen ? 1. : 0.);
+}
+
+const QImage &OverlayWidget::backdropImage() const {
+	if (_viewerHost
+		&& _viewerHost->fullScreenMode()
+		&& !_fullScreenBackdrop.isNull()) {
+		return _fullScreenBackdrop;
+	}
+	return _backdrop;
 }
 
 float64 OverlayWidget::backdropOpacity() const {
-	return _embeddedHost && !_backdrop.isNull() ? 1.
-		: (_viewerHost && !_backdrop.isNull())
-		? (1. - fullScreenProgress())
-		: 0.;
+	if (_embeddedHost) {
+		return _backdrop.isNull() ? 0. : 1.;
+	} else if (!_viewerHost) {
+		return 0.;
+	} else if (_viewerHost->fullScreenMode() && !_fullScreenBackdrop.isNull()) {
+		return (_fullScreenProgressOverride || _fullScreenAnimation.animating())
+			? 1.
+			: _fullscreen
+			? (nativeBackdrop() ? _fullScreenBackdropFade.value(0.) : 1.)
+			: 1.;
+	}
+	return _backdrop.isNull() ? 0. : (1. - fullScreenProgress());
 }
 
 QRect OverlayWidget::backdropRect() const {
-	return _embeddedHost ? _body->rect()
+	if (_viewerHost
+		&& _viewerHost->fullScreenMode()
+		&& !_fullScreenBackdrop.isNull()) {
+		return QRect(
+			-_body->mapTo(_window, QPoint()),
+			_wrap->widget()->size());
+	}
+	return (_embeddedHost || (_viewerHost && !_viewerHost->fullScreenMode()))
+		? _body->rect()
 		: hostRect().translated(-_body->mapTo(_window, QPoint()));
 }
 
@@ -1381,7 +1556,8 @@ bool OverlayWidget::nativeBackdrop() const {
 }
 
 QColor OverlayWidget::backdropColor() const {
-	return nativeBackdrop()
+	return (nativeBackdrop()
+		|| (_viewerHost && (_fullscreen || _fullScreenAnimation.animating())))
 		? ExtrasFeatures::MediaViewer::backdropTint()
 		: _fullScreenVideo
 		? st::mediaviewVideoBg->c
@@ -1414,12 +1590,18 @@ void OverlayWidget::updateControlsGeometry() {
 			_minUsedTop + (_maxUsedHeight - st::radialSize.height()) / 2),
 		st::radialSize);
 
-	const auto bottom = st::mediaviewShadowBottom.height();
-	const auto top = st::mediaviewShadowTop.size();
+	const auto bottom = lightboxStyle()
+		? kLightboxBottomScrimHeight
+		: st::mediaviewShadowBottom.height();
 	_bottomShadowRect = QRect(0, height() - bottom, width(), bottom);
-	_topShadowRect = QRect(
-		QPoint(topShadowOnTheRight() ? (width() - top.width()) : 0, 0),
-		top);
+	if (lightboxStyle()) {
+		_topShadowRect = QRect(0, 0, width(), kLightboxTopScrimHeight);
+	} else {
+		const auto top = st::mediaviewShadowTop.size();
+		_topShadowRect = QRect(
+			QPoint(topShadowOnTheRight() ? (width() - top.width()) : 0, 0),
+			top);
+	}
 
 	updateControls();
 	if (_dropdown && !_dropdown->isHidden()) {
@@ -4541,6 +4723,12 @@ void OverlayWidget::showAndActivate() {
 	if (_viewerHost) {
 		_window->showFullScreen();
 		updateGeometryToHost();
+		// 窗口显示后再同步一次宿主矩形，避免系统外框状态变化留下偏差。
+		InvokeQueued(_window, [=] {
+			if (_viewerHost && !isHidden()) {
+				updateGeometryToHost();
+			}
+		});
 		if (!_stories) {
 			startShowAnimation();
 		}
@@ -5325,12 +5513,16 @@ void OverlayWidget::clearBeforeHide() {
 void OverlayWidget::clearAfterHide() {
 	_translation->clear();
 	_backdrop = QImage();
+	_fullScreenBackdrop = QImage();
 	if (_viewerHost) {
 		_viewerHost->setFullScreenBackdrop(false);
 		_viewerHost->setFullScreenState(false);
+		_viewerHost->setFullScreenMode(false);
 	}
 	_backdropRefreshTimer.cancel();
 	_fullScreenAnimation.stop();
+	_fullScreenBackdropFade.stop();
+	_fullScreenProgressOverride = std::nullopt;
 	_showAnimation.stop();
 	_showAnimationPending = false;
 	_hidingAnimated = false;

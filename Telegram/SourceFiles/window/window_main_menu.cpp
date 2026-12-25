@@ -477,12 +477,15 @@ MainMenu::MainMenu(
 			snowRaw->setAttribute(Qt::WA_TransparentForMouseEvents);
 			snowLifetime->add([=] { base::unique_qptr{ snowRaw }; });
 		};
-		Window::Theme::IsNightModeValue(
-		) | rpl::on_next([=](bool isNightMode) {
+		rpl::combine(
+			Window::Theme::IsNightModeValue(),
+			ExtrasSettings::getInstance().disableHolidayEffectsValue()
+		) | rpl::on_next([=](bool isNightMode, bool disabled) {
 			snowLifetime->destroy();
-			if (isNightMode) {
+			if (isNightMode && !disabled) {
 				rebuild();
 			}
+			update();
 		}, lifetime());
 	}
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/timer.h"
+#include "crl/crl_object_on_queue.h"
 #include "storage/cache/storage_cache_types.h"
 #include <map>
 
@@ -15,9 +16,9 @@ namespace Data {
 class Folder;
 } // namespace Data
 
-namespace Storage::Cache {
-class Database;
-} // namespace Storage::Cache
+namespace Storage::Cache::details {
+class DatabaseObject;
+} // namespace Storage::Cache::details
 
 #ifdef _DEBUG
 namespace ExtrasDebug::Commands {
@@ -26,6 +27,9 @@ class SimulationCacheCheck;
 #endif
 
 namespace Extras {
+namespace CacheStorage {
+struct History;
+} // namespace CacheStorage
 
 struct HistoryCacheKey {
 	PeerId peer;
@@ -196,6 +200,8 @@ private:
 	struct Range {
 		MsgId from = 0;
 		MsgId till = 0;
+
+		friend inline bool operator==(Range, Range) = default;
 	};
 	struct HistoryEntry {
 		struct Pending {
@@ -204,6 +210,9 @@ private:
 		};
 		base::flat_map<MsgId, MTPMessage> messages;
 		base::flat_set<PeerId> peers;
+		// 以包含的消息编号上界划分，块编号为零表示需要重写。
+		std::map<MsgId, uint64> pages;
+		std::map<PeerId, uint64> peerPages;
 		QVector<MTPForumTopic> topics;
 		std::vector<Range> ranges;
 		std::vector<Pending> pending;
@@ -215,14 +224,27 @@ private:
 		bool loaded = false;
 		bool dirty = false;
 		bool bottomFresh = false;
+
+		void markChanged(MsgId id);
+		bool rememberPeer(PeerId peer);
+		[[nodiscard]] CacheStorage::History pack(UserId userId);
 	};
 
+	[[nodiscard]] bool hasVisibleWindow() const;
 	void scheduleSave();
+	void scheduleDialogsSave();
+	void saveChanges();
 	void preloadUserpic(History *history);
 	void saveDialogs();
-	void restoreListMetadata();
+	void restoreListMetadata(const QByteArray &bytes);
 	void saveIndex();
 	void saveHistories();
+	void packPeers(HistoryEntry &entry, CacheStorage::History &data) const;
+	[[nodiscard]] static bool unpackHistory(
+		const CacheStorage::History &data,
+		UserId userId,
+		HistoryEntry &entry,
+		QByteArray &peers);
 	void touchHistory(HistoryEntry &entry);
 	void pruneMemory();
 	[[nodiscard]] static int64 historyMessageBytes(const HistoryEntry &entry);
@@ -261,14 +283,14 @@ private:
 	[[nodiscard]] std::optional<CachedHistorySlice> latestPreview(
 		const HistoryCacheQuery &query,
 		const HistoryEntry &entry);
-	[[nodiscard]] Storage::Cache::Key storageKey(HistoryCacheKey key) const;
+	[[nodiscard]] static Storage::Cache::Key storageKey(HistoryCacheKey key);
 	[[nodiscard]] static bool cacheable(const MTPMessage &message);
 	void preloadNext();
 	void finishPreload(const HistoryCacheQuery &query, bool ready);
 	void cancelPreload();
 
 	const not_null<Main::Session*> _session;
-	const std::unique_ptr<Storage::Cache::Database> _database;
+	crl::object_on_queue<Storage::Cache::details::DatabaseObject> _database;
 	base::flat_map<PeerId, MTPDialog> _dialogs;
 	base::flat_map<PeerId, MTPMessage> _lastMessages;
 	base::flat_map<PeerId, MsgId> _previewMessages;
@@ -282,6 +304,7 @@ private:
 	base::flat_map<uint64, Fn<void()>> _deletionCallbacks;
 	uint64 _deletionRequestId = 0;
 	base::Timer _saveTimer;
+	base::Timer _dialogsTimer;
 	base::Timer _preloadTimer;
 	base::Timer _memoryTimer;
 	int _memoryEvictions = 0;
@@ -313,6 +336,7 @@ private:
 	bool _hasDialogsSnapshot = false;
 	bool _indexReady = false;
 	bool _indexDirty = false;
+	bool _dialogsDirty = false;
 	bool _storageClearing = false;
 	uint64 _historyGeneration = 0;
 	rpl::lifetime _lifetime;

@@ -44,10 +44,10 @@ Main::Session *specifiedSession(const QString &value) {
 	return nullptr;
 }
 
-int specifiedChat(const QString &value) {
+std::optional<int> specifiedChat(const QString &value) {
 	auto ok = false;
 	const auto id = value.toInt(&ok);
-	return ok && id > 0 ? id : 0;
+	return ok ? std::make_optional(id) : std::nullopt;
 }
 
 uint64 sessionJob(not_null<Main::Session*> session, const char *kind) {
@@ -117,11 +117,11 @@ Result messages(const QStringList &args) {
 	}
 	const auto session = specifiedSession(args[0]);
 	const auto chatId = specifiedChat(args[1]);
-	if (!session || !session->secretChats().chat(chatId)) {
+	if (!session || !chatId || !session->secretChats().chat(*chatId)) {
 		return Result::Err(u"unknown chat in the specified account"_q);
 	}
 	auto result = Json::array();
-	for (const auto &message : session->secretChats().messages(chatId)) {
+	for (const auto &message : session->secretChats().messages(*chatId)) {
 		auto entry = Json{
 			{ "id", message.id }, { "date", message.date },
 			{ "outgoing", message.outgoing },
@@ -150,7 +150,7 @@ Result notification(const QStringList &args) {
 	}
 	const auto session = specifiedSession(args[0]);
 	const auto chatId = specifiedChat(args[1]);
-	const auto dialog = session ? session->secretChats().dialog(chatId) : nullptr;
+	const auto dialog = session && chatId ? session->secretChats().dialog(*chatId) : nullptr;
 	const auto history = dialog ? dialog->owningHistory().get() : nullptr;
 	const auto item = history
 		? session->data().message(history->peer, dialog->localId(args[2].toLongLong()))
@@ -207,11 +207,11 @@ Result send(const QStringList &args) {
 	}
 	const auto session = specifiedSession(args[0]);
 	const auto chatId = specifiedChat(args[1]);
-	if (!session || !session->secretChats().chat(chatId)) {
+	if (!session || !chatId || !session->secretChats().chat(*chatId)) {
 		return Result::Err(u"unknown chat in the specified account"_q);
 	}
 	const auto job = sessionJob(session, "secret-send");
-	session->secretChats().send(chatId, args.mid(2).join(u' '), [=](
+	session->secretChats().send(*chatId, args.mid(2).join(u' '), [=](
 			qint64 id, QString error) {
 		finishJob(job, error.isEmpty(), error.isEmpty()
 			? Json{ { "messageId", id }, { "status", "queued" } }
@@ -228,11 +228,11 @@ Result reply(const QStringList &args) {
 	const auto chatId = specifiedChat(args[1]);
 	auto ok = false;
 	const auto target = args[2].toLongLong(&ok);
-	if (!session || !ok || !target || !session->secretChats().chat(chatId)) {
+	if (!session || !chatId || !ok || !target || !session->secretChats().chat(*chatId)) {
 		return Result::Err(u"unknown reply target in the specified account"_q);
 	}
 	const auto job = sessionJob(session, "secret-reply");
-	session->secretChats().sendReply(chatId, args.mid(3).join(u' '), target,
+	session->secretChats().sendReply(*chatId, args.mid(3).join(u' '), target,
 		[=](qint64 id, QString error) {
 			finishJob(job, error.isEmpty(), error.isEmpty()
 				? Json{ { "messageId", id }, { "replyTo", target }, { "status", "queued" } }
@@ -247,11 +247,11 @@ Result draft(const QStringList &args) {
 	}
 	const auto session = specifiedSession(args[0]);
 	const auto chatId = specifiedChat(args[1]);
-	if (!session || !session->secretChats().chat(chatId)) {
+	if (!session || !chatId || !session->secretChats().chat(*chatId)) {
 		return Result::Err(u"unknown chat in the specified account"_q);
 	}
 	if (args.size() == 2) {
-		const auto value = session->secretChats().draft(chatId);
+		const auto value = session->secretChats().draft(*chatId);
 		return Result::Ok(Compact(Json{
 			{ "replyTo", value.replyTo }, { "textBytes", value.text.toUtf8().size() },
 			{ "textDigest", digest(value.text.toUtf8()).toStdString() },
@@ -261,7 +261,7 @@ Result draft(const QStringList &args) {
 	const auto target = args[2].toLongLong(&ok);
 	if (!ok) return Result::Err(u"invalid secret draft reply target"_q);
 	const auto job = sessionJob(session, "secret-draft");
-	session->secretChats().setDraft(chatId,
+	session->secretChats().setDraft(*chatId,
 		Extras::SecretChats::Draft{ args.mid(3).join(u' '), target }, [=](QString error) {
 			finishJob(job, error.isEmpty(), error.isEmpty()
 				? Json{ { "status", "committed" } } : Json(error.toStdString()));
@@ -277,7 +277,7 @@ Result sample(const QStringList &args) {
 	const auto chatId = specifiedChat(args[1]);
 	auto ok = false;
 	const auto size = args[2].toInt(&ok);
-	if (!session || !session->secretChats().chat(chatId)
+	if (!session || !chatId || !session->secretChats().chat(*chatId)
 		|| !ok || size < 1 || size > Extras::SecretChats::kMaxDocumentBytes) {
 		return Result::Err(u"expected a valid account, chat and sample size up to 32 MiB"_q);
 	}
@@ -296,7 +296,7 @@ Result sample(const QStringList &args) {
 			if (!weak) {
 				return;
 			}
-			weak->secretChats().sendDocumentReply(chatId,
+			weak->secretChats().sendDocumentReply(*chatId,
 				u"加密测试-"_q + QString::number(size) + u".bin"_q,
 				u"application/octet-stream"_q, std::move(bytes), QString(), replyTo,
 				[=](qint64 id, QString error) {
@@ -319,11 +319,11 @@ Result download(const QStringList &args) {
 	const auto chatId = specifiedChat(args[1]);
 	auto ok = false;
 	const auto id = args[2].toLongLong(&ok);
-	if (!session || !ok || !session->secretChats().chat(chatId)) {
+	if (!session || !chatId || !ok || !session->secretChats().chat(*chatId)) {
 		return Result::Err(u"unknown message in the specified account"_q);
 	}
 	const auto job = sessionJob(session, "secret-download");
-	session->secretChats().downloadDocument(chatId, id, [=](
+	session->secretChats().downloadDocument(*chatId, id, [=](
 			QByteArray bytes, QString error) {
 		if (!error.isEmpty()) {
 			finishJob(job, false, error.toStdString());
@@ -346,7 +346,7 @@ Result readContents(const QStringList &args) {
 	}
 	const auto session = specifiedSession(args[0]);
 	const auto chatId = specifiedChat(args[1]);
-	if (!session || !session->secretChats().chat(chatId)) {
+	if (!session || !chatId || !session->secretChats().chat(*chatId)) {
 		return Result::Err(u"unknown chat in the specified account"_q);
 	}
 	auto ids = QVector<qint64>();
@@ -357,7 +357,7 @@ Result readContents(const QStringList &args) {
 		ids.push_back(id);
 	}
 	const auto job = sessionJob(session, "secret-read-contents");
-	session->secretChats().readContents(chatId, std::move(ids), [=](QString error) {
+	session->secretChats().readContents(*chatId, std::move(ids), [=](QString error) {
 		finishJob(job, error.isEmpty(), error.isEmpty()
 			? Json{ { "status", "committed" } } : Json(error.toStdString()));
 	});
@@ -371,10 +371,10 @@ Result open(const QStringList &args) {
 	const auto session = specifiedSession(args[0]);
 	const auto chatId = specifiedChat(args[1]);
 	const auto controller = session ? session->tryResolveWindow() : nullptr;
-	if (!controller || !session->secretChats().chat(chatId)) {
+	if (!controller || !chatId || !session->secretChats().chat(*chatId)) {
 		return Result::Err(u"activate the specified account and choose an existing chat"_q);
 	}
-	Extras::SecretChats::showChat(controller, chatId);
+	Extras::SecretChats::showChat(controller, *chatId);
 	return Result::Ok();
 }
 
@@ -386,7 +386,7 @@ Result action(const QStringList &args, const QString &kind) {
 	}
 	const auto session = specifiedSession(args[0]);
 	const auto chatId = specifiedChat(args[1]);
-	if (!session || !session->secretChats().chat(chatId)) {
+	if (!session || !chatId || !session->secretChats().chat(*chatId)) {
 		return Result::Err(u"unknown chat in the specified account"_q);
 	}
 	auto value = qint64(0);
@@ -403,18 +403,18 @@ Result action(const QStringList &args, const QString &kind) {
 			? Json{ { "status", "committed" } } : Json(error.toStdString()));
 	};
 	auto &manager = session->secretChats();
-	if (kind == u"ttl"_q) manager.setTtl(chatId, int(value), done);
-	else if (kind == u"delete"_q) manager.deleteMessages(chatId, { value }, done);
-	else if (kind == u"retry"_q) manager.retry(chatId, value, done);
-	else if (kind == u"clear"_q) manager.clear(chatId, done);
-	else if (kind == u"end"_q) manager.discard(chatId, false, done);
-	else if (kind == u"destroy"_q) manager.discard(chatId, true, done);
+	if (kind == u"ttl"_q) manager.setTtl(*chatId, int(value), done);
+	else if (kind == u"delete"_q) manager.deleteMessages(*chatId, { value }, done);
+	else if (kind == u"retry"_q) manager.retry(*chatId, value, done);
+	else if (kind == u"clear"_q) manager.clear(*chatId, done);
+	else if (kind == u"end"_q) manager.discard(*chatId, false, done);
+	else if (kind == u"destroy"_q) manager.discard(*chatId, true, done);
 	else {
 		auto date = 0;
-		for (const auto &message : manager.messages(chatId)) {
+		for (const auto &message : manager.messages(*chatId)) {
 			if (!message.outgoing) date = std::max(date, message.date);
 		}
-		manager.read(chatId, date, done);
+		manager.read(*chatId, date, done);
 	}
 	return jobStarted(job);
 }
@@ -428,12 +428,12 @@ Result pauseUpload(const QStringList &args) {
 	const auto session = specifiedSession(args[0]);
 	const auto chatId = specifiedChat(args[1]);
 	const auto messageId = args[2].toLongLong();
-	if (!session || !ranges::any_of(session->secretChats().messages(chatId), [=](const auto &message) {
+	if (!session || !chatId || !ranges::any_of(session->secretChats().messages(*chatId), [=](const auto &message) {
 		return message.id == messageId && message.uploadOffset.has_value();
 	})) {
 		return Result::Err(u"secret document is not waiting for upload"_q);
 	}
-	session->secretChats().setDocumentUploadPaused(chatId, messageId, args[3] == u"true"_q);
+	session->secretChats().setDocumentUploadPaused(*chatId, messageId, args[3] == u"true"_q);
 	return Result::Ok(Compact(Json{ { "paused", args[3] == u"true"_q } }));
 }
 Result ttl(const QStringList &args) { return action(args, u"ttl"_q); }

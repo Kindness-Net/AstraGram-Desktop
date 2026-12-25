@@ -13,6 +13,8 @@ namespace ExtrasFeatures::WindowMaterial::Platform {
 namespace {
 
 constexpr auto kBackdropAttribute = DWORD(38);
+constexpr auto kBorderColorAttribute = DWORD(34);
+constexpr auto kBorderColorNone = DWORD(0xFFFFFFFE);
 constexpr auto kDarkAttribute = DWORD(20);
 constexpr auto kCornerAttribute = DWORD(33);
 constexpr auto kCornerDefault = DWORD(0);
@@ -152,7 +154,41 @@ public:
 		return true;
 	}
 
+	void keepTransparentSurface(bool keep) override {
+		_keepTransparent = keep;
+		if (!keep) {
+			return;
+		}
+		const auto handle = reinterpret_cast<HWND>(_widget->winId());
+		if (_handle != handle) {
+			releaseHandle();
+			_handle = handle;
+			_lastStatus.clear();
+		}
+		if (!supported()) {
+			return;
+		}
+		if (const auto failure = prepareHandle(); failure.reason) {
+			return;
+		}
+		const auto margins = MARGINS{ -1, -1, -1, -1 };
+		const auto none = DWORD(1);
+		const auto border = kBorderColorNone;
+		if (!_configured) {
+			auto previousDark = BOOL();
+			if (SUCCEEDED(DwmGetWindowAttribute(handle, kDarkAttribute, &previousDark, sizeof(previousDark)))) {
+				_previousDark = previousDark;
+			}
+			_configured = true;
+		}
+		DwmExtendFrameIntoClientArea(handle, &margins);
+		DwmSetWindowAttribute(handle, kBorderColorAttribute, &border, sizeof(border));
+		DwmSetWindowAttribute(handle, kBackdropAttribute, &none, sizeof(none));
+		report("transparent-ready", 0);
+	}
+
 	void release() override {
+		_keepTransparent = false;
 		setRoundedCorners(false);
 		releaseHandle();
 	}
@@ -255,16 +291,19 @@ private:
 	void clear() {
 		if (_configured && ownsMarker()) {
 			const auto none = DWORD(1);
-			const auto margins = MARGINS{};
 			DwmSetWindowAttribute(_handle, kBackdropAttribute, &none, sizeof(none));
-			DwmExtendFrameIntoClientArea(_handle, &margins);
-			DwmSetWindowAttribute(_handle, kDarkAttribute, &_previousDark, sizeof(_previousDark));
+			if (!_keepTransparent) {
+				const auto margins = MARGINS{};
+				DwmExtendFrameIntoClientArea(_handle, &margins);
+				DwmSetWindowAttribute(_handle, kDarkAttribute, &_previousDark, sizeof(_previousDark));
+				_configured = false;
+			}
 		}
 		_active = false;
-		_configured = false;
 	}
 
 	void releaseHandle() {
+		_keepTransparent = false;
 		clear();
 		if (_handle && GetPropW(_handle, kOwner) == reinterpret_cast<HANDLE>(this)) {
 			if (GetPropW(_handle, kMarker) == reinterpret_cast<HANDLE>(1)) {
@@ -287,6 +326,7 @@ private:
 	bool _configured = false;
 	bool _frameChangePending = false;
 	bool _rounded = false;
+	bool _keepTransparent = false;
 };
 
 } // namespace

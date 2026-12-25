@@ -36,10 +36,15 @@ namespace {
 
 constexpr auto kThumbDuration = crl::time(150);
 constexpr auto kAliveOpacity = 0.7;
-// 窗口内样式：其余缩略图半透明，底色为 30% 黑，计数略淡。
+// 窗口内样式：其余缩略图半透明，深色胶囊底衬与计数合为一体。
 constexpr auto kCompactAliveOpacity = 0.5;
-constexpr auto kCompactBgOpacity = 0.3;
-constexpr auto kCompactCounterOpacity = 0.75;
+constexpr auto kCompactBgOpacity = 0.62;
+constexpr auto kCompactBorderOpacity = 0.13;
+constexpr auto kCompactCounterDividerOpacity = 0.18;
+constexpr auto kCompactCounterOpacity = 0.88;
+constexpr auto kCompactCounterDividerHeight = 18;
+constexpr auto kCompactCounterInnerSkip = 8;
+constexpr auto kCompactCounterRightPadding = 10;
 
 int Round(float64 value) {
 	return int(base::SafeRound(value));
@@ -81,8 +86,11 @@ struct Metrics {
 }
 
 [[nodiscard]] int CompactCounterWidth() {
-	return st::extrasViewerGroupCounterSkip
-		+ st::extrasViewerGroupCounterFont->width(u"0000 / 0000"_q);
+	return kCompactCounterInnerSkip
+		+ 1
+		+ kCompactCounterInnerSkip
+		+ st::extrasViewerGroupCounterFont->width(u"0000 / 0000"_q)
+		+ kCompactCounterRightPadding;
 }
 
 [[nodiscard]] const std::array<QImage, 4> &CompactCorners() {
@@ -1291,27 +1299,54 @@ void GroupThumbs::paintCompactBackground(
 		right = std::max(right, thumb->currentLeft() + thumb->currentWidth());
 	}
 	const auto &padding = st::extrasViewerGroupPadding;
+	const auto &font = st::extrasViewerGroupCounterFont;
+	const auto hasCounter = !_counter.isEmpty();
+	const auto counterWidth = hasCounter ? font->width(_counter) : 0;
+	const auto extraWidth = hasCounter
+		? (kCompactCounterInnerSkip
+			+ 1
+			+ kCompactCounterInnerSkip
+			+ counterWidth
+			+ kCompactCounterRightPadding
+			- padding.right())
+		: 0;
 	const auto rect = QRect(
 		x + left - padding.left(),
 		y,
-		right - left + padding.left() + padding.right(),
+		right - left + padding.left() + padding.right() + std::max(extraWidth, 0),
 		padding.top() + st::extrasViewerGroupHeight + padding.bottom());
 	const auto opacity = p.opacity();
 	{
 		auto hq = PainterHighQualityEnabler(p);
+		const auto inner = QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5);
 		const auto radius = st::extrasViewerGroupBgRadius;
 		p.setOpacity(opacity * kCompactBgOpacity);
 		p.setPen(Qt::NoPen);
-		p.setBrush(QColor(0, 0, 0));
-		p.drawRoundedRect(rect, radius, radius);
+		p.setBrush(QColor(14, 16, 20));
+		p.drawRoundedRect(inner, radius, radius);
+
+		p.setOpacity(opacity * kCompactBorderOpacity);
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(QColor(255, 255, 255), 1.));
+		p.drawRoundedRect(inner, radius, radius);
 	}
-	if (!_counter.isEmpty()) {
-		const auto &font = st::extrasViewerGroupCounterFont;
+	if (hasCounter) {
+		const auto dividerX = x + right + kCompactCounterInnerSkip;
+		const auto dividerTop = rect.y()
+			+ (rect.height() - kCompactCounterDividerHeight) / 2;
+		p.setOpacity(opacity * kCompactCounterDividerOpacity);
+		p.fillRect(
+			dividerX,
+			dividerTop,
+			1,
+			kCompactCounterDividerHeight,
+			QColor(255, 255, 255));
+
 		p.setOpacity(opacity * kCompactCounterOpacity);
 		p.setFont(font);
 		p.setPen(st::mediaviewControlFg);
 		p.drawText(
-			rect.x() + rect.width() + st::extrasViewerGroupCounterSkip,
+			dividerX + 1 + kCompactCounterInnerSkip,
 			rect.y() + (rect.height() - font->height) / 2 + font->ascent,
 			_counter);
 	}

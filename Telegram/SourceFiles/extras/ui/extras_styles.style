@@ -352,8 +352,8 @@ extrasViewerPlayback: ExtrasViewerPlayback {
 	}
 }
 // 窗口内查看器淡入、淡出的时长。
-extrasViewerShowDuration: 240;
-extrasViewerHideDuration: 200;
+extrasViewerShowDuration: 160;
+extrasViewerHideDuration: 140;
 
 // 会话列表顶部下载按钮：同时下载多个文件时右上角的数量角标。
 extrasDownloadBadgeFont: font(10px semibold);

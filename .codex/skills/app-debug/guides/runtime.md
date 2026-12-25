@@ -51,7 +51,7 @@
 `app.status` 返回 `pid` / `instanceId` / `executable` / `version` / `versionCode` / `configuration` / `workingDir` / `debugLogs` / `hasSession` / `hasWindow` / `simulationMode` / `focus_mode` / `userId`（已登录时）。
 `focus_mode` 取值为 `focus` 或 `no-focus`，由启动参数或运行中切换决定。
 口令状态另含 `passcodeLocked`、`hasPasscode` 和 `appLockEnabled`，分别表示当前已锁定、设置了口令和启用了应用锁。
-`windowMaterialActive` 表示主窗口的材质实际生效状态，可与 `windowMaterial` 设置对照；系统材质效果通过 `screenshot.take --screen` 检查。
+`windowMaterialActive` 表示主窗口的材质实际生效状态，可与 `windowMaterial` 设置对照；Windows 下默认 `screenshot.take` 可直接捕获窗口材质，检查背景穿透或全屏遮挡时使用 `screenshot.take --screen`。
 
 `app.check-update` 只触发检查，结果随后用 `app.update-info` 查询；`app.update-info` 的 `state` 为 `idle`、`downloading` 或 `ready`，另有 `downloadedBytes`、`totalBytes` 与 `readyVersion`。失败原因看应用日志，更新禁用时返回 `updater is disabled`。
 

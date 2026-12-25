@@ -8,11 +8,17 @@
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
 #include "storage/storage_account.h"
 #include "storage/cache/storage_cache_database.h"
 #include "tgw/tgw_storage.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
 #include "base/unixtime.h"
 #include <QtCore/QDataStream>
+#include <QtCore/QFile>
+#include <atomic>
+#include <mutex>
 
 namespace Extras {
 namespace {
@@ -20,6 +26,9 @@ namespace {
 constexpr auto kIndexPref = "media-cache-index";
 constexpr auto kRetentionPref = "media-cache-retention";
 constexpr auto kIndexFormat = quint32(1);
+constexpr auto kSaveDelay = crl::time(30 * 1000);
+constexpr auto kBackgroundSaveDelay = crl::time(120 * 1000);
+constexpr auto kUsageTouchInterval = int64(6 * 60 * 60);
 constexpr auto kQueryKey = Storage::Cache::Key{ 0, 1 };
 constexpr auto kSweepInterval = crl::time(60 * 60 * 1000);
 constexpr auto kClearBatchSize = 32;
@@ -43,10 +52,18 @@ void addUsage(MediaCacheUsage &usage, int64 size) {
 
 } // namespace
 
+struct MediaCacheManager::WriteState {
+	std::mutex mutex;
+	std::atomic<uint64> generation = 0;
+	uint64 savedGeneration = 0;
+	bool disabled = false;
+};
+
 MediaCacheManager::MediaCacheManager(not_null<Main::Session*> session)
 : _session(session)
+, _writeState(std::make_shared<WriteState>())
 , _decodedPhotos(kDecodedPhotoLimit)
-, _saveTimer([=] { flush(); })
+, _saveTimer([=] { saveAsync(); })
 , _pruneTimer([=] { prune(); }) {
 	restore();
 	_pruneTimer.callOnce(kSweepInterval);
@@ -60,27 +77,19 @@ Storage::Cache::Database &MediaCacheManager::database(bool bigFile) const {
 	return bigFile ? _session->data().cacheBigFile() : _session->data().cache();
 }
 
-void MediaCacheManager::restore() {
-	auto bytes = _session->local().readPref<QByteArray>(kRetentionPref);
-	auto retentionStream = QDataStream(bytes);
-	for (auto &value : _retention) {
-		auto days = qint32();
-		if (!retentionStream.atEnd()) {
-			retentionStream >> days;
-		}
-		value = days;
-	}
-	bytes = _session->local().readPref<QByteArray>(kIndexPref);
-	if (bytes.isEmpty()) {
-		return;
-	}
+QString MediaCacheManager::indexPath() const {
+	return _session->local().cachePath() + u"-index"_q;
+}
+
+bool MediaCacheManager::parseIndex(const QByteArray &bytes) {
+	auto parsed = std::map<Key, Entry>();
 	auto stream = QDataStream(bytes);
 	stream.setVersion(QDataStream::Qt_5_1);
 	auto format = quint32();
 	auto count = qint32();
 	stream >> format >> count;
-	if (format != kIndexFormat) {
-		return;
+	if (format != kIndexFormat || count < 0) {
+		return false;
 	}
 	for (auto i = 0; i < count && !stream.atEnd(); ++i) {
 		auto key = Key();
@@ -88,6 +97,11 @@ void MediaCacheManager::restore() {
 		auto owners = qint32();
 		stream >> key.bigFile >> key.storage.high >> key.storage.low
 			>> category >> owners;
+		if (category < 0
+			|| category >= int(MediaCacheCategory::Messages)
+			|| owners < 0) {
+			return false;
+		}
 		auto entry = Entry();
 		entry.category = MediaCacheCategory(category);
 		for (auto j = 0; j < owners && !stream.atEnd(); ++j) {
@@ -96,39 +110,21 @@ void MediaCacheManager::restore() {
 			auto used = qint64();
 			stream >> peer >> type >> used;
 			if (type < 0 || type >= kMediaCacheChatTypeCount) {
-				stream.setStatus(QDataStream::ReadCorruptData);
-				break;
+				return false;
 			}
 			entry.owners.emplace(std::make_pair(
 				DeserializePeerId(peer), MediaCacheChatType(type)), used);
 		}
-		if (category < 0 || category >= int(MediaCacheCategory::Messages)) {
-			stream.setStatus(QDataStream::ReadCorruptData);
-			break;
-		}
-		_entries.emplace(key, std::move(entry));
+		parsed.emplace(key, std::move(entry));
 	}
 	if (stream.status() != QDataStream::Ok || !stream.atEnd()) {
-		_entries.clear();
+		return false;
 	}
+	_entries = std::move(parsed);
+	return true;
 }
 
-void MediaCacheManager::scheduleSave() {
-	if (_disabled) {
-		return;
-	}
-	_dirty = true;
-	if (!_saveTimer.isActive()) {
-		_saveTimer.callOnce(1000);
-	}
-}
-
-void MediaCacheManager::flush() {
-	_saveTimer.cancel();
-	if (!_dirty || _disabled) {
-		return;
-	}
-	_dirty = false;
+QByteArray MediaCacheManager::serializeIndex() const {
 	auto bytes = QByteArray();
 	auto stream = QDataStream(&bytes, QIODevice::WriteOnly);
 	stream.setVersion(QDataStream::Qt_5_1);
@@ -141,15 +137,161 @@ void MediaCacheManager::flush() {
 				<< qint64(used);
 		}
 	}
-	_session->local().writePref<QByteArray>(kIndexPref, std::move(bytes));
+	return bytes;
+}
+
+void MediaCacheManager::restore() {
+	auto bytes = _session->local().readPref<QByteArray>(kRetentionPref);
+	auto retentionStream = QDataStream(bytes);
+	for (auto &value : _retention) {
+		auto days = qint32();
+		if (!retentionStream.atEnd()) {
+			retentionStream >> days;
+		}
+		value = days;
+	}
+	const auto legacy = _session->local().readPref<QByteArray>(kIndexPref);
+	if (const auto stored = readMediaCacheIndexFile(
+			indexPath(),
+			_session->local().cacheKey())) {
+		if (parseIndex(*stored)) {
+			if (!legacy.isEmpty()) {
+				_session->local().clearPref(kIndexPref);
+			}
+			return;
+		}
+	}
+	if (legacy.isEmpty()) {
+		return;
+	}
+	if (parseIndex(legacy)) {
+		// 延迟迁移到独立加密索引文件，落盘成功后再清除旧账号配置键。
+		// 此时 Session 尚在构造，不能访问 _session->windows()。
+		_clearLegacyPref = true;
+		_dirty = true;
+		_saveTimer.callOnce(kSaveDelay);
+	} else {
+		_session->local().clearPref(kIndexPref);
+	}
+}
+
+bool MediaCacheManager::hasVisibleWindow() const {
+	return ranges::any_of(_session->windows(), [](const auto &window) {
+		const auto widget = window->window().widget();
+		return widget->isVisible() && !widget->isMinimized();
+	});
+}
+
+void MediaCacheManager::scheduleSave() {
+	if (_disabled) {
+		return;
+	}
+	_dirty = true;
+	if (!_saveTimer.isActive()) {
+		_saveTimer.callOnce(hasVisibleWindow()
+			? kSaveDelay
+			: kBackgroundSaveDelay);
+	}
+}
+
+void MediaCacheManager::saveAsync() {
+	_saveTimer.cancel();
+	if (_disabled || (!_dirty && !_clearLegacyPref)) {
+		return;
+	}
+	_dirty = false;
+	auto payload = serializeIndex();
+	const auto path = indexPath();
+	const auto key = _session->local().cacheKey();
+	const auto state = _writeState;
+	const auto generation = ++state->generation;
+	const auto done = onMain(_session, [=](bool ok) {
+		if (_disabled) {
+			return;
+		}
+		if (ok) {
+			if (_clearLegacyPref) {
+				_clearLegacyPref = false;
+				_session->local().clearPref(kIndexPref);
+			}
+		} else {
+			_dirty = true;
+		}
+	});
+	crl::async([=, payload = std::move(payload)] {
+		auto ok = false;
+		{
+			std::scoped_lock lock(state->mutex);
+			if (state->disabled || state->generation != generation) {
+				return;
+			}
+			ok = writeMediaCacheIndexFile(path, key, payload);
+			if (ok) {
+				state->savedGeneration = generation;
+			}
+		}
+		done(ok);
+	});
+}
+
+void MediaCacheManager::flush() {
+	_saveTimer.cancel();
+	if (_disabled) {
+		return;
+	}
+	const auto needWrite = _dirty || _clearLegacyPref;
+	if (!needWrite) {
+		auto retry = false;
+		{
+			std::scoped_lock lock(_writeState->mutex);
+			retry = !_writeState->disabled
+				&& (_writeState->savedGeneration != _writeState->generation);
+		}
+		if (!retry) {
+			return;
+		}
+	}
+	_dirty = false;
+	const auto payload = serializeIndex();
+	const auto path = indexPath();
+	const auto key = _session->local().cacheKey();
+	auto ok = false;
+	{
+		std::scoped_lock lock(_writeState->mutex);
+		if (_writeState->disabled) {
+			return;
+		}
+		const auto generation = ++_writeState->generation;
+		ok = writeMediaCacheIndexFile(path, key, payload);
+		if (ok) {
+			_writeState->savedGeneration = generation;
+		}
+	}
+	if (ok) {
+		if (_clearLegacyPref) {
+			_clearLegacyPref = false;
+			_session->local().clearPref(kIndexPref);
+		}
+	} else {
+		_dirty = true;
+	}
 }
 
 void MediaCacheManager::disable() {
 	_disabled = true;
 	_decodedPhotos.clear();
 	_dirty = false;
+	_clearLegacyPref = false;
 	_saveTimer.cancel();
 	_pruneTimer.cancel();
+	const auto path = indexPath();
+	{
+		std::scoped_lock lock(_writeState->mutex);
+		_writeState->disabled = true;
+		++_writeState->generation;
+		QFile::remove(path);
+		QFile::remove(path + u".tmp"_q);
+	}
 	_session->local().clearPref(kIndexPref);
 	_session->local().clearPref(kRetentionPref);
 }
@@ -267,15 +409,31 @@ void MediaCacheManager::track(
 		|| v::is<Data::FileOriginFullUser>(origin.data))) {
 		category = MediaCacheCategory::Avatars;
 	}
+	auto changed = false;
 	auto [i, added] = _entries.try_emplace(Key{ bigFile, key });
 	auto &entry = i->second;
 	if (added || category) {
-		entry.category = category.value_or(classify(key, bigFile, tag));
+		const auto nextCategory = category.value_or(classify(key, bigFile, tag));
+		if (added || entry.category != nextCategory) {
+			entry.category = nextCategory;
+			changed = true;
+		}
 	}
 	if (const auto source = owner(origin)) {
-		entry.owners[*source] = base::unixtime::now();
+		const auto now = base::unixtime::now();
+		auto [ownerIt, ownerAdded] = entry.owners.try_emplace(*source, now);
+		if (ownerAdded) {
+			changed = true;
+		} else if (now < ownerIt->second
+			|| now - ownerIt->second >= kUsageTouchInterval) {
+			// 过期清理按天计算，同一归属短期重复命中不触发索引落盘。
+			ownerIt->second = now;
+			changed = true;
+		}
 	}
-	scheduleSave();
+	if (changed) {
+		scheduleSave();
+	}
 }
 
 void MediaCacheManager::trackDocument(
@@ -325,6 +483,7 @@ void MediaCacheManager::enumerate(Fn<void(Storage::Cache::Error)> done) {
 			return;
 		}
 		auto error = Storage::Cache::Error();
+		auto changed = false;
 		for (auto index = 0; index != 2; ++index) {
 			if (results[index].error.type != Storage::Cache::Error::Type::None) {
 				error = results[index].error;
@@ -337,8 +496,12 @@ void MediaCacheManager::enumerate(Fn<void(Storage::Cache::Error)> done) {
 				if (!_entries.contains(key)) {
 					_entries.emplace(key, Entry{
 						.category = classify(record.key, index != 0, record.tag) });
+					changed = true;
 				}
 			}
+		}
+		if (changed) {
+			scheduleSave();
 		}
 		done(error);
 	});
@@ -369,16 +532,23 @@ void MediaCacheManager::refreshDatabaseSizes(
 			done({ Storage::Cache::Error::Type::IO, {} });
 			return;
 		}
+		auto changed = false;
 		for (auto i = 0; i != int(keys.size()); ++i) {
 			const auto key = Key{ bigFile, keys[i] };
-			auto &entry = _entries.at(key);
+			const auto it = _entries.find(key);
+			if (it == _entries.end()) {
+				continue;
+			}
 			if (sizes[i]) {
-				entry.size = sizes[i];
-			} else if (entry.size) {
-				_entries.erase(key);
+				it->second.size = sizes[i];
+			} else if (it->second.size) {
+				_entries.erase(it);
+				changed = true;
 			}
 		}
-		scheduleSave();
+		if (changed) {
+			scheduleSave();
+		}
 		done({});
 	});
 	// 只读取查询键的内容，媒体键只查大小，保留其真实使用时间。
@@ -493,6 +663,7 @@ struct MediaCacheManager::ClearOperation {
 	std::vector<Key> keys;
 	size_t next = 0;
 	int pending = 0;
+	bool removed = false;
 	MediaCacheClearResult result;
 	Fn<void(MediaCacheClearResult)> done;
 };
@@ -518,7 +689,9 @@ void MediaCacheManager::clearNextBatch(
 		return;
 	}
 	if (operation->next == operation->keys.size()) {
-		scheduleSave();
+		if (operation->removed) {
+			scheduleSave();
+		}
 		_changes.fire({});
 		operation->done(operation->result);
 		return;
@@ -529,11 +702,14 @@ void MediaCacheManager::clearNextBatch(
 	const auto till = operation->next + operation->pending;
 	while (operation->next != till) {
 		const auto key = operation->keys[operation->next++];
-		const auto size = _entries.at(key).size;
+		const auto it = _entries.find(key);
+		const auto size = (it != _entries.end()) ? it->second.size : 0;
 		database(key.bigFile).remove(key.storage, onMain(_session, [=](
 				Storage::Cache::Error error) {
 			if (error.type == Storage::Cache::Error::Type::None) {
-				_entries.erase(key);
+				if (_entries.erase(key) > 0) {
+					operation->removed = true;
+				}
 				if (!key.bigFile) {
 					forgetDecodedPhoto(key.storage);
 				}
@@ -548,7 +724,10 @@ void MediaCacheManager::clearNextBatch(
 	}
 }
 
-bool MediaCacheManager::selectForClearing(Entry &entry, PeerId peer) {
+bool MediaCacheManager::selectForClearing(
+		Entry &entry,
+		PeerId peer,
+		bool &ownersChanged) {
 	if (!peer) {
 		return true;
 	}
@@ -563,7 +742,12 @@ bool MediaCacheManager::selectForClearing(Entry &entry, PeerId peer) {
 		return true;
 	}
 	for (auto i = entry.owners.begin(); i != entry.owners.end();) {
-		i = i->first.first == peer ? entry.owners.erase(i) : std::next(i);
+		if (i->first.first == peer) {
+			i = entry.owners.erase(i);
+			ownersChanged = true;
+		} else {
+			++i;
+		}
 	}
 	return false;
 }
@@ -584,14 +768,18 @@ bool MediaCacheManager::clear(
 			return;
 		}
 		auto keys = std::vector<Key>();
+		auto ownersChanged = false;
 		for (auto &[key, entry] : _entries) {
 			if (!entry.size || !(mask & mediaCacheBit(entry.category))) {
 				continue;
 			}
-			if (!selectForClearing(entry, peer)) {
+			if (!selectForClearing(entry, peer, ownersChanged)) {
 				continue;
 			}
 			keys.push_back(key);
+		}
+		if (ownersChanged) {
+			scheduleSave();
 		}
 		const auto messageBytes = snapshot.categories[int(MediaCacheCategory::Messages)].bytes;
 		clearKeys(std::move(keys), [=](MediaCacheClearResult result) {
@@ -634,7 +822,6 @@ bool MediaCacheManager::clearing() const {
 
 void MediaCacheManager::finishClearing() {
 	_clearing = false;
-	scheduleSave();
 	for (auto &callback : base::take(_waitingSnapshots)) {
 		snapshot(std::move(callback));
 	}

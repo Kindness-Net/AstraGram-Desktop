@@ -10,10 +10,11 @@ import argparse
 import json
 import os
 import re
+import struct
 import subprocess
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -41,6 +42,29 @@ def failure(command: str, error: Exception, exit_code: int) -> dict:
     os_code = getattr(error, "winerror", None) or getattr(error, "errno", None)
     message = str(error) if os_code is None else f"Debug operation failed ({type(error).__name__}, code {os_code})."
     return {"ok": False, "command": command, "error": message, "exit_code": exit_code}
+
+
+def image_dimensions(raw: bytes, high_quality: bool) -> tuple[int, int]:
+    if high_quality:
+        if len(raw) < 24 or not raw.startswith(b"\x89PNG\r\n\x1a\n") or raw[12:16] != b"IHDR":
+            raise ValueError("Screenshot is not a valid PNG image.")
+        return struct.unpack(">II", raw[16:24])
+    if len(raw) < 12 or raw[:4] != b"RIFF" or raw[8:12] != b"WEBP":
+        raise ValueError("Screenshot is not a valid WebP image.")
+    offset = 12
+    while offset + 8 <= len(raw):
+        kind = raw[offset:offset + 4]
+        length = int.from_bytes(raw[offset + 4:offset + 8], "little")
+        data = raw[offset + 8:offset + 8 + length]
+        if kind == b"VP8X" and len(data) >= 10:
+            return int.from_bytes(data[4:7], "little") + 1, int.from_bytes(data[7:10], "little") + 1
+        if kind == b"VP8 " and len(data) >= 10 and data[3:6] == b"\x9d\x01\x2a":
+            return int.from_bytes(data[6:8], "little") & 0x3FFF, int.from_bytes(data[8:10], "little") & 0x3FFF
+        if kind == b"VP8L" and len(data) >= 5 and data[0] == 0x2F:
+            bits = int.from_bytes(data[1:5], "little")
+            return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+        offset += 8 + length + (length % 2)
+    raise ValueError("Screenshot does not contain a supported WebP frame.")
 
 
 def parse_commands(parser: Parser, argv: list[str]) -> list[argparse.Namespace]:
@@ -225,7 +249,12 @@ class DebugTarget:
         if command in LAUNCH_COMMANDS:
             mode = getattr(args, "focus_mode", None)
             return self.client.encode_request("window.focus-mode", [mode]) if mode else None
-        if command in ("app.stop", "app.quit"):
+        if command in ("app.stop", "app.quit", "screenshot.sequence"):
+            if command == "screenshot.sequence":
+                if not 1 <= args.count <= 60:
+                    raise ValueError("screenshot.sequence --count must be between 1 and 60.")
+                if args.interval_ms < 0:
+                    raise ValueError("screenshot.sequence --interval-ms must be non-negative.")
             return None
         values = self.screenshot_args(args, index) if command == "screenshot.take" else args.values
         return self.client.encode_request(command, values)
@@ -308,9 +337,59 @@ class DebugTarget:
             connection = self.connect()
         except self.client.EndpointUnavailable as error:
             raise self.client.CommandFailure("Debug application is not running. Start it with app.start --no-focus.") from error
+        if command == "screenshot.sequence":
+            return self.execute_screenshot_sequence(connection, args)
         if command == "screenshot.take":
             (self.root / "build" / "screenshots").mkdir(parents=True, exist_ok=True)
+            result = connection.request(args.request)
+            return self.verify_screenshot(result, args.high_quality)
         return connection.request(args.request)
+
+    def verify_screenshot(self, result: object, high_quality: bool) -> object:
+        if not isinstance(result, dict):
+            return result
+        path_value = result.get("path")
+        if not isinstance(path_value, str):
+            return result
+        path = Path(path_value)
+        if not path.is_file() or path.stat().st_size == 0:
+            raise self.client.CommandFailure("The application reported a screenshot without creating its file.")
+        width, height = image_dimensions(path.read_bytes(), high_quality)
+        if width <= 0 or height <= 0 or result.get("width") != width or result.get("height") != height:
+            raise self.client.CommandFailure("Screenshot dimensions do not match the application result.")
+        if result.get("capture_api") == "windows-graphics-capture" and not result.get("cropped"):
+            if result.get("content_size") != {"width": width, "height": height}:
+                raise self.client.CommandFailure("Screenshot dimensions do not match the captured window content.")
+        result["captured_client_utc"] = datetime.now(timezone.utc).isoformat()
+        return result
+
+    def execute_screenshot_sequence(self, connection, args: argparse.Namespace) -> dict:
+        (self.root / "build" / "screenshots").mkdir(parents=True, exist_ok=True)
+        frames = []
+        previous = None
+        for index in range(args.count):
+            if index and args.interval_ms > 0:
+                deadline = time.monotonic() + args.interval_ms / 1000
+                while (remaining := deadline - time.monotonic()) > 0:
+                    time.sleep(min(remaining, 10))
+                    if time.monotonic() < deadline:
+                        connection.request(self.client.STATUS_REQUEST)
+            values = self.screenshot_args(args, index + 1)
+            request = self.client.encode_request("screenshot.take", values)
+            result = self.verify_screenshot(connection.request(request), args.high_quality)
+            if isinstance(result, dict) and isinstance(result.get("system_relative_time_100ns"), int):
+                now = result["system_relative_time_100ns"]
+                if previous is not None and now <= previous:
+                    raise self.client.CommandFailure("Screenshot sequence returned a stale system frame.")
+                result["interval_since_previous_ms"] = None if previous is None else round((now - previous) / 10000, 3)
+                previous = now
+            frames.append(result)
+        return {
+            "frames": frames,
+            "count": len(frames),
+            "interval_semantics": "additional_wait_after_capture",
+            "interval_ms": args.interval_ms,
+        }
 
     def screenshot_args(self, args: argparse.Namespace, index: int) -> list[str]:
         directory = self.root / "build" / "screenshots"
@@ -319,7 +398,7 @@ class DebugTarget:
         suffix = f"-{index}" if index > 1 else ""
         path = directory / f"{stamp}{suffix}.{extension}"
         for mode in ("popup", "animation", "buffer", "screen", "notification"):
-            if getattr(args, mode):
+            if getattr(args, mode, False):
                 return [str(path), mode, args.bg] if mode == "notification" else [str(path), mode]
         return [str(path)]
 

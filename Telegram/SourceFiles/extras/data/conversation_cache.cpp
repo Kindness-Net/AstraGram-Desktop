@@ -1,6 +1,7 @@
 #include "extras/data/conversation_cache.h"
 
 #include "extras/data/conversation_cache_serialization.h"
+#include "extras/data/conversation_cache_storage.h"
 #include "core/version.h"
 #include "data/data_chat_filters.h"
 #include "data/data_changes.h"
@@ -17,14 +18,26 @@
 #include "storage/storage_account.h"
 #include "storage/storage_encryption.h"
 #include "storage/serialize_peer.h"
-#include "storage/cache/storage_cache_database.h"
+#include "mainwindow.h"
+#include "window/window_session_controller.h"
 
 namespace Extras {
 namespace {
 
 using namespace CacheSerialization;
+using CacheStorage::Database;
+using CacheStorage::Error;
 
 constexpr auto kListMetadataPref = "conversation-list-metadata";
+constexpr auto kForegroundSaveDelay = crl::time(5000);
+constexpr auto kBackgroundSaveDelay = crl::time(30000);
+constexpr auto kForegroundDialogsSaveDelay = crl::time(30000);
+constexpr auto kBackgroundDialogsSaveDelay = crl::time(180000);
+
+void clearLegacyDialogs(not_null<Main::Session*> session) {
+	session->local().clearPref(kSnapshotPref);
+	session->local().clearPref(kListMetadataPref);
+}
 
 [[nodiscard]] Storage::Cache::Database::Settings cacheSettings() {
 	auto result = Storage::Cache::Database::Settings();
@@ -68,32 +81,44 @@ constexpr auto kListMetadataPref = "conversation-list-metadata";
 
 ConversationCache::ConversationCache(not_null<Main::Session*> session)
 : _session(session)
-, _database(std::make_unique<Storage::Cache::Database>(
+, _database(
 	// 媒体缓存会清理自身目录，历史缓存必须放在同级目录。
 	session->local().cachePath() + u"-conversations"_q,
-	cacheSettings()))
-, _saveTimer([=] { flush(); })
+	cacheSettings())
+, _saveTimer([=] { saveChanges(); })
+, _dialogsTimer([=] { saveDialogs(); })
 , _preloadTimer([=] { preloadNext(); })
 , _memoryTimer([=] { pruneMemory(); })
 , _preloadAfter(crl::now() + 1500) {
-	_database->open(session->local().cacheKey(), onMain<Storage::Cache::Error>(session, [=](
-			Storage::Cache::Error error) {
-		if (error.type != Storage::Cache::Error::Type::None) {
+	const auto opened = onMain<Error>(session, [=](Error error) {
+		if (error.type != Error::Type::None) {
 			LOG(("Conversation cache: could not open history storage."));
 			_enabled = false;
 		}
-	}));
+	});
+	_database.with([key = session->local().cacheKey(), opened](Database &db) mutable {
+		db.open(std::move(key), opened);
+	});
 }
 
 ConversationCache::~ConversationCache() {
 	cancelPreload();
-	_database->close();
-	_database->sync();
+	_database.with_sync([](Database &db) { db.close(nullptr); });
 }
 
 void ConversationCache::restore() {
 	_restoring = true;
-	const auto bytes = _session->local().readPref<QByteArray>(kSnapshotPref);
+	// 会话发布给窗口前需要恢复列表，历史正文仍按需异步读取。
+	auto bytes = QByteArray();
+	_database.with_sync([&](Database &db) {
+		bytes = CacheStorage::read(db, CacheStorage::kDialogs);
+	});
+	const auto legacy = bytes.isEmpty();
+	if (legacy) {
+		bytes = _session->local().readPref<QByteArray>(kSnapshotPref);
+	} else {
+		clearLegacyDialogs(_session);
+	}
 	if (!bytes.isEmpty()) {
 		QDataStream stream(bytes);
 		auto peers = QByteArray();
@@ -101,6 +126,12 @@ void ConversationCache::restore() {
 		auto filtersBytes = QByteArray();
 		if (readHeader(stream, _session->userId())) {
 			stream >> peers >> dialogsBytes >> filtersBytes;
+			auto metadata = QByteArray();
+			if (legacy) {
+				metadata = _session->local().readPref<QByteArray>(kListMetadataPref);
+			} else {
+				stream >> metadata;
+			}
 			const auto dialogs = decode<MTPmessages_Dialogs>(dialogsBytes);
 			const auto filters = decode<MTPmessages_DialogFilters>(filtersBytes);
 			if (stream.status() == QDataStream::Ok && stream.atEnd()
@@ -127,7 +158,7 @@ void ConversationCache::restore() {
 					messages.push_back(message);
 				}
 				_session->data().applyDialogs(nullptr, messages, data.vdialogs().v);
-				restoreListMetadata();
+				restoreListMetadata(metadata);
 				_restoredCount = _restoredDialogs.size();
 				_hasDialogsSnapshot = true;
 			}
@@ -135,6 +166,9 @@ void ConversationCache::restore() {
 	}
 	_restoring = false;
 	_ready = true;
+	if (legacy && !bytes.isEmpty()) {
+		scheduleDialogsSave();
+	}
 	const auto preload = [&](not_null<Dialogs::MainList*> list) {
 		for (const auto row : list->indexed()->all()) {
 			preloadUserpic(row->history());
@@ -147,7 +181,7 @@ void ConversationCache::restore() {
 	_session->data().chatListEntryRefreshes(
 	) | rpl::on_next([=](const Data::Session::ChatListEntryRefresh &event) {
 		preloadUserpic(event.key.history());
-		scheduleSave();
+		scheduleDialogsSave();
 	}, _lifetime);
 	_session->changes().peerUpdates(
 		Data::PeerUpdate::Flag::Photo | Data::PeerUpdate::Flag::MonoforumLink
@@ -156,18 +190,22 @@ void ConversationCache::restore() {
 		if (const auto linked = update.peer->broadcastMonoforum()) {
 			preloadUserpic(_session->data().historyLoaded(linked));
 		}
-		scheduleSave();
+		scheduleDialogsSave();
 	}, _lifetime);
+	using Flag = Data::HistoryUpdate::Flag;
 	_session->changes().historyUpdates(
-		Data::HistoryUpdate::Flag::Folder
+		Flag::Folder | Flag::IsPinned | Flag::UnreadView | Flag::OutboxRead
+		| Flag::UnreadMentions | Flag::UnreadReactions | Flag::UnreadPollVotes
 	) | rpl::on_next([=](const Data::HistoryUpdate &update) {
-		preloadUserpic(update.history);
-		scheduleSave();
+		if (update.flags & Flag::Folder) {
+			preloadUserpic(update.history);
+		}
+		scheduleDialogsSave();
 	}, _lifetime);
 	_session->data().chatsFilters().changed(
-	) | rpl::on_next([=] { scheduleSave(); }, _lifetime);
+	) | rpl::on_next([=] { scheduleDialogsSave(); }, _lifetime);
 
-	_database->get({ 1, 0 }, onMain<QByteArray>(_session, [=](QByteArray bytes) {
+	const auto indexed = onMain<QByteArray>(_session, [=](QByteArray bytes) {
 		QDataStream stream(bytes);
 		if (!bytes.isEmpty() && readHeader(stream, _session->userId())) {
 			auto widgetPeers = base::flat_map<uint64, base::flat_set<PeerId>>();
@@ -226,11 +264,14 @@ void ConversationCache::restore() {
 		for (auto &done : base::take(_afterIndex)) {
 			done();
 		}
-	}));
+	});
+	_database.with([indexed](Database &db) {
+		indexed(CacheStorage::read(db, CacheStorage::kIndex));
+	});
 }
 
-void ConversationCache::restoreListMetadata() {
-	auto stream = QDataStream(_session->local().readPref<QByteArray>(kListMetadataPref));
+void ConversationCache::restoreListMetadata(const QByteArray &bytes) {
+	auto stream = QDataStream(bytes);
 	if (!readHeader(stream, _session->userId())) {
 		return;
 	}
@@ -252,9 +293,30 @@ void ConversationCache::restoreListMetadata() {
 	}
 }
 
+bool ConversationCache::hasVisibleWindow() const {
+	return ranges::any_of(_session->windows(), [](const auto window) {
+		const auto widget = window->widget();
+		return widget->isVisible() && !widget->isMinimized();
+	});
+}
+
 void ConversationCache::scheduleSave() {
 	if (_enabled && _ready && !_restoring && !_saveTimer.isActive()) {
-		_saveTimer.callOnce(1000);
+		_saveTimer.callOnce(hasVisibleWindow()
+			? kForegroundSaveDelay
+			: kBackgroundSaveDelay);
+	}
+}
+
+void ConversationCache::scheduleDialogsSave() {
+	if (!_enabled || !_ready || _restoring) {
+		return;
+	}
+	_dialogsDirty = true;
+	if (!_dialogsTimer.isActive()) {
+		_dialogsTimer.callOnce(hasVisibleWindow()
+			? kForegroundDialogsSaveDelay
+			: kBackgroundDialogsSaveDelay);
 	}
 }
 
@@ -269,20 +331,27 @@ void ConversationCache::preloadUserpic(History *history) {
 }
 
 void ConversationCache::flush() {
+	saveDialogs();
+	saveChanges();
+}
+
+void ConversationCache::saveChanges() {
 	_saveTimer.cancel();
 	if (!_enabled || !_ready || _restoring || _storageClearing) {
 		return;
 	}
-	saveDialogs();
 	saveHistories();
 	saveIndex();
 }
 
 void ConversationCache::saveDialogs() {
+	_dialogsTimer.cancel();
 	const auto &filters = _session->data().chatsFilters();
-	if (!filters.loaded()) {
+	if (!_dialogsDirty || !_enabled || !_ready || _restoring
+		|| _storageClearing || !filters.loaded()) {
 		return;
 	}
+	_dialogsDirty = false;
 	auto peers = base::flat_set<PeerId>();
 	auto dialogs = QVector<MTPDialog>();
 	auto messages = QVector<MTPMessage>();
@@ -364,9 +433,19 @@ void ConversationCache::saveDialogs() {
 			MTP_vector<MTPChat>(), MTP_vector<MTPUser>())))
 		<< encode(MTPmessages_DialogFilters(MTP_messages_dialogFilters(
 			MTP_flags(filters.tagsEnabled() ? Flag::f_tags_enabled : Flag()),
-			MTP_vector<MTPDialogFilter>(filterList))));
-	_session->local().writePref<QByteArray>(kSnapshotPref, std::move(bytes));
-	_session->local().writePref<QByteArray>(kListMetadataPref, std::move(metadata));
+			MTP_vector<MTPDialogFilter>(filterList))))
+		<< metadata;
+	const auto saved = onMain<Error>(_session, [=](Error error) {
+		if (error.type != Error::Type::None) {
+			_dialogsDirty = true;
+			LOG(("Conversation cache: could not save dialogs."));
+			return;
+		}
+		clearLegacyDialogs(_session);
+	});
+	_database.with([bytes = std::move(bytes), saved](Database &db) mutable {
+		saved(CacheStorage::write(db, CacheStorage::kDialogs, std::move(bytes)));
+	});
 }
 
 void ConversationCache::dialogReceived(const MTPDdialog &dialog) {
@@ -378,7 +457,7 @@ void ConversationCache::dialogReceived(const MTPDdialog &dialog) {
 	const auto last = history->lastServerMessage();
 	_dialogs[peer] = makeDialog(history, dialog, last ? last->id : MsgId());
 	_restoredDialogs.remove(peer);
-	scheduleSave();
+	scheduleDialogsSave();
 }
 
 void ConversationCache::dialogsDone(Data::Folder *folder) {
@@ -395,7 +474,7 @@ void ConversationCache::dialogsDone(Data::Folder *folder) {
 		_dialogs.remove(peer);
 		historyCleared(peer);
 	}
-	scheduleSave();
+	scheduleDialogsSave();
 }
 
 QByteArray ConversationCache::serializePeers(
@@ -460,7 +539,9 @@ void ConversationCache::saveIndex() {
 			stream << quint64(widget) << SerializePeerId(peer);
 		}
 	}
-	_database->put({ 1, 0 }, std::move(bytes));
+	_database.with([bytes = std::move(bytes)](Database &db) mutable {
+		(void)CacheStorage::write(db, CacheStorage::kIndex, std::move(bytes));
+	});
 }
 
 void ConversationCache::clear() {
@@ -469,49 +550,36 @@ void ConversationCache::clear() {
 	_preloadQueries.clear();
 	_preloadedHistories.clear();
 	disable();
-	_session->local().clearPref(kSnapshotPref);
-	_session->local().clearPref(kListMetadataPref);
-	_database->clear();
+	clearLegacyDialogs(_session);
+	_database.with([](Database &db) { db.clear(nullptr); });
 }
 
 void ConversationCache::storageStats(Fn<void(StorageStats)> done) {
 	withIndex([=] {
 		flush();
-		const auto keys = std::vector<HistoryCacheKey>(
-			_historyKeys.begin(), _historyKeys.end());
-		auto storageKeys = std::vector<Storage::Cache::Key>();
-		storageKeys.push_back({ 1, 0 });
-		for (const auto key : keys) {
-			storageKeys.push_back(storageKey(key));
+		auto keys = std::map<Storage::Cache::Key, PeerId>();
+		for (const auto key : _historyKeys) {
+			keys.emplace(storageKey(key), key.peer);
 		}
-		_database->putIfEmpty({ 0, 1 }, QByteArray(1, '\0'));
-		const auto ready = crl::guard(_session, [=](std::vector<int> sizes) {
-			if (sizes.size() != keys.size() + 1) {
-				done({ .error = { Storage::Cache::Error::Type::IO, {} } });
-				return;
+		const auto ready = onMain<StorageStats>(_session, std::move(done));
+		_database.with([keys = std::move(keys), ready](Database &db) {
+			auto targets = std::vector{ CacheStorage::kIndex, CacheStorage::kDialogs };
+			for (const auto &[key, peer] : keys) {
+				targets.push_back(key);
 			}
 			auto result = StorageStats();
-			result.bytes = _session->local().readPref<QByteArray>(kSnapshotPref).size();
-			result.bytes += _session->local().readPref<QByteArray>(kListMetadataPref).size();
-			for (const auto size : sizes) {
+			for (const auto &[key, size] : CacheStorage::sizes(db, targets)) {
 				result.bytes += size;
-			}
-			for (auto i = 0; i != int(keys.size()); ++i) {
-				if (!sizes[i + 1]) {
+				const auto i = keys.find(key);
+				if (i == end(keys)) {
 					continue;
 				}
-				auto &usage = result.chats[keys[i].peer];
-				usage.first += sizes[i + 1];
+				auto &usage = result.chats[i->second];
+				usage.first += size;
 				++usage.second;
 				++result.count;
 			}
-			done(std::move(result));
-		});
-		_database->getWithSizes({ 0, 1 }, std::move(storageKeys), [=](
-				QByteArray &&, std::vector<int> &&sizes) {
-			crl::on_main([ready, sizes = std::move(sizes)]() mutable {
-				ready(std::move(sizes));
-			});
+			ready(std::move(result));
 		});
 	});
 }
@@ -525,6 +593,7 @@ void ConversationCache::clearStorage(
 	withIndex([=] {
 		_storageClearing = true;
 		_saveTimer.cancel();
+		_dialogsTimer.cancel();
 		for (auto i = _pendingConfirmedMessages.begin(); i != _pendingConfirmedMessages.end();) {
 			i = !peer || i->peer == peer ? _pendingConfirmedMessages.erase(i) : std::next(i);
 		}
@@ -564,43 +633,44 @@ void ConversationCache::clearStorage(
 				pending.cancelled();
 			}
 		}
-		if (_enabled) {
-			_session->local().clearPref(kSnapshotPref);
-			saveDialogs();
-		}
-		const auto finish = [=](Storage::Cache::Error error) {
+		clearLegacyDialogs(_session);
+		struct Cleanup {
+			Error error;
+			std::vector<HistoryCacheKey> failed;
+		};
+		const auto finish = onMain<Cleanup>(_session, [=](Cleanup result) {
 			_storageClearing = false;
-			if (error.type == Storage::Cache::Error::Type::None) {
+			for (const auto key : result.failed) {
+				_historyKeys.emplace(key);
+			}
+			if (result.error.type == Error::Type::None) {
 				forgetWidgetPeer(peer);
 			}
 			_indexDirty = true;
+			_dialogsDirty = true;
 			if (_enabled) {
 				flush();
 			}
-			done(error);
-		};
-		if (!_enabled) {
-			_database->clear(onMain<Storage::Cache::Error>(_session, finish));
+			done(result.error);
+		});
+		if (!_enabled || !peer) {
+			_database.with([finish](Database &db) {
+				db.clear([=](Error error) { finish({ error }); });
+			});
 			return;
 		}
-		if (keys.empty()) {
-			finish({});
-			return;
-		}
-		const auto remaining = std::make_shared<int>(keys.size());
-		const auto result = std::make_shared<Storage::Cache::Error>();
-		for (const auto key : keys) {
-			_database->remove(storageKey(key), onMain<Storage::Cache::Error>(
-				_session, [=](Storage::Cache::Error error) {
-				if (error.type != Storage::Cache::Error::Type::None) {
-					*result = error;
-					_historyKeys.emplace(key);
+		_database.with([keys = std::move(keys), finish](Database &db) {
+			auto result = Cleanup();
+			db.remove(CacheStorage::kDialogs, [&](Error error) { result.error = error; });
+			for (const auto key : keys) {
+				const auto error = CacheStorage::removeHistory(db, storageKey(key));
+				if (error.type != Error::Type::None) {
+					result.error = error;
+					result.failed.push_back(key);
 				}
-				if (--*remaining == 0) {
-					finish(*result);
-				}
-			}));
-		}
+			}
+			finish(std::move(result));
+		});
 	});
 }
 
@@ -610,6 +680,7 @@ void ConversationCache::disable() {
 	_enabled = false;
 	_pendingConfirmedMessages.clear();
 	_saveTimer.cancel();
+	_dialogsTimer.cancel();
 	_lifetime.destroy();
 	_memoryTimer.cancel();
 	// 停用时释放删除等待；退出中的会话销毁后不再执行调用方逻辑。

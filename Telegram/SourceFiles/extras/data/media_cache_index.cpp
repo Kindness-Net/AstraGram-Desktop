@@ -2,8 +2,15 @@
 
 #include "storage/cache/storage_cache_binlog_reader.h"
 #include "storage/storage_encrypted_file.h"
+#include <QtCore/QFile>
+#include <QtCore/QtEndian>
 
 namespace Extras {
+namespace {
+
+constexpr auto kMaxIndexFileBytes = int64(64 * 1024 * 1024);
+
+} // namespace
 
 MediaCacheIndexResult readMediaCacheIndex(
 		const QString &path,
@@ -55,6 +62,61 @@ MediaCacheIndexResult readMediaCacheIndex(
 		result.entries.push_back({ entryKey, tag });
 	}
 	return result;
+}
+
+std::optional<QByteArray> readMediaCacheIndexFile(
+		const QString &path,
+		const Storage::EncryptionKey &key) {
+	auto file = Storage::File();
+	if (file.open(path, Storage::File::Mode::Read, key)
+		!= Storage::File::Result::Success) {
+		return std::nullopt;
+	}
+	const auto size = file.size();
+	constexpr auto kHeaderSize = int64(sizeof(quint32));
+	constexpr auto kBlockSize = int64(Storage::CtrState::kBlockSize);
+	if (size < kHeaderSize || size > kMaxIndexFileBytes || size % kBlockSize != 0) {
+		return std::nullopt;
+	}
+	auto raw = QByteArray(int(size), Qt::Uninitialized);
+	if (file.read(bytes::make_span(raw.data(), raw.size())) != size) {
+		return std::nullopt;
+	}
+	const auto payloadSize = int64(qFromBigEndian<quint32>(raw.constData()));
+	const auto contentSize = kHeaderSize + payloadSize;
+	if (contentSize > size || size - contentSize >= kBlockSize) {
+		return std::nullopt;
+	}
+	return raw.mid(int(kHeaderSize), int(payloadSize));
+}
+
+bool writeMediaCacheIndexFile(
+		const QString &path,
+		const Storage::EncryptionKey &key,
+		const QByteArray &payload) {
+	constexpr auto kHeaderSize = int64(sizeof(quint32));
+	if (payload.size() > kMaxIndexFileBytes - kHeaderSize) {
+		return false;
+	}
+	auto raw = QByteArray(int(kHeaderSize) + payload.size(), Qt::Uninitialized);
+	qToBigEndian(quint32(payload.size()), raw.data());
+	if (!payload.isEmpty()) {
+		memcpy(raw.data() + kHeaderSize, payload.constData(), size_t(payload.size()));
+	}
+	const auto tempPath = path + u".tmp"_q;
+	auto file = Storage::File();
+	if (file.open(tempPath, Storage::File::Mode::Write, key)
+		!= Storage::File::Result::Success) {
+		return false;
+	}
+	const auto ok = file.writeWithPadding(bytes::make_span(raw.data(), raw.size()))
+		&& file.flush();
+	file.close();
+	if (!ok || !Storage::File::Move(tempPath, path)) {
+		QFile::remove(tempPath);
+		return false;
+	}
+	return true;
 }
 
 } // namespace Extras

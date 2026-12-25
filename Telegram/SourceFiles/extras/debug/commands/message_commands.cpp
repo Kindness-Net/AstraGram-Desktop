@@ -771,7 +771,7 @@ using json = nlohmann::json;
 		int64 idValue) {
 	const auto id = PeerId(BareId(idValue));
 	if (peerIsSecretChat(id)) {
-		const auto dialog = session->secretChats().dialog(int(id.to<SecretChatId>().bare));
+		const auto dialog = session->secretChats().dialog(Extras::SecretChats::chatIdFromPeerId(id));
 		return dialog ? dialog->peer().get() : nullptr;
 	}
 	return ResolvePeer(session, idValue);
@@ -941,7 +941,7 @@ using json = nlohmann::json;
 	}
 	const auto thread = peer->isSecretChat()
 		? static_cast<Data::Thread*>(session->secretChats().dialog(
-			int(peer->id.to<SecretChatId>().bare)))
+			Extras::SecretChats::chatIdFromPeerId(peer->id)))
 		: static_cast<Data::Thread*>(session->data().history(peer).get());
 	if (!thread) {
 		return Result::Err(u"chat not found"_q);

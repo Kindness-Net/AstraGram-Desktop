@@ -586,10 +586,16 @@ void PlaybackControls::paintEvent(QPaintEvent *e) {
 		_childrenHidden = false;
 	}
 	auto hq = PainterHighQualityEnabler(p);
+	const auto inner = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
 	p.setOpacity(_st.bgOpacity);
 	p.setPen(Qt::NoPen);
 	p.setBrush(_st.bg);
-	p.drawRoundedRect(rect(), _st.radius, _st.radius);
+	p.drawRoundedRect(inner, _st.radius, _st.radius);
+	// 浅色主题在亮色视频上需要细描边兜底，避免控制条边缘融入画面。
+	p.setOpacity(0.14);
+	p.setBrush(Qt::NoBrush);
+	p.setPen(QPen(st::windowFg->c, 1.));
+	p.drawRoundedRect(inner, _st.radius, _st.radius);
 }
 
 void PlaybackControls::mousePressEvent(QMouseEvent *e) {

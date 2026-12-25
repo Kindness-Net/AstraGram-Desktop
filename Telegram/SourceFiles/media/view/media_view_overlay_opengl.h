@@ -168,7 +168,9 @@ private:
 
 	static constexpr auto kStoriesSiblingPartsCount = 4;
 	Ui::GL::Image _storiesSiblingParts[kStoriesSiblingPartsCount];
-	Ui::GL::Image _backdropImage;
+	Ui::GL::Textures<1> _backdropTexture;
+	qint64 _backdropKey = 0;
+	QSize _backdropSize;
 
 	static constexpr auto kControlsCount = 11;
 	[[nodiscard]] Control controlMeta(Over control) const;
@@ -178,6 +180,7 @@ private:
 
 	bool _shadowTopFlip = false;
 	bool _shadowsForStories = false;
+	bool _shadowsForLightbox = false;
 	bool _blendingEnabled = false;
 
 	rpl::lifetime _storiesLifetime;

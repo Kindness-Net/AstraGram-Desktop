@@ -241,13 +241,13 @@ void ConversationCache::updateCachedMessages(
 			// 正在加载的历史按回调顺序合并更新，避免旧快照覆盖新状态。
 			loadHistory(key, [=](HistoryEntry &entry) {
 				for (auto &[id, message] : entry.messages) {
-					if (update(message)) entry.dirty = true;
+					if (update(message)) entry.markChanged(id);
 				}
 				if (entry.dirty) scheduleSave();
 			});
 		}
 		for (auto &[id, message] : _lastMessages) {
-			if ((!peer || id == peer) && update(message)) scheduleSave();
+			if ((!peer || id == peer) && update(message)) scheduleDialogsSave();
 		}
 	});
 }

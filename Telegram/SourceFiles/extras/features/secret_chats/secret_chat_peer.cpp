@@ -23,7 +23,7 @@ not_null<UserData*> Peer::user() const {
 }
 
 int Peer::chatId() const {
-	return int(id.to<SecretChatId>().bare);
+	return chatIdFromPeerId(id);
 }
 
 bool Peer::canSend() const {

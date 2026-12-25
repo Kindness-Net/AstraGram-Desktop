@@ -18,9 +18,14 @@
 
 #include <QtCore/QAbstractNativeEventFilter>
 #include <QtCore/QCoreApplication>
+#include <QtGui/QBackingStore>
 #include <QtGui/QScreen>
 #include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
+
+#include <cmath>
+#include <cstring>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #include <Windows.h>
@@ -61,49 +66,74 @@ void refreshFullScreenTaskbar(HWND handle) {
 		&& cloaked) {
 		return;
 	}
-	// 窗口内模式保持系统全屏窗口，切入或退出视觉全屏时刷新任务栏层级。
-	constexpr auto kHideFlags = UINT(SWP_HIDEWINDOW
+	// 1 像素往返位置变化触发 Shell 重新评估全屏任务栏，避免隐藏再显示造成闪帧。
+	auto rect = RECT();
+	if (!GetWindowRect(handle, &rect)) {
+		return;
+	}
+	constexpr auto kFlags = SWP_NOSIZE
+		| SWP_NOZORDER
 		| SWP_NOACTIVATE
-		| SWP_NOMOVE
-		| SWP_NOREPOSITION
-		| SWP_NOSIZE
-		| SWP_NOZORDER);
-	SetWindowPos(handle, nullptr, 0, 0, 0, 0, kHideFlags);
-	ShowWindow(handle, SW_SHOW);
+		| SWP_NOOWNERZORDER;
+	SetWindowPos(handle, nullptr, rect.left + 1, rect.top, 0, 0, kFlags);
+	SetWindowPos(handle, nullptr, rect.left, rect.top, 0, 0, kFlags);
 }
 
-// 保留查看器的全屏合成余量，激活期间宿主保持激活外观。
+// 保留查看器的全屏合成余量，窗口内时同步跟随宿主移动，激活期间宿主保持激活外观。
 class ViewerWindowFilter final : public QAbstractNativeEventFilter {
 public:
-	ViewerWindowFilter(not_null<QWidget*> viewer, not_null<QWidget*> host)
+	ViewerWindowFilter(
+		not_null<QWidget*> viewer,
+		not_null<QWidget*> host,
+		Fn<bool()> fullScreenMode,
+		Fn<void()> syncHost,
+		Fn<void()> activated)
 	: _viewer(viewer)
-	, _host(host.get()) {
+	, _host(host.get())
+	, _fullScreenMode(std::move(fullScreenMode))
+	, _syncHost(std::move(syncHost))
+	, _activated(std::move(activated)) {
 	}
 
 	bool nativeEventFilter(
 			const QByteArray &eventType,
 			void *message,
 			native_event_filter_result *result) override {
+		if (eventType != "windows_generic_MSG" || !_host) {
+			return false;
+		}
 		const auto msg = static_cast<MSG*>(message);
-		if ((msg->message != WM_NCACTIVATE
-				&& msg->message != WM_ACTIVATE
-				&& msg->message != WM_WINDOWPOSCHANGING)
-			|| eventType != "windows_generic_MSG"
-			|| !_host
-			|| msg->hwnd != reinterpret_cast<HWND>(_viewer->winId())) {
+		const auto host = reinterpret_cast<HWND>(_host->internalWinId());
+		if (host && msg->hwnd == host) {
+			if ((msg->message == WM_WINDOWPOSCHANGED
+					|| msg->message == WM_EXITSIZEMOVE)
+				&& !_fullScreenMode()
+				&& _viewer->isVisible()) {
+				_syncHost();
+			}
 			return false;
 		}
-		if (msg->message == WM_WINDOWPOSCHANGING && _viewer->isFullScreen()) {
-			preserveFullScreenBorder(reinterpret_cast<WINDOWPOS*>(msg->lParam));
+		const auto viewer = reinterpret_cast<HWND>(_viewer->internalWinId());
+		if (!viewer || msg->hwnd != viewer) {
 			return false;
 		}
-		const auto host = reinterpret_cast<HWND>(_host->winId());
+		if (msg->message == WM_WINDOWPOSCHANGING) {
+			if (_fullScreenMode()) {
+				preserveFullScreenBorder(
+					reinterpret_cast<WINDOWPOS*>(msg->lParam));
+			}
+			return false;
+		}
 		if (msg->message == WM_NCACTIVATE) {
-			if (msg->wParam) {
+			if (msg->wParam && host) {
 				SendMessage(host, WM_NCACTIVATE, TRUE, 0);
+				if (_activated) {
+					_activated();
+				}
 			}
 		} else if (msg->message == WM_ACTIVATE
 			&& LOWORD(msg->wParam) == WA_INACTIVE
+			&& host
 			&& reinterpret_cast<HWND>(msg->lParam) != host) {
 			// 激活转给宿主时由系统重新激活宿主，转给其他窗口时宿主随查看器失活。
 			SendMessage(host, WM_NCACTIVATE, FALSE, 0);
@@ -144,9 +174,75 @@ private:
 
 	const not_null<QWidget*> _viewer;
 	const QPointer<QWidget> _host;
+	Fn<bool()> _fullScreenMode;
+	Fn<void()> _syncHost;
+	Fn<void()> _activated;
 
 };
 #endif // Q_OS_WIN
+
+QImage grabHostDownscaled(not_null<QWidget*> widget, QSize target) {
+	auto downscaled = QImage();
+	// 优先直接采样主窗口现有后备缓冲，跳过整棵控件树重绘与 CPU 放大。
+	if (const auto backing = widget->backingStore()) {
+		if (const auto device = backing->paintDevice();
+			device && device->devType() == QInternal::Image) {
+			const auto surface = static_cast<const QImage*>(device);
+			const auto ratio = surface->devicePixelRatio();
+			const auto expected = QSize(
+				int(std::lround(widget->width() * ratio)),
+				int(std::lround(widget->height() * ratio)));
+			if (!surface->isNull()
+				&& expected.width() > 0
+				&& expected.height() > 0
+				&& surface->width() >= expected.width()
+				&& surface->height() >= expected.height()) {
+				const auto view = (surface->size() == expected)
+					? *surface
+					: QImage(
+						surface->constBits(),
+						expected.width(),
+						expected.height(),
+						surface->bytesPerLine(),
+						surface->format());
+				downscaled = view.scaled(
+					target,
+					Qt::IgnoreAspectRatio,
+					Qt::SmoothTransformation);
+			}
+		}
+	}
+	if (downscaled.isNull()) {
+		const auto full = Ui::GrabWidgetToImage(widget, QRect(), Qt::transparent);
+		downscaled = full.scaled(
+			target,
+			Qt::IgnoreAspectRatio,
+			Qt::SmoothTransformation);
+	}
+	if (downscaled.format() != QImage::Format_ARGB32_Premultiplied) {
+		downscaled = std::move(downscaled).convertToFormat(
+			QImage::Format_ARGB32_Premultiplied);
+	}
+	{
+		auto p = QPainter(&downscaled);
+		p.setCompositionMode(QPainter::CompositionMode_DestinationOver);
+		p.fillRect(downscaled.rect(), st::windowBg);
+	}
+	return downscaled;
+}
+
+QImage grabBackdropFast(not_null<QWidget*> widget) {
+	const auto target = QSize(
+		std::max(1, widget->width() / kBackdropDownscale),
+		std::max(1, widget->height() / kBackdropDownscale));
+	auto downscaled = grabHostDownscaled(widget, target);
+	downscaled = Images::BlurLargeImage(
+		std::move(downscaled),
+		kBackdropBlurRadius);
+	QPainter(&downscaled).fillRect(downscaled.rect(), backdropTint());
+	downscaled.setDevicePixelRatio(1.);
+	return downscaled;
+}
 
 } // namespace
 
@@ -215,7 +311,15 @@ ViewerHost::ViewerHost(
 		reinterpret_cast<HWND>(viewer->winId()),
 		kNonRudeWindowProp,
 		HANDLE(1));
-	_windowFilter = std::make_unique<ViewerWindowFilter>(viewer, host);
+	// 首次显示前建立常驻 DWM 透明玻璃框架，全屏开关不再切换 WS_EX_LAYERED。
+	_backdropBackend = WindowMaterial::Platform::create(_viewer);
+	_backdropBackend->keepTransparentSurface(true);
+	_windowFilter = std::make_unique<ViewerWindowFilter>(
+		viewer,
+		host,
+		[=] { return _fullScreenMode; },
+		[=] { syncToHostWindow(); },
+		[=] { refreshFullScreenBackdrop(); });
 	QCoreApplication::instance()->installNativeEventFilter(
 		_windowFilter.get());
 #endif // Q_OS_WIN
@@ -223,6 +327,11 @@ ViewerHost::ViewerHost(
 	_filter.reset(base::install_event_filter(host, [=](not_null<QEvent*> e) {
 		switch (e->type()) {
 		case QEvent::Move:
+			if (_host && _host->screen() != _viewer->screen()) {
+				updateCorners();
+			}
+			geometryChanged();
+			break;
 		case QEvent::Resize:
 		case QEvent::WindowStateChange:
 			updateCorners();
@@ -248,8 +357,13 @@ ViewerHost::ViewerHost(
 }
 
 ViewerHost::~ViewerHost() {
-	setFullScreenBackdrop(false);
+	if (_backdropBackend) {
+		_backdropBackend->release();
+	}
+	_nativeBackdrop = false;
+	_fullScreenBackdrop = false;
 #ifdef Q_OS_WIN
+	clearWindowMask();
 	if (const auto id = _viewer->internalWinId()) {
 		RemoveProp(reinterpret_cast<HWND>(id), kNonRudeWindowProp);
 	}
@@ -320,17 +434,78 @@ QImage ViewerHost::grabBackdrop() const {
 	if (!_host) {
 		return {};
 	}
-	return prepareBackdrop(grabOpaque(_host));
+	return grabBackdropFast(_host);
+}
+
+QImage ViewerHost::grabFullScreenBackdrop() const {
+	if (!_host) {
+		return {};
+	}
+	const auto targetScreen = screen();
+	if (!targetScreen) {
+		return {};
+	}
+	const auto screenGeo = targetScreen->geometry();
+	if (screenGeo.isEmpty()) {
+		return {};
+	}
+	const auto grabbed = targetScreen->grabWindow(
+		0,
+		0,
+		0,
+		screenGeo.width(),
+		screenGeo.height()).toImage();
+	if (grabbed.isNull()) {
+		return {};
+	}
+	const auto target = QSize(
+		std::max(1, screenGeo.width() / kBackdropDownscale),
+		std::max(1, screenGeo.height() / kBackdropDownscale));
+	auto downscaled = grabbed.scaled(
+		target,
+		Qt::IgnoreAspectRatio,
+		Qt::SmoothTransformation);
+	if (downscaled.format() != QImage::Format_ARGB32_Premultiplied) {
+		downscaled = std::move(downscaled).convertToFormat(
+			QImage::Format_ARGB32_Premultiplied);
+	}
+	// 屏幕截图中宿主区域被查看器盖住，先替换为宿主原图再整体模糊，消除边界接缝。
+	const auto hostGeo = _host->geometry().translated(-screenGeo.topLeft());
+	const auto scaleX = double(target.width()) / screenGeo.width();
+	const auto scaleY = double(target.height()) / screenGeo.height();
+	const auto hostTarget = QRect(
+		int(std::lround(hostGeo.x() * scaleX)),
+		int(std::lround(hostGeo.y() * scaleY)),
+		std::max(1, int(std::lround(hostGeo.width() * scaleX))),
+		std::max(1, int(std::lround(hostGeo.height() * scaleY))));
+	if (const auto hostRaw = grabHostDownscaled(_host, hostTarget.size());
+		!hostRaw.isNull()) {
+		auto p = QPainter(&downscaled);
+		p.setCompositionMode(QPainter::CompositionMode_Source);
+		p.drawImage(hostTarget, hostRaw);
+	}
+	downscaled = Images::BlurLargeImage(
+		std::move(downscaled),
+		kBackdropBlurRadius);
+	QPainter(&downscaled).fillRect(downscaled.rect(), backdropTint());
+	downscaled.setDevicePixelRatio(1.);
+	return downscaled;
 }
 
 void ViewerHost::setFullScreenBackdrop(bool enabled) {
 	_fullScreenBackdrop = enabled;
-	const auto mode = enabled
-		? ExtrasSettings::getInstance().windowMaterial()
-		: ::WindowMaterial::Off;
+	const auto configured = ExtrasSettings::getInstance().windowMaterial();
+	// 窗口内查看器本身带磨砂背景，展开全屏时未开启全局材质也沿用亚克力模糊。
+	const auto mode = !enabled
+		? ::WindowMaterial::Off
+		: (configured == ::WindowMaterial::Off)
+		? ::WindowMaterial::Acrylic
+		: configured;
 	if (mode == ::WindowMaterial::Off) {
 		if (_backdropBackend) {
-			_backdropBackend->release();
+			[[maybe_unused]] const auto applied = _backdropBackend->apply(
+				::WindowMaterial::Off,
+				true);
 		}
 		_nativeBackdrop = false;
 		_viewer->setProperty("ExtrasWindowMaterialEffectiveMode", int(mode));
@@ -339,18 +514,34 @@ void ViewerHost::setFullScreenBackdrop(bool enabled) {
 	}
 	if (!_backdropBackend) {
 		_backdropBackend = WindowMaterial::Platform::create(_viewer);
+		_backdropBackend->keepTransparentSurface(true);
 	}
 	_nativeBackdrop = _backdropBackend->apply(mode, true);
 	if (!_nativeBackdrop) {
-		_backdropBackend->release();
+		[[maybe_unused]] const auto applied = _backdropBackend->apply(
+			::WindowMaterial::Off,
+			true);
 	}
 	_viewer->setProperty("ExtrasWindowMaterialEffectiveMode", int(
 		_nativeBackdrop ? mode : ::WindowMaterial::Off));
 	_viewer->setProperty("ExtrasWindowMaterialActive", _nativeBackdrop);
+	if (_nativeBackdrop) {
+		refreshFullScreenBackdrop();
+	}
 }
 
-void ViewerHost::setFullScreenState(bool fullscreen) {
-	if (_fullScreenTaskbar == fullscreen) {
+void ViewerHost::refreshFullScreenBackdrop() {
+	if (!_nativeBackdrop || !_backdropBackend || _refreshingBackdrop) {
+		return;
+	}
+	_refreshingBackdrop = true;
+	_backdropBackend->activatePopupBackdrop();
+	_refreshingBackdrop = false;
+}
+
+void ViewerHost::setFullScreenState(bool fullscreen, bool refreshNow) {
+	const auto changed = (_fullScreenTaskbar != fullscreen);
+	if (!changed && (!refreshNow || !_taskbarSyncPending)) {
 		return;
 	}
 	_fullScreenTaskbar = fullscreen;
@@ -360,18 +551,338 @@ void ViewerHost::setFullScreenState(bool fullscreen) {
 		return;
 	}
 	const auto handle = reinterpret_cast<HWND>(id);
-	if (fullscreen) {
-		RemoveProp(handle, kNonRudeWindowProp);
-	} else {
-		SetProp(handle, kNonRudeWindowProp, HANDLE(1));
+	if (changed) {
+		if (fullscreen) {
+			RemoveProp(handle, kNonRudeWindowProp);
+		} else {
+			SetProp(handle, kNonRudeWindowProp, HANDLE(1));
+		}
+		_taskbarSyncPending = true;
 	}
-	refreshFullScreenTaskbar(handle);
+	if (refreshNow && _taskbarSyncPending) {
+		_taskbarSyncPending = false;
+		refreshFullScreenTaskbar(handle);
+	}
+#endif // Q_OS_WIN
+}
+
+void ViewerHost::setFullScreenMode(bool fullscreen) {
+	_fullScreenMode = fullscreen;
+}
+
+bool ViewerHost::fullScreenMode() const {
+#ifdef Q_OS_WIN
+	return _fullScreenMode;
+#else // Q_OS_WIN
+	return true;
 #endif // Q_OS_WIN
 }
 
 bool ViewerHost::nativeBackdrop() const {
 	return _nativeBackdrop;
 }
+
+#ifdef Q_OS_WIN
+ViewerHost::ResizeBridge::ResizeBridge(
+	not_null<QWidget*> viewer,
+	not_null<QWidget*> host,
+	const QImage &snapshot) {
+	const auto viewerHandle = reinterpret_cast<HWND>(viewer->internalWinId());
+	const auto hostHandle = reinterpret_cast<HWND>(host->internalWinId());
+	if (!viewerHandle || !hostHandle || snapshot.isNull() || IsIconic(hostHandle)) {
+		return;
+	}
+	auto hostClient = RECT();
+	auto hostOrigin = POINT();
+	if (!GetClientRect(hostHandle, &hostClient)
+		|| !ClientToScreen(hostHandle, &hostOrigin)
+		|| hostClient.right <= 0
+		|| hostClient.bottom <= 0) {
+		return;
+	}
+	const auto width = int(hostClient.right);
+	const auto height = int(hostClient.bottom);
+	auto image = (snapshot.format() == QImage::Format_ARGB32_Premultiplied)
+		? snapshot
+		: snapshot.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+	if (image.width() != width || image.height() != height) {
+		image = image.scaled(
+			width,
+			height,
+			Qt::IgnoreAspectRatio,
+			Qt::SmoothTransformation);
+	}
+	const auto bridge = CreateWindowExW(
+		WS_EX_LAYERED
+			| WS_EX_TOOLWINDOW
+			| WS_EX_NOACTIVATE
+			| WS_EX_TRANSPARENT,
+		L"STATIC",
+		nullptr,
+		WS_POPUP,
+		hostOrigin.x,
+		hostOrigin.y,
+		width,
+		height,
+		hostHandle,
+		nullptr,
+		GetModuleHandleW(nullptr),
+		nullptr);
+	if (!bridge) {
+		return;
+	}
+	const auto screenDc = GetDC(nullptr);
+	const auto memDc = screenDc ? CreateCompatibleDC(screenDc) : nullptr;
+	auto info = BITMAPINFO{};
+	info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	info.bmiHeader.biWidth = width;
+	info.bmiHeader.biHeight = -height;
+	info.bmiHeader.biPlanes = 1;
+	info.bmiHeader.biBitCount = 32;
+	info.bmiHeader.biCompression = BI_RGB;
+	void *bits = nullptr;
+	const auto dib = memDc
+		? CreateDIBSection(memDc, &info, DIB_RGB_COLORS, &bits, nullptr, 0)
+		: nullptr;
+	auto updated = false;
+	if (dib && bits) {
+		const auto dstStride = size_t(width) * 4;
+		auto *dst = static_cast<uchar*>(bits);
+		for (auto y = 0; y != height; ++y) {
+			std::memcpy(
+				dst + size_t(y) * dstStride,
+				image.constScanLine(y),
+				dstStride);
+		}
+		const auto oldBitmap = SelectObject(memDc, dib);
+		auto dstPos = POINT{ hostOrigin.x, hostOrigin.y };
+		auto dstSize = SIZE{ width, height };
+		auto srcPos = POINT{ 0, 0 };
+		auto blend = BLENDFUNCTION{
+			.BlendOp = AC_SRC_OVER,
+			.BlendFlags = 0,
+			.SourceConstantAlpha = 255,
+			.AlphaFormat = AC_SRC_ALPHA,
+		};
+		updated = UpdateLayeredWindow(
+			bridge,
+			screenDc,
+			&dstPos,
+			&dstSize,
+			memDc,
+			&srcPos,
+			0,
+			&blend,
+			ULW_ALPHA) != FALSE;
+		SelectObject(memDc, oldBitmap);
+	}
+	if (dib) {
+		DeleteObject(dib);
+	}
+	if (memDc) {
+		DeleteDC(memDc);
+	}
+	if (screenDc) {
+		ReleaseDC(nullptr, screenDc);
+	}
+	if (!updated) {
+		DestroyWindow(bridge);
+		return;
+	}
+	const auto prev = GetWindow(viewerHandle, GW_HWNDPREV);
+	SetWindowPos(
+		bridge,
+		prev ? prev : HWND_TOP,
+		hostOrigin.x,
+		hostOrigin.y,
+		width,
+		height,
+		SWP_NOACTIVATE | SWP_SHOWWINDOW);
+	// 等桥接层确认上屏后再隐藏查看器，避免原位闪出宿主画面。
+	DwmFlush();
+	auto cloak = BOOL(TRUE);
+	if (SUCCEEDED(DwmSetWindowAttribute(
+			viewerHandle,
+			DWMWA_CLOAK,
+			&cloak,
+			sizeof(cloak)))) {
+		_cloaked = true;
+	}
+	_viewerHandle = viewerHandle;
+	_bridgeHandle = bridge;
+}
+
+ViewerHost::ResizeBridge::ResizeBridge(ResizeBridge &&other) noexcept
+: _viewerHandle(std::exchange(other._viewerHandle, nullptr))
+, _bridgeHandle(std::exchange(other._bridgeHandle, nullptr))
+, _cloaked(std::exchange(other._cloaked, false)) {
+}
+
+ViewerHost::ResizeBridge &ViewerHost::ResizeBridge::operator=(
+		ResizeBridge &&other) noexcept {
+	if (this != &other) {
+		finish();
+		_viewerHandle = std::exchange(other._viewerHandle, nullptr);
+		_bridgeHandle = std::exchange(other._bridgeHandle, nullptr);
+		_cloaked = std::exchange(other._cloaked, false);
+	}
+	return *this;
+}
+
+ViewerHost::ResizeBridge::~ResizeBridge() {
+	finish();
+}
+
+void ViewerHost::ResizeBridge::finish() {
+	if (!_viewerHandle && !_bridgeHandle) {
+		return;
+	}
+	const auto viewer = reinterpret_cast<HWND>(
+		std::exchange(_viewerHandle, nullptr));
+	const auto bridge = reinterpret_cast<HWND>(
+		std::exchange(_bridgeHandle, nullptr));
+	const auto cloaked = std::exchange(_cloaked, false);
+	if (cloaked && viewer) {
+		// 等新尺寸交换链完成 GPU 渲染并被 DWM 采纳后再显现，避免旧交换链错位闪烁。
+		DwmFlush();
+		DwmFlush();
+		auto uncloak = BOOL(FALSE);
+		DwmSetWindowAttribute(
+			viewer,
+			DWMWA_CLOAK,
+			&uncloak,
+			sizeof(uncloak));
+		if (bridge) {
+			// 等查看器解除隐藏并合成上屏后再销毁桥接层，避免瞬间漏出宿主画面。
+			DwmFlush();
+		}
+	}
+	if (bridge) {
+		DestroyWindow(bridge);
+	}
+}
+
+ViewerHost::ResizeBridge ViewerHost::createResizeBridge(
+		const QImage &snapshot) const {
+	if (!_host) {
+		return {};
+	}
+	return ResizeBridge(_viewer, _host, snapshot);
+}
+
+bool ViewerHost::syncToHostWindow() const {
+	if (!_host || _fullScreenMode) {
+		return false;
+	}
+	const auto hostHandle = reinterpret_cast<HWND>(_host->internalWinId());
+	const auto viewerHandle = reinterpret_cast<HWND>(_viewer->internalWinId());
+	if (!hostHandle || !viewerHandle || IsIconic(hostHandle)) {
+		return false;
+	}
+	auto hostClient = RECT();
+	auto hostOrigin = POINT();
+	auto viewerRect = RECT();
+	if (!GetClientRect(hostHandle, &hostClient)
+		|| !ClientToScreen(hostHandle, &hostOrigin)
+		|| hostClient.right <= 0
+		|| hostClient.bottom <= 0
+		|| !GetWindowRect(viewerHandle, &viewerRect)) {
+		return false;
+	}
+	const auto width = int(hostClient.right);
+	const auto height = int(hostClient.bottom);
+	const auto viewerWidth = int(viewerRect.right - viewerRect.left);
+	const auto viewerHeight = int(viewerRect.bottom - viewerRect.top);
+	if (int(viewerRect.left) == int(hostOrigin.x)
+		&& int(viewerRect.top) == int(hostOrigin.y)
+		&& viewerWidth == width
+		&& viewerHeight == height) {
+		return false;
+	}
+	auto flags = UINT(
+		SWP_NOZORDER
+		| SWP_NOACTIVATE
+		| SWP_NOOWNERZORDER);
+	if (viewerWidth == width && viewerHeight == height) {
+		flags |= SWP_NOSIZE;
+	} else {
+		// 尺寸变化时丢弃旧位图，避免缩放瞬间把旧画面错位贴到新尺寸左上角。
+		flags |= SWP_NOCOPYBITS;
+	}
+	const auto moved = SetWindowPos(
+		viewerHandle,
+		nullptr,
+		int(hostOrigin.x),
+		int(hostOrigin.y),
+		width,
+		height,
+		flags) != FALSE;
+	if (moved) {
+		_taskbarSyncPending = false;
+	}
+	return moved;
+}
+
+bool ViewerHost::expandToScreen() const {
+	if (!_host || !_fullScreenMode) {
+		return false;
+	}
+	const auto hostHandle = reinterpret_cast<HWND>(_host->internalWinId());
+	const auto viewerHandle = reinterpret_cast<HWND>(_viewer->internalWinId());
+	if (!hostHandle || !viewerHandle) {
+		return false;
+	}
+	const auto monitor = MonitorFromWindow(hostHandle, MONITOR_DEFAULTTONEAREST);
+	auto info = MONITORINFO{ .cbSize = sizeof(MONITORINFO) };
+	auto viewerRect = RECT();
+	if (!monitor
+		|| !GetMonitorInfo(monitor, &info)
+		|| !GetWindowRect(viewerHandle, &viewerRect)) {
+		return false;
+	}
+	const auto left = int(info.rcMonitor.left);
+	const auto top = int(info.rcMonitor.top);
+	// 保留 1 像素合成余量，与 preserveFullScreenBorder 一致。
+	const auto width = int(info.rcMonitor.right - info.rcMonitor.left) + 1;
+	const auto height = int(info.rcMonitor.bottom - info.rcMonitor.top);
+	if (int(viewerRect.left) == left
+		&& int(viewerRect.top) == top
+		&& int(viewerRect.right - viewerRect.left) == width
+		&& int(viewerRect.bottom - viewerRect.top) == height) {
+		return true;
+	}
+	constexpr auto kFlags = UINT(
+		SWP_NOZORDER
+		| SWP_NOACTIVATE
+		| SWP_NOOWNERZORDER
+		| SWP_NOCOPYBITS);
+	const auto expanded = SetWindowPos(
+		viewerHandle,
+		nullptr,
+		left,
+		top,
+		width,
+		height,
+		kFlags) != FALSE;
+	if (expanded) {
+		_taskbarSyncPending = false;
+	}
+	return expanded;
+}
+
+void ViewerHost::clearWindowMask() const {
+	const auto viewerHandle = reinterpret_cast<HWND>(_viewer->internalWinId());
+	if (!viewerHandle) {
+		return;
+	}
+	const auto current = CreateRectRgn(0, 0, 0, 0);
+	const auto type = GetWindowRgn(viewerHandle, current);
+	DeleteObject(current);
+	if (type != ERROR) {
+		SetWindowRgn(viewerHandle, nullptr, TRUE);
+	}
+}
+#endif // Q_OS_WIN
 
 bool ViewerHost::hosts(not_null<QWidget*> window) const {
 	return _host == window.get();
@@ -460,7 +971,7 @@ QImage EmbeddedViewerHost::grabBackdrop() const {
 	const auto shown = !_viewer->isHidden();
 	const auto focused = shown && Ui::InFocusChain(_viewer);
 	if (shown) _viewer->hide();
-	auto result = prepareBackdrop(grabOpaque(_window));
+	auto result = grabBackdropFast(_window);
 	if (shown) {
 		_viewer->show();
 		_viewer->raise();

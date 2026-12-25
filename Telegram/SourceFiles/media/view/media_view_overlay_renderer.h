@@ -15,6 +15,14 @@ struct SiblingView;
 
 namespace Media::View {
 
+// 窗口内查看器亮图对比度保护：全宽顶/底渐变暗幕与深色翻页圆钮。
+inline constexpr auto kLightboxTopScrimHeight = 112;
+inline constexpr auto kLightboxBottomScrimHeight = 110;
+
+void PaintLightboxTopScrim(QPainter &p, QRect rect);
+void PaintLightboxBottomScrim(QPainter &p, QRect rect);
+void PaintLightboxNavCircle(QPainter &p, QRect rect, float64 opacity = 1.);
+
 class OverlayWidget::Renderer : public Ui::GL::Renderer {
 public:
 	virtual void paintBackground() = 0;
