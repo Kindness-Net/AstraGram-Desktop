@@ -352,6 +352,12 @@ void BuildAppearance(SectionBuilder &builder, ExtrasSectionBuilder &extras) {
 		.getter = &ExtrasSettings::showDownloadsButtonInHeader,
 		.setter = &ExtrasSettings::setShowDownloadsButtonInHeader,
 	});
+	extras.addSettingToggle({
+		.id = u"extras/disableHolidayEffects"_q,
+		.title = tr::extras_DisableHolidayEffects(),
+		.getter = &ExtrasSettings::disableHolidayEffects,
+		.setter = &ExtrasSettings::setDisableHolidayEffects,
+	});
 
 	const auto controller = builder.controller();
 	builder.addButton({

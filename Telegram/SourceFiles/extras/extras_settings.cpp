@@ -735,6 +735,12 @@ void ExtrasSettings::setShowDownloadsButtonInHeader(bool val) {
 	save();
 }
 
+void ExtrasSettings::setDisableHolidayEffects(bool val) {
+	if (_disableHolidayEffects.current() == val) return;
+	_disableHolidayEffects = val;
+	save();
+}
+
 void ExtrasSettings::setSkippedUpdateVersion(uint64 val) {
 	if (_skippedUpdateVersion.current() == val) return;
 	_skippedUpdateVersion = val;
@@ -1513,6 +1519,7 @@ void to_json(nlohmann::json &j, const ExtrasSettings &s) {
 		{"hidePremiumStatuses", s._hidePremiumStatuses.current()},
 		{"hideProxySettingsIcon", s._hideProxySettingsIcon.current()},
 		{"showDownloadsButtonInHeader", s._showDownloadsButtonInHeader.current()},
+		{"disableHolidayEffects", s._disableHolidayEffects.current()},
 		{"skippedUpdateVersion", s._skippedUpdateVersion.current()},
 		{"showCommunityChannelInvite", s._showCommunityChannelInvite.current()},
 		{"showOnlyAddedEmojisAndStickers", s._showOnlyAddedEmojisAndStickers.current()},
@@ -1677,6 +1684,7 @@ void from_json(const nlohmann::json &j, ExtrasSettings &s) {
 	s._showDownloadsButtonInHeader = j.contains("showDownloadsButtonInHeader")
 		? j.value("showDownloadsButtonInHeader", defaults._showDownloadsButtonInHeader.current())
 		: j.value("showDownloadsButtonInSearch", defaults._showDownloadsButtonInHeader.current());
+	s._disableHolidayEffects = j.value("disableHolidayEffects", defaults._disableHolidayEffects.current());
 	s._skippedUpdateVersion = j.value("skippedUpdateVersion", defaults._skippedUpdateVersion.current());
 	s._showCommunityChannelInvite = j.value("showCommunityChannelInvite", defaults._showCommunityChannelInvite.current());
 	s._showOnlyAddedEmojisAndStickers = j.value("showOnlyAddedEmojisAndStickers", defaults._showOnlyAddedEmojisAndStickers.current());

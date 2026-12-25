@@ -191,6 +191,8 @@ Fields customFields() {
 		&S::hideProxySettingsIcon, &S::setHideProxySettingsIcon);
 	addField(fields, "showDownloadsButtonInHeader", settings,
 		&S::showDownloadsButtonInHeader, &S::setShowDownloadsButtonInHeader);
+	addField(fields, "disableHolidayEffects", settings,
+		&S::disableHolidayEffects, &S::setDisableHolidayEffects);
 	addField(fields, "showOnlyAddedEmojisAndStickers", settings,
 		&S::showOnlyAddedEmojisAndStickers, &S::setShowOnlyAddedEmojisAndStickers);
 	addField(fields, "collapseSimilarChannels", settings,
