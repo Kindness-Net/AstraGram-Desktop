@@ -9,12 +9,17 @@ struct Result {
 	bool ok = false;
 	QString payload;
 	Fn<void()> afterReply;
+	// 非空时由调用方保持串行占位，后台完成后切回主线程回写同一条响应。
+	Fn<void(Fn<void(Result)>)> asyncRun;
 
 	[[nodiscard]] static Result Ok(QString payload = {}, Fn<void()> afterReply = {}) {
-		return { true, std::move(payload), std::move(afterReply) };
+		return { true, std::move(payload), std::move(afterReply), {} };
 	}
 	[[nodiscard]] static Result Err(QString reason) {
-		return { false, std::move(reason), {} };
+		return { false, std::move(reason), {}, {} };
+	}
+	[[nodiscard]] static Result Async(Fn<void(Fn<void(Result)>)> runner) {
+		return { true, {}, {}, std::move(runner) };
 	}
 };
 

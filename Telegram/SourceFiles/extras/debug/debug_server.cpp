@@ -177,21 +177,39 @@ private:
 		if (!weak) {
 			return;
 		}
+		if (result.asyncRun) {
+			const auto command = request ? request->command : QString();
+			auto runner = std::move(result.asyncRun);
+			runner([weak, command](Result finalResult) {
+				crl::on_main([weak, command, finalResult = std::move(finalResult)]() mutable {
+					if (weak) {
+						weak->completeExecution(command, std::move(finalResult), true);
+					}
+				});
+			});
+			return;
+		}
+		completeExecution(request ? request->command : QString(), std::move(result), bool(request));
+	}
+
+	void completeExecution(const QString &command, Result result, bool validRequest) {
 		_executing = false;
 		_afterReply = std::move(result.afterReply);
-		_closing = !request || bool(_afterReply);
+		_closing = !validRequest || bool(_afterReply);
 		if (_socket->state() != QLocalSocket::ConnectedState) {
 			finish();
 			return;
 		}
 		_idle.start();
-		if (_socket->write(reply(request ? request->command : QString(), result)) < 0) {
+		if (_socket->write(reply(command, result)) < 0) {
 			_socket->abort();
 			return;
 		}
 		_socket->flush();
 		if (_closing) {
 			_socket->disconnectFromServer();
+		} else if (_socket->canReadLine()) {
+			QTimer::singleShot(0, this, [this] { consume(); });
 		}
 	}
 

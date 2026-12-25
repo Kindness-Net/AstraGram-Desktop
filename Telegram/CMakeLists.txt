@@ -469,6 +469,8 @@ set(extras_files
         extras/debug/debug_login.h
         extras/debug/debug_server.cpp
         extras/debug/debug_server.h
+        extras/debug/window_capture_win.cpp
+        extras/debug/window_capture_win.h
         extras/debug/window_focus.cpp
         extras/debug/window_focus.h
         extras/debug/commands/commands_internal.h
