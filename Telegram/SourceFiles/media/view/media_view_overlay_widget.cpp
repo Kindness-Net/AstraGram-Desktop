@@ -136,6 +136,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif
 #endif // Q_OS_MACOS
 
+#ifdef Q_OS_WIN
+#include <QtCore/QEventLoop>
+#include <qpa/qwindowsysteminterface.h>
+#endif // Q_OS_WIN
+
 #include <QtWidgets/QApplication>
 #include <QtCore/QBuffer>
 #include <QtGui/QBackingStore>
@@ -1362,6 +1367,7 @@ void OverlayWidget::startFullScreenAnimation(float64 from) {
 		// 扩屏前抓取整屏磨砂快照并合入宿主原图，过渡全程保持连续模糊且无边界接缝。
 		_fullScreenBackdrop = _viewerHost->grabFullScreenBackdrop();
 #ifdef Q_OS_WIN
+		_widget->repaint();
 		const auto snapshot = _body->grab().toImage();
 		auto bridge = _viewerHost->createResizeBridge(snapshot);
 		_fullScreenProgressOverride = from;
@@ -1369,10 +1375,26 @@ void OverlayWidget::startFullScreenAnimation(float64 from) {
 		_viewerHost->setFullScreenState(true, false);
 		_viewerHost->setFullScreenMode(true);
 		updateGeometryToHost();
+		// 把原生 SetWindowPos 产生的几何变更立即送达 Qt，避免按旧坐标绘制首帧。
+		QWindowSystemInterface::flushWindowSystemEvents(
+			QEventLoop::ExcludeUserInputEvents);
 		QCoreApplication::sendPostedEvents();
 		updateBodyGeometry();
+		updateWindowMask();
 		_window->update();
+		_widget->update();
+		_window->repaint();
 		_widget->repaint();
+#ifdef _DEBUG
+		LOG(("MediaViewer: Enter bridge ready win=%1,%2 %3x%4 wrap=%5x%6 body=%7,%8 %9x%10 surface=%11x%12 content=%13,%14 %15x%16.")
+			.arg(_window->geometry().x()).arg(_window->geometry().y())
+			.arg(_window->geometry().width()).arg(_window->geometry().height())
+			.arg(_wrap->widget()->width()).arg(_wrap->widget()->height())
+			.arg(_body->x()).arg(_body->y())
+			.arg(_body->width()).arg(_body->height())
+			.arg(_widget->width()).arg(_widget->height())
+			.arg(_x).arg(_y).arg(_w).arg(_h));
+#endif // _DEBUG
 		bridge.finish();
 		_fullScreenProgressOverride = std::nullopt;
 #else // Q_OS_WIN
@@ -1391,17 +1413,34 @@ void OverlayWidget::startFullScreenAnimation(float64 from) {
 		if (!_fullScreenAnimation.animating()) {
 			if (!_fullscreen) {
 #ifdef Q_OS_WIN
+				_widget->repaint();
 				const auto snapshot = _body->grab().toImage();
 				auto bridge = _viewerHost->createResizeBridge(snapshot);
 				_viewerHost->setFullScreenState(false, false);
 				_viewerHost->setFullScreenMode(false);
 				_fullScreenBackdrop = QImage();
 				const auto shrunk = _viewerHost->syncToHostWindow();
+				// 把缩窗后的几何变更立即送达 Qt，避免按全屏尺寸错位画进宿主窗口。
+				QWindowSystemInterface::flushWindowSystemEvents(
+					QEventLoop::ExcludeUserInputEvents);
 				QCoreApplication::sendPostedEvents();
 				updateBodyGeometry();
 				updateWindowMask();
 				_window->update();
+				_widget->update();
+				_window->repaint();
 				_widget->repaint();
+#ifdef _DEBUG
+				LOG(("MediaViewer: Exit bridge ready shrunk=%1 win=%2,%3 %4x%5 wrap=%6x%7 body=%8,%9 %10x%11 surface=%12x%13 content=%14,%15 %16x%17.")
+					.arg(shrunk ? 1 : 0)
+					.arg(_window->geometry().x()).arg(_window->geometry().y())
+					.arg(_window->geometry().width()).arg(_window->geometry().height())
+					.arg(_wrap->widget()->width()).arg(_wrap->widget()->height())
+					.arg(_body->x()).arg(_body->y())
+					.arg(_body->width()).arg(_body->height())
+					.arg(_widget->width()).arg(_widget->height())
+					.arg(_x).arg(_y).arg(_w).arg(_h));
+#endif // _DEBUG
 				bridge.finish();
 				if (!shrunk) {
 					_viewerHost->setFullScreenState(false, true);

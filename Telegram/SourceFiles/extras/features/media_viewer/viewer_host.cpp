@@ -752,6 +752,10 @@ void ViewerHost::ResizeBridge::finish() {
 			DWMWA_CLOAK,
 			&uncloak,
 			sizeof(uncloak));
+		if (bridge) {
+			// 等查看器解除隐藏并合成上屏后再销毁桥接层，避免瞬间漏出宿主画面。
+			DwmFlush();
+		}
 	}
 	if (bridge) {
 		DestroyWindow(bridge);
