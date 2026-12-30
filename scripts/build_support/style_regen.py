@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from build_support.console import fail, warn
-from build_support.paths import CMAKE_OUT_DIR, LIBRARIES_ARCH_DIR, ROOT, TARGET
+from build_support.paths import ARTIFACTS_DIR, CMAKE_OUT_DIR, LIBRARIES_ARCH_DIR, ROOT, TARGET
 from build_support.recipes import qt_version
 
 # codegen 产物所在目录,与 CMake 的 gen/styles 输出一致
@@ -134,7 +134,7 @@ def regenerate_styles(environment: dict[str, str], cmake_config: str) -> str:
     if not _inputs_newer_than_timestamp(cmake_config) and not _icons_newer_than_timestamp():
         return "no style inputs changed, skipping codegen"
 
-    tmp = ROOT / "build" / "gen_tmp"
+    tmp = ARTIFACTS_DIR / "gen_tmp"
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp_styles = tmp / "styles"

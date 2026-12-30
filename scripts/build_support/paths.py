@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,7 +14,13 @@ APP_NAME = "AstraGram"
 # 依赖与中间产物一律收在 build/tmp，不外溢到仓库同级目录
 LIBRARIES_DIR = TMP_DIR / "Libraries"
 THIRD_PARTY_DIR = TMP_DIR / "ThirdParty"
-CMAKE_OUT_DIR = TMP_DIR / "out"
+BUILD_SLOT = os.environ.get("ASTRAGRAM_BUILD_SLOT", "")
+if BUILD_SLOT and not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?", BUILD_SLOT):
+    raise SystemExit("Invalid ASTRAGRAM_BUILD_SLOT: use letters, digits, dots, underscores or hyphens; start with a letter or digit and do not end with a dot.")
+
+# 槽位只隔离编译与产物，依赖缓存仍共用，默认路径保持兼容。
+ARTIFACTS_DIR = BUILD_DIR / f"isolated-{BUILD_SLOT}" if BUILD_SLOT else BUILD_DIR
+CMAKE_OUT_DIR = TMP_DIR / f"out-{BUILD_SLOT}" if BUILD_SLOT else TMP_DIR / "out"
 
 # 目标平台由 ASTRAGRAM_TARGET 选择，取值与上游一致：win64 或 winarm64。
 # arm64 在 arm64 runner 上构建，依赖与产物都不与 x64 混用。

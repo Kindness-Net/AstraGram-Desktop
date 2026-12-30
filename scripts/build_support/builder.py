@@ -13,6 +13,7 @@ from build_support.cmake_patch import LIBS_LOC_OPTION, PYTHON_OPTION, ensure_lib
 from build_support.console import format_bytes, header, print_summary, warn
 from build_support.paths import (
     APP_NAME,
+    ARTIFACTS_DIR,
     BUILD_DIR,
     CMAKE_OUT_DIR,
     DEBUG_SYMBOLS,
@@ -53,7 +54,7 @@ MAX_BUILD_JOBS = 128
 def output_dir(profile: str) -> Path:
     # 版本号取自 Telegram/build/version，与 cli.py 的产物解析保持一致
     version = parse_version(read_current_version()).original
-    return BUILD_DIR / f"{APP_NAME}-v{version}-win-{TARGET_SUFFIX}-{profile}"
+    return ARTIFACTS_DIR / f"{APP_NAME}-v{version}-win-{TARGET_SUFFIX}-{profile}"
 
 
 def clean_output_dir(profile: str) -> int:
@@ -92,7 +93,7 @@ def zip_output(profile: str) -> Path:
     # release 是发布产物不带后缀，dev 本地调试用带 -dev 区分
     version = parse_version(read_current_version()).original
     suffix = "" if profile == "release" else f"-{profile}"
-    archive = BUILD_DIR / f"{APP_NAME}-v{version}-win-{TARGET_SUFFIX}{suffix}.zip"
+    archive = ARTIFACTS_DIR / f"{APP_NAME}-v{version}-win-{TARGET_SUFFIX}{suffix}.zip"
     if archive.exists():
         archive.unlink()
     # 目录里可能残留运行期数据（tdata、日志），只打包构建产物本身
@@ -256,7 +257,7 @@ def compile_target(environment: dict[str, str], cmake_config: str, jobs: int, ta
     is_vs = _is_visual_studio_generator()
     if is_vs:
         for project in recover_failed_compilations(
-            CMAKE_OUT_DIR, cmake_config, BUILD_DIR / "build-recovery"
+            CMAKE_OUT_DIR, cmake_config, ARTIFACTS_DIR / "build-recovery"
         ):
             print(f"  Retry incomplete compiler records: {project}", flush=True)
     command = [

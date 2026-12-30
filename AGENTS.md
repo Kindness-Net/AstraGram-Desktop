@@ -116,6 +116,7 @@ AstraGram 是 Telegram Desktop 的 fork，前身为 AyuGram Desktop，在上游�
 | 构建 Debug | `python scripts/build.py --dev` |
 | 构建 Release | `python scripts/build.py`；当前入口默认 Release，`--all` 构建两种配置 |
 | 指定构建并发 | 在构建命令后加 `--jobs N`，默认 12，实际范围以帮助和 `builder.py` 为准；用户覆盖值在本次会话后续构建中继续显式传入，新会话恢复默认 |
+| 隔离构建 | 设置 `ASTRAGRAM_BUILD_SLOT=<名称>` 后调用构建入口；中间产物位于 `build/tmp/out-<名称>`，产物和归档位于 `build/isolated-<名称>`，依赖缓存共用；名称以字母或数字开头，仅含字母、数字、点、下划线和连字符，不能以点结尾。默认槽位不受影响，调试时用 `ASTRAGRAM_DEBUG_EXE` 显式选择隔离产物 |
 | 调试符号与重新配置 | Debug 需要完整符号时加 `--pdb`；改变该选项触发全量重编。`--reconfigure` 重新配置，日常 CMake 清单变化由脚本自动处理 |
 | 运行已有存储测试 | `python scripts/build.py --dev --test storage`；按受影响范围选择 |
 | 打包产物 | 构建命令加 `--pack`；`--clean-pack` 清理目标产物目录的运行残留后打包 |
