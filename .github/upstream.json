@@ -58,6 +58,8 @@
     "Telegram/Resources/icons/**/*.png": "本地已改用同名 svg 图标，样式生成器优先读取 svg；官方重绘了图形时按需对照更新 svg。"
   },
   "notes": {
+    "Telegram/lib_ui/ui/widgets/popup_menu.cpp": "保留嵌入宿主、原生材质文字层及窗口／子控件坐标区分；上游焦点恢复与本地子菜单清选逻辑联动，键盘展开不清除选中项，嵌入菜单的可访问性焦点按自身滚动内容识别。",
+    "Telegram/lib_ui/ui/text/text_quote.h": "QuotePaintCache 的本地 bg2 供消息回复、网页及游戏等波纹绘制使用；上游迁移引用绘制实现时保留此字段与消费者。",
     "Telegram/CMakeLists.txt": "保留本项目自维护的测试入口，不恢复官方 tests.cmake、更新、编辑器和钱包测试入口。",
     "Telegram/cmake/telegram_widget_helper.cmake": "版本文件的 CMAKE_CONFIGURE_DEPENDS 由根目录 extras_override_version 统一登记；不再用含 ../ 的路径重复登记，避免 Ninja 生成同名规则。",
     "Telegram/cmake/td_gram.cmake": "保留钱包业务库，不恢复 td_gram_test 与 gram/tests 的源码、样例数据登记。",
