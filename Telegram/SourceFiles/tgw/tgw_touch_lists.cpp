@@ -120,13 +120,7 @@ std::unique_ptr<WidgetTouch> ListTouch::Create(not_null<HistoryInner*> list) {
 	return std::make_unique<WidgetTouch>(WidgetTouchArgs{
 		.list = list,
 		.viewAt = [=](QPoint point) -> Element* {
-			list->adjustCurrent(point.y());
-			const auto history = list->_curHistory;
-			if (!history) {
-				return nullptr;
-			}
-			const auto &block = history->blocks[list->_curBlock];
-			return block->messages[list->_curItem].get();
+			return list->lookupItemByVisualPoint(point);
 		},
 		.mapToItem = [=](QPoint point, const Element *view) {
 			return list->mapPointToItem(point, view);

@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QDir>
 
+#include "api/api_updates.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/algorithm.h"
 #include "base/event_filter.h"
@@ -2017,6 +2018,18 @@ void WindowHost::Impl::setupWindow(ShowWindowDescriptor &&descriptor) {
 		}
 	}, _lifetime);
 
+	const auto updates = &descriptor.session->updates();
+	rpl::single(
+		updates->simRestricted()
+	) | rpl::then(
+		updates->simRestrictionChanges()
+	) | rpl::on_next([=](bool restricted) {
+		if (restricted) {
+			editor->releaseKeyboard();
+		}
+		window->setDisabled(restricted);
+	}, _lifetime);
+
 	layout();
 	_top->show();
 	_bottomFade->show();
@@ -2030,7 +2043,9 @@ void WindowHost::Impl::setupWindow(ShowWindowDescriptor &&descriptor) {
 	ExtrasUi::WindowAppearance::initialize(window);
 	window->show();
 	editor->activateInitialNodeAtEnd();
-	_initialPage = _state->richPage();
+	if (!descriptor.changed) {
+		_initialPage = _state->richPage();
+	}
 }
 
 void WindowHost::Impl::setupBottomAiStar(
@@ -2460,13 +2475,10 @@ bool WindowHost::Impl::showDiscardConfirmation() {
 }
 
 bool WindowHost::Impl::confirmCancel() {
-	if (!articleChanged()) {
-		if (_changedCancelled && !articleEmptyForDiscard()) {
-			return _changedCancelled();
-		}
-		return !_cancelled || _cancelled();
-	} else if (_changedCancelled) {
+	if (_changedCancelled) {
 		return _changedCancelled();
+	} else if (!articleChanged()) {
+		return !_cancelled || _cancelled();
 	}
 	return showCloseConfirmation()
 		? false
@@ -2486,7 +2498,7 @@ void WindowHost::Impl::discard() {
 }
 
 void WindowHost::Impl::submit() {
-	if (!_editor) {
+	if (!_editor || !_window->isEnabled()) {
 		return;
 	}
 	if (_editor->commitInlineField() == State::ApplyResult::Failed) {

@@ -62,7 +62,6 @@ public:
 	PaintRoundImageCallback generatePaintUserpicCallback(
 		bool forceRound) override;
 
-private:
 	[[nodiscard]] Flag flag() const;
 
 };
@@ -546,6 +545,7 @@ object_ptr<Ui::RpWidget> EditFilterChatsListController::prepareTypesList() {
 	_deselectOption = [=](PeerListRowId itemId) {
 		if (const auto row = _typesDelegate->peerListFindRow(itemId)) {
 			_typesDelegate->peerListSetRowChecked(row, false);
+			_selected &= ~static_cast<TypeRow*>(row)->flag();
 		}
 	};
 

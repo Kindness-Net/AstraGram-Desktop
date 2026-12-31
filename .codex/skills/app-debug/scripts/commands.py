@@ -22,7 +22,8 @@ GENERIC_COMMANDS = {
     "simulation.cache-files": "在独立模拟配置生成真实缓存文件：<1..50000> <会话数 1..5000> [shared]，返回异步任务",
     "simulation.stars": "在独立模拟配置中更新星星余额：<0..1000000000000>",
     "simulation.compose-ai": "查询或注入本地 AI 样式：[on|off]；on 重置 AI 与发送为文件提示，仅限独立模拟配置",
-    "simulation.news": "在独立离线模拟配置打开资讯样本：[show|empty|interests|state|close]",
+    "simulation.undo-row": "临时隐藏固定联系人行，撤销或到期均自动还原；仅限独立离线模拟配置，返回异步任务",
+    "simulation.news": "在独立离线模拟配置打开资讯样本：[show|empty|interests|refresh|state|close]",
     "simulation.news-ads": "在独立离线模拟配置检查资讯广告请求、取消、解析和恢复：[verify]",
     "simulation.voice": "用正式语音胶囊及实时听写样本：[show|info|recording [文字]|paused [文字]|ready [文字]|state|collapse|expand|text <文字>|close]；仅限独立离线模拟配置",
     "simulation.call-volume": "打开正式通话音量菜单并查询本地滑块：[show|state]；仅限独立离线模拟配置",
@@ -64,8 +65,8 @@ GENERIC_COMMANDS = {
     'theme.editor.select': '选择主题颜色并进入详情：<颜色键名>',
     'theme.editor.set': '在独立模拟配置中编辑主题颜色：<颜色键名> <颜色值或引用键名>',
     'theme.editor.import': '在独立模拟配置中沿正式导入链路载入主题文件：<文件路径>',
-    'cache.state': '查询会话缓存、当前分组及连接状态，可附带内存历史范围： [会话编号]',
-    'cache.layout': '采集指定会话当前可见消息的编号、布局、滚动位置与覆盖动画，采样只读当前布局状态：<会话编号>',
+    'cache.state': '查询会话缓存、启动时清理的旧协议层、当前分组及连接状态，可附带内存历史范围：[会话编号]',
+    'cache.layout': '采集新旧聊天列表可见消息的编号、布局、Plain 姓名行、头像、连缀留档标记与日期悬停、视觉中心命中、滚动位置与覆盖动画，采样只读当前布局状态：<会话编号>',
     'cache.read': '只查询持久历史缓存，全程本地；返回异步任务与消息编号、摘要：[会话编号] [起始消息编号] [偏移量] [数量]',
     'cache.flush': '安排保存会话列表与已浏览历史缓存',
     'cache.memory-stats': '查询历史协议缓存的常驻规模、容量限制、淘汰和磁盘读取次数',
@@ -399,6 +400,7 @@ def register_commands(sub) -> None:
     sub.add_parser("cache.badges", help="查询徽标名单的本地恢复状态和后台刷新状态")
     command = sub.add_parser("cache.trace-history", help="只跟踪当前账号指定会话的缓存诊断，重启后恢复关闭")
     command.add_argument("params", nargs=argparse.REMAINDER, help="会话编号或 off；切换目标会清空旧诊断")
+    sub.add_parser("cache.disk-stats", help="异步核对当前账号的会话缓存升级清理、键表、分页、单文件和未引用块")
     command = sub.add_parser("cache.history-info", help="查询历史缓存实际连续区间、消息数量和最近诊断事件")
     command.add_argument("params", nargs=argparse.REMAINDER, help="会话编号，可附话题编号和收藏来源编号")
     command = sub.add_parser("cache.media-info", help="只查询消息媒体内存状态、磁盘缓存字节与动画表情名单")

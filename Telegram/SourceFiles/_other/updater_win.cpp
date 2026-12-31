@@ -5,9 +5,9 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#include "updater.h"
-
 #include "base/platform/win/base_windows_safe_library.h"
+#include "platform/win/command_line_win.h"
+#include "updater.h"
 
 #include <exdisp.h>
 #include <servprov.h>
@@ -749,7 +749,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE prevInstance, LPWSTR cmdPara
 		args,
 		&LocalFree);
 	if (args) {
-		for (int i = 1; i < argsCount; ++i) {
+		for (auto i = 1; i < argsCount; ++i) {
 			if (equal(args[i], L"-update")) {
 				needupdate = true;
 			} else if (equal(args[i], L"-finishprocess")) {
@@ -874,12 +874,12 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE prevInstance, LPWSTR cmdPara
 	if (debug) targs += L" -debug";
 	if (startintray) targs += L" -startintray";
 	if (!customWorkingDir.empty()) {
-		targs += L" -workdir \"" + customWorkingDir + L"\"";
+		targs += L" -workdir " + Platform::QuotedArgument(customWorkingDir);
 	}
 	if (!customKeyFile.empty()) {
-		targs += L" -key \"" + customKeyFile + L"\"";
+		targs += (customKeyFile.front() == L'-') ? L" -key=" : L" -key ";
+		targs += Platform::QuotedArgument(customKeyFile);
 	}
-	writeLog(L"Result arguments: " + targs);
 
 	bool executed = justupdate;
 	if (justupdate) {

@@ -30,14 +30,18 @@ void Session::refreshCollectibles(bool force) {
 }
 
 bool Session::collectiblesHasNext() const {
-	return _collectiblesHasMore;
+	return _collectiblesHasMore.current();
+}
+
+rpl::producer<bool> Session::collectiblesHasNextValue() const {
+	return _collectiblesHasMore.value();
 }
 
 void Session::loadMoreCollectibles() {
 	ensureLoaded();
 	if (_presence.current() != Presence::Ready
 		|| _collectiblesRequest
-		|| !_collectiblesHasMore) {
+		|| !collectiblesHasNext()) {
 		return;
 	}
 	requestCollectibles(true);

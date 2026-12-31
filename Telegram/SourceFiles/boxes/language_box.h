@@ -8,33 +8,50 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/binary_guard.h"
-#include "ui/layers/box_content.h"
 #include "settings/sections/settings_language.h"
-
-struct LanguageId;
+#include "ui/layers/box_content.h"
+#include "ui/widgets/scroll_area.h"
 
 namespace Ui {
-class MultiSelect;
-struct ScrollToRequest;
 class VerticalLayout;
 } // namespace Ui
 
 namespace Window {
+class Controller;
 class SessionController;
 } // namespace Window
 
-struct LanguageListContent {
-	object_ptr<Ui::RpWidget> widget = { nullptr };
-	Fn<void(const QString&)> filter;
-	Fn<void()> submit;
-	Fn<Ui::ScrollToRequest(int)> jump;
-	rpl::producer<Ui::ScrollToRequest> scrollRequests;
-	int rowHeight = 0;
+struct TranslationControls {
+	QPointer<Ui::RpWidget> showButton;
+	QPointer<Ui::RpWidget> translateChats;
+	QPointer<Ui::RpWidget> skipLanguages;
+	QPointer<Ui::RpWidget> platform;
+
+	void checkHighlight(not_null<Window::Controller*> window) const;
 };
 
-[[nodiscard]] LanguageListContent CreateLanguageList(
-	QWidget *parent,
-	bool boxPadding = true);
+TranslationControls SetupTranslationControls(
+	not_null<Ui::VerticalLayout*> container,
+	not_null<Window::SessionController*> controller,
+	std::shared_ptr<Ui::Show> show);
+
+class LanguageList final : public Ui::RpWidget {
+public:
+	explicit LanguageList(QWidget *parent, bool boxPadding = true);
+
+	[[nodiscard]] static int RowHeight();
+	[[nodiscard]] Ui::ScrollToRequest navigate(int key, int pageHeight);
+	void filter(const QString &query);
+	void activateBySubmit();
+	[[nodiscard]] rpl::producer<Ui::ScrollToRequest> mustScrollTo() const;
+
+private:
+	Fn<Ui::ScrollToRequest(int rows)> _jump;
+	Fn<void(const QString &query)> _filter;
+	Fn<void()> _activateBySubmit;
+	rpl::event_stream<Ui::ScrollToRequest> _mustScrollTo;
+
+};
 
 class LanguageBox : public Ui::BoxContent {
 public:
@@ -56,13 +73,10 @@ protected:
 	void keyPressEvent(QKeyEvent *e) override;
 
 private:
-	void setupTop(not_null<Ui::VerticalLayout*> container);
-	[[nodiscard]] int rowsInPage() const;
-
 	Window::SessionController *_controller = nullptr;
 	QString _highlightId;
-	rpl::event_stream<> _showFinished;
+	TranslationControls _controls;
+	QPointer<LanguageList> _list;
 	Fn<void()> _setInnerFocus;
-	Fn<Ui::ScrollToRequest(int rows)> _jump;
 
 };

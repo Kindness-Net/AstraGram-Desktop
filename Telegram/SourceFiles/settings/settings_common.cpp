@@ -889,4 +889,17 @@ void AddPremiumStar(
 	});
 }
 
+QStringList SearchWords(const QString &text) {
+	auto simple = text;
+	return TextUtilities::PrepareSearchWords(simple.replace('#', ' '));
+}
+
+bool MatchesWords(const QStringList &terms, const QStringList &words) {
+	return ranges::all_of(words, [&](const QString &word) {
+		return ranges::any_of(terms, [&](const QString &term) {
+			return term.startsWith(word);
+		});
+	});
+}
+
 } // namespace Settings

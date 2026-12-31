@@ -198,6 +198,7 @@ private:
 
 	std::atomic<bool> _pauseReading = false;
 	std::atomic<bool> _videoLoopPending = false;
+	std::atomic<int> _pendingVideoBatches = 0;
 
 	// Belongs to the main thread.
 	Information _information;

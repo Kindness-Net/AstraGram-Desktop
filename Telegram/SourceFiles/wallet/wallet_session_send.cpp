@@ -163,6 +163,15 @@ void Session::sendServed(
 		KeyAuthorization auth,
 		std::shared_ptr<const PreparedSend> prepared,
 		Fn<void(ServedResult)> done) {
+	const auto payment = (prepared && prepared->served)
+		? prepared->served->usernamePayment
+		: std::nullopt;
+	if (payment && done) {
+		done = [this, done = std::move(done)](ServedResult result) {
+			_usernamePayments->settled(result);
+			done(std::move(result));
+		};
+	}
 	const auto answer = _servedClaims->claim(
 		prepared ? prepared->served : nullptr,
 		prepared ? prepared->operationId : std::string(),
@@ -170,13 +179,16 @@ void Session::sendServed(
 	if (!answer) {
 		return;
 	}
+	auto link = payment
+		? _usernamePayments->link(*payment, prepared->operationId)
+		: TonConnectSendLink();
 	startSend(
 		std::move(auth),
 		std::move(prepared),
 		[=](SendError error) { SettleServed(*answer, error); },
 		nullptr,
 		nullptr,
-		{},
+		std::move(link),
 		answer);
 }
 

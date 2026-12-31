@@ -25,12 +25,13 @@ namespace {
 constexpr auto kCachedCornerRadiusCount = int(CachedCornerRadius::kCount);
 
 std::vector<CornersPixmaps> Corners;
-QImage CornersMaskLarge[4], CornersMaskSmall[4];
 rpl::lifetime PaletteChangedLifetime;
 
-std::map<
+// 解码线程可能在退出阶段持有蒙版引用，节点缓存存活至进程结束。
+auto &CachedMasks = *new std::map<
 	std::pair<CachedCornerRadius, int>,
-	std::array<QImage, 4>> CachedMasks;
+	std::array<QImage, 4>>();
+auto &CachedMasksByRadius = *new std::map<int, std::array<QImage, 4>>();
 
 [[nodiscard]] std::array<QImage, 4> PrepareCorners(int32 radius, const QBrush &brush, const style::color *shadow = nullptr) {
 	if (radius <= 0) {
@@ -71,19 +72,6 @@ void PrepareCorners(CachedRoundCorners index, int32 radius, const QBrush &brush,
 	}
 }
 
-void CreateMaskCorners() {
-	auto mask = PrepareCorners(st::roundRadiusSmall, QColor(255, 255, 255), nullptr);
-	for (int i = 0; i < 4; ++i) {
-		CornersMaskSmall[i] = mask[i].convertToFormat(QImage::Format_ARGB32_Premultiplied);
-		CornersMaskSmall[i].setDevicePixelRatio(style::DevicePixelRatio());
-	}
-	mask = PrepareCorners(st::roundRadiusLarge, QColor(255, 255, 255), nullptr);
-	for (int i = 0; i < 4; ++i) {
-		CornersMaskLarge[i] = mask[i].convertToFormat(QImage::Format_ARGB32_Premultiplied);
-		CornersMaskLarge[i].setDevicePixelRatio(style::DevicePixelRatio());
-	}
-}
-
 void CreatePaletteCorners() {
 	PrepareCorners(MenuCorners, st::innerDropdownRadius, st::menuBg);
 	PrepareCorners(BoxCorners, st::boxRadius, st::boxBg);
@@ -105,8 +93,6 @@ void CreatePaletteCorners() {
 
 void StartCachedCorners() {
 	Corners.resize(RoundCornersCount);
-	CachedMasks.clear();
-	CreateMaskCorners();
 	CreatePaletteCorners();
 
 	style::PaletteChanged(
@@ -117,7 +103,6 @@ void StartCachedCorners() {
 
 void FinishCachedCorners() {
 	Corners.clear();
-	CachedMasks.clear();
 	PaletteChangedLifetime.destroy();
 }
 
@@ -298,6 +283,16 @@ CornersPixmaps PrepareInvertedCornerPixmaps(int radius, style::color bg) {
 		masks = Images::CornersMask(value);
 	}
 	return CachedMasks.emplace(key, std::move(masks)).first->second;
+}
+
+const std::array<QImage, 4> &CachedCornersMasks(int radius) {
+	auto i = CachedMasksByRadius.find(radius);
+	if (i == end(CachedMasksByRadius)) {
+		i = CachedMasksByRadius.emplace(
+			radius,
+			Images::CornersMask(radius)).first;
+	}
+	return i->second;
 }
 
 } // namespace Ui

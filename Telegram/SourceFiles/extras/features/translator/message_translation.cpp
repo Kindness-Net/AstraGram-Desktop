@@ -55,6 +55,9 @@ MessageTranslationManager::~MessageTranslationManager() = default;
 void MessageTranslationManager::translate(
 		not_null<HistoryItem*> item,
 		Fn<void(QString)> reportError) {
+	if (!item->computeUnavailableReason().isEmpty()) {
+		return;
+	}
 	const auto id = item->fullId();
 	const auto original = sourceText(item);
 	const auto page = item->richPage();
@@ -101,7 +104,8 @@ void MessageTranslationManager::translate(
 			MTP_vector<MTPint>({ MTP_int(id.msg) }),
 			MTPVector<MTPInputRichMessage>(),
 			MTP_string(to.twoLetterCode()),
-			MTPstring()
+			MTPstring(), // tone
+			MTPstring() // ref
 		)).done([=](const MTPmessages_TranslatedRichMessage &result) {
 			if (!weak) {
 				return;
@@ -159,7 +163,9 @@ void MessageTranslationManager::finish(
 	if (!item) {
 		return;
 	}
-	if (sourceText(item) != pending.original || item->richPage() != pending.page) {
+	if (!item->computeUnavailableReason().isEmpty()
+		|| sourceText(item) != pending.original
+		|| item->richPage() != pending.page) {
 		item->translationFinishManual(token, {}, nullptr);
 		return;
 	}
@@ -201,7 +207,8 @@ void addMessageTranslationActions(
 		not_null<Ui::PopupMenu*> menu,
 		not_null<HistoryItem*> item,
 		not_null<Window::SessionController*> controller) {
-	if (item->history()->peer->isSecretChat()) {
+	if (item->history()->peer->isSecretChat()
+		|| !item->computeUnavailableReason().isEmpty()) {
 		return;
 	}
 	const auto session = &item->history()->session();
@@ -226,7 +233,7 @@ void addMessageTranslationActions(
 			&st::menuIconTranslate);
 		return;
 	}
-	if (Ui::SkipTranslate(sourceText(item))) {
+	if (Ui::SkipTranslate(session, sourceText(item))) {
 		return;
 	}
 	menu->addAction(tr::lng_context_translate(tr::now), crl::guard(controller, [=] {

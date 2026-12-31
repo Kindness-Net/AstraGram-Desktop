@@ -87,16 +87,59 @@ Result traceHistory(const QStringList &args) {
 		{ "enabled", !disabled }, { "capacity", 120 } }));
 }
 
+Result inspectDisk(const QStringList &args) {
+	const auto session = ActiveSession();
+	if (!session || !args.empty()) {
+		return Result::Err(u"usage: cache.disk-stats (requires a session)"_q);
+	}
+	const auto job = beginJob("cache-disk-stats");
+	session->lifetime().add([job] { finishJob(job, false, "session closed"); });
+	session->conversationCache().inspectDisk([job](
+			Extras::ConversationCache::DebugDiskStats stats) {
+		finishJob(job, true, { { "entries", stats.entries }, { "bytes", stats.bytes },
+			{ "directories", stats.directories }, { "indexLayer", stats.indexLayer },
+			{ "indexedHistories", stats.indexedHistories },
+			{ "matchedEntries", stats.matchedEntries }, { "pageKeys", stats.pageKeys },
+			{ "presentFiles", stats.presentFiles }, { "pageFiles", stats.pageFiles },
+			{ "missingBytes", stats.missingBytes },
+			{ "startupScanned", stats.startupScanned },
+			{ "removedSingles", stats.removedSingles },
+			{ "removedMissingPages", stats.removedMissingPages },
+			{ "queryPlaceholders", stats.queryPlaceholders },
+			{ "singleFiles", stats.singleFiles },
+			{ "oldSingleFiles", stats.oldSingleFiles },
+			{ "currentSingleFiles", stats.currentSingleFiles },
+			{ "uniqueFiles", stats.uniqueFiles },
+			{ "orphanFiles", stats.orphanFiles },
+			{ "retiredPages", stats.retiredPages },
+			{ "retiredHistories", stats.retiredHistories },
+			{ "retiredSnapshots", stats.retiredSnapshots },
+			{ "unloggedFiles", stats.unloggedFiles } });
+	});
+	return jobStarted(job);
+}
+
 Result inspectHistory(const QStringList &args) {
 	if (args.size() != 1 && args.size() != 3) {
 		return Result::Err(u"usage: cache.history-info <peerId> [topicRootId sublistPeer]"_q);
 	}
 	const auto session = ActiveSession();
-	const auto peer = session ? findPeer(args.front()) : nullptr;
-	if (!peer) {
+	if (!session) {
+		return Result::Err(u"no active session"_q);
+	}
+	auto key = Extras::HistoryCacheKey();
+	if (const auto peer = findPeer(args.front())) {
+		key.peer = peer->id;
+	} else if (cDebugProfile() && cDebugOffline() && isSimulationSession(session)) {
+		// 重启后模拟用户资料已释放，按原用户键检查持久历史。
+		const auto id = PeerId(args.front().toULongLong());
+		if (id && peerIsUser(id)) {
+			key.peer = id;
+		}
+	}
+	if (!key.peer) {
 		return Result::Err(u"unknown peer"_q);
 	}
-	auto key = Extras::HistoryCacheKey{ peer->id };
 	if (args.size() == 3) {
 		auto topicOk = false;
 		auto sublistOk = false;
@@ -558,6 +601,7 @@ Result mediaRetention(const QStringList &args) {
 const HandlerMap &cacheHandlers() {
 	static const auto result = HandlerMap{
 		{ u"cache.trace-history"_q, &traceHistory },
+		{ u"cache.disk-stats"_q, &inspectDisk },
 		{ u"cache.history-info"_q, &inspectHistory },
 		{ u"cache.media-info"_q, &inspectMedia },
 		{ u"cache.custom-emoji"_q, &customEmoji },

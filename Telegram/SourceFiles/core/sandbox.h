@@ -7,12 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "core/cli/cli_ipc.h"
 #include "mtproto/mtproto_proxy_data.h"
 
-#include <QtWidgets/QApplication>
+#include <QtCore/QAbstractNativeEventFilter>
 #include <QtNetwork/QLocalServer>
 #include <QtNetwork/QLocalSocket>
-#include <QtCore/QAbstractNativeEventFilter>
+#include <QtWidgets/QApplication>
 
 class QLockFile;
 
@@ -38,7 +39,7 @@ public:
 	Sandbox(const Sandbox &other) = delete;
 	Sandbox &operator=(const Sandbox &other) = delete;
 
-	int start();
+	int start(Cli::Activation activation);
 
 	void refreshGlobalProxy();
 
@@ -72,8 +73,7 @@ protected:
 private:
 	struct LocalClient {
 		QLocalSocket *socket = nullptr;
-		QByteArray buffer;
-		bool externalUrlReceived = false;
+		Cli::RequestReader reader;
 	};
 	typedef QList<LocalClient> LocalClients;
 
@@ -98,18 +98,20 @@ private:
 	void setupScreenScale();
 
 	// Return window id for activation.
-	uint64 execExternal(const QString &cmd);
+	uint64 applyActivation(Cli::Activation activation);
 
 	// Single instance application
-	void socketConnected();
-	void socketError(QLocalSocket::LocalSocketError e);
-	void socketDisconnected();
+	enum class Forwarding { Connecting, WaitingReply, Done };
+	void socketError();
+	void finishForwarding(const QString &error = {});
+	void sendLaunchRequest();
+	void startPrimary();
 	void socketWritten(qint64 bytes);
 	void socketReading();
 	void newInstanceConnected();
 	int stopRunningInstance();
 
-	void readClients();
+	void readClient(not_null<QLocalSocket*> socket);
 	void removeClients();
 
 	QEventLoopLocker _eventLoopLocker;
@@ -119,9 +121,11 @@ private:
 	std::vector<int> _previousLoopNestingLevels;
 	std::vector<PostponedCall> _postponedCalls;
 
+	Cli::Activation _activation;
 	std::unique_ptr<Application> _application;
 
-	QString _localServerName, _localSocketReadData;
+	QString _localServerName;
+	QByteArray _localSocketReadData;
 	QByteArray _toastActivation;
 	QLocalServer _localServer;
 	QLocalSocket _localSocket;
@@ -129,7 +133,8 @@ private:
 	std::unique_ptr<QLockFile> _lockFile;
 	std::unique_ptr<QLockFile> _dataDirectoryLock;
 	bool _instanceCheckFinished = false;
-	bool _secondInstance = false;
+	int _forwardingError = 0;
+	Forwarding _forwarding = Forwarding::Connecting;
 	bool _started = false;
 	static bool QuitOnStartRequested;
 

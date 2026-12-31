@@ -44,7 +44,7 @@ deactivate
 """,
 	"ffmpeg": r"""git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
 cd ffmpeg
-git checkout b591b1fc0f69af869a2462963b96ef8aeeb456b6
+git checkout ffe6cbcbb34c2e352d18ca16b998e4887354a418
 for /f "delims=" %%i in ('dir /b /a-d /on ..\patches\ffmpeg\*.patch') do (git apply "..\patches\ffmpeg\%%i" || exit /b 1)
 git apply ../patches/ffmpeg.patch
 SET PATH=%THIRDPARTY_DIR%\msys64\usr\bin;%PATH%

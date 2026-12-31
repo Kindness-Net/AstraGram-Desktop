@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_card_stickers.h"
 #include "wallet/wallet_chat_show.h"
 #include "wallet/wallet_collectible_media.h"
+#include "wallet/wallet_collectible_username.h"
 #include "wallet/wallet_collectibles_hint.h"
 #include "wallet/wallet_content.h"
 #include "wallet/wallet_own_card.h"
@@ -132,6 +133,7 @@ protected:
 	void mousePressEvent(QMouseEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mouseReleaseEvent(QMouseEvent *e) override;
+	void contextMenuEvent(QContextMenuEvent *e) override;
 
 private:
 	struct Square {
@@ -190,6 +192,10 @@ private:
 	void applyOnCard(const std::vector<Data::WalletCardSticker> &stickers);
 	void applySquare(Square &square, const CollectibleRecord &record);
 	void activate(const QString &address);
+	void showUsername(
+		const QString &address,
+		const QString &key,
+		bool link = false);
 	[[nodiscard]] std::optional<CoverCardState> coverState(
 		const QString &address) const;
 	[[nodiscard]] std::vector<Ui::UniqueGiftCoverAction> coverActions(
@@ -203,7 +209,8 @@ private:
 		not_null<Ui::GenericBox*> box,
 		const QString &address);
 	void closeCoverThen(not_null<Ui::GenericBox*> box, Fn<void()> action);
-	void showCardMenu(const QString &address, QPoint point);
+	void showSquareMenu(int index, QPoint point);
+	void fillCardMenu(int index);
 	void prepareColor(int index);
 	void cardAction(const QString &address, bool add);
 	void colorAction(const QString &address, bool apply);
@@ -290,6 +297,9 @@ private:
 	base::flat_map<QString, Square> _squares;
 	base::flat_set<QString> _onCard;
 	base::unique_qptr<Ui::PopupMenu> _menu;
+	QString _usernameKey;
+	mtpRequestId _usernameRequestId = 0;
+	base::unique_qptr<QObject> _usernameTargets;
 	base::flat_map<QString, Flight> _flights;
 	base::flat_set<QString> _held;
 	base::flat_set<QString> _returning;

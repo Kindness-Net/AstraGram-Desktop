@@ -44,6 +44,14 @@ FieldHeightAnimation::FieldHeightAnimation(
 	apply(target);
 }
 
+void FieldHeightAnimation::setMinHeight(int height) {
+	if (_minHeight == height) {
+		return;
+	}
+	_minHeight = height;
+	scheduleRefresh();
+}
+
 void FieldHeightAnimation::setMaxHeight(int height) {
 	if (_maxHeight == height) {
 		return;

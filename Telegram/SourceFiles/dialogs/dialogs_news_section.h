@@ -55,6 +55,10 @@ public:
 	[[nodiscard]] Fn<void()> startSettingsVisit();
 	void showSettingsSaved();
 	void reloadAdded();
+#ifdef _DEBUG
+	static void discardParkedListForDebug(not_null<Main::Session*> session);
+	[[nodiscard]] bool refreshForDebug();
+#endif // _DEBUG
 
 	bool showInternal(
 		not_null<Window::SectionMemento*> memento,
@@ -84,25 +88,29 @@ private:
 
 	static constexpr auto kTabsCount = 2;
 
+	static void UpdateListVisibleArea(const List &list);
+	static void SetupNewPostsButton(const List &tab);
+
 	void setupList(int index, Api::NewsFeedType type);
+	[[nodiscard]] List createTab(
+		not_null<Ui::ElasticScroll*> scroll,
+		Api::NewsFeedType type);
 	[[nodiscard]] List createList(
 		not_null<Ui::ElasticScroll*> scroll,
-		Api::NewsFeedType type,
-		int topSkip = 0);
+		Api::NewsFeedType type);
 	void setupSearch();
+	void keepForYou();
 	void showTab(int index);
 	void updateSearchQuery(const QString &query);
 	void sendSearch();
 	void updateSearchVisibility();
 	void updateControlsGeometry();
-	void updateListVisibleArea(const List &list);
 	void closeSearch();
 	void requestClose();
 	void retireSettingsSaved();
 
 	const object_ptr<TopBar> _topBar;
 	const object_ptr<Ui::SlidingTabs> _body;
-	const object_ptr<Ui::RpWidget> _stripBand;
 	const object_ptr<Info::Profile::TabsStrip> _strip;
 	std::array<List, kTabsCount> _lists;
 	List _results;

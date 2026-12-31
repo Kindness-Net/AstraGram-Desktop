@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_attached_stickers.h"
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
+#include "api/api_updates.h"
 #include "base/base_file_utilities.h"
 #include "base/invoke_queued.h"
 #include "base/qt/qt_common_adapters.h"
@@ -2939,11 +2940,14 @@ void OverlayWidget::handleDocumentClick() {
 		_reShow = true;
 		Data::ResolveDocument(
 			findWindow(),
+			uiShow(),
 			_document,
 			_message,
 			_topicRootId,
 			_monoforumPeerId,
-			_drawButtonEnabled);
+			_drawButtonEnabled,
+			nullptr,
+			true);
 		if (_document && _document->loading() && !_radial.animating()) {
 			_radial.start(_documentMedia->progress());
 		}
@@ -4208,6 +4212,18 @@ void OverlayWidget::show(OpenRequest request) {
 	const auto contextPeer = request.peer();
 	const auto contextTopicRootId = request.topicRootId();
 	const auto contextMonoforumPeerId = request.monoforumPeerId();
+	const auto session = photo
+		? &photo->session()
+		: document
+		? &document->session()
+		: story
+		? &story->session()
+		: call
+		? &call->session()
+		: nullptr;
+	if (session && session->updates().simRestricted()) {
+		return;
+	}
 	_drawButtonEnabled = request.showDrawButton();
 	if (_hidingAnimated) {
 		// 收起动画中又要打开，先立即完成收起。
@@ -4254,7 +4270,7 @@ void OverlayWidget::show(OpenRequest request) {
 		if (contextItem && contextPeer) {
 			return;
 		}
-		setSession(&photo->session());
+		setSession(session);
 		_videoCoverDocument = request.videoCoverDocument();
 		_viewingVideoCovers = (_videoCoverDocument != nullptr);
 
@@ -4298,11 +4314,7 @@ void OverlayWidget::show(OpenRequest request) {
 		displayFinished(anim::activation::normal);
 		activateControls();
 	} else if (story || document || call) {
-		setSession(document
-			? &document->session()
-			: story
-			? &story->session()
-			: &call->session());
+		setSession(session);
 		_viewingVideoCovers = false;
 
 		if (story) {
@@ -5302,6 +5314,13 @@ void OverlayWidget::setSession(not_null<Main::Session*> session) {
 				}
 			});
 		}
+	}, _sessionLifetime);
+
+	session->updates().simRestrictionChanges(
+	) | rpl::filter(
+		rpl::mappers::_1
+	) | rpl::on_next([=] {
+		close();
 	}, _sessionLifetime);
 
 	session->account().sessionChanges(

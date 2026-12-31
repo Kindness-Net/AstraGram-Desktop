@@ -26,7 +26,7 @@ struct MessagesSearchLocalSource {
 };
 
 // Search in both of history and migrated history, if it exists.
-class MessagesSearchMerged final {
+class MessagesSearchMerged final : public base::has_weak_ptr {
 public:
 	using Request = MessagesSearch::Request;
 	using CachedRequests = base::flat_set<Request>;
@@ -37,12 +37,13 @@ public:
 	void search(const Request &search);
 	void searchMore();
 	void disableMigrated();
+	[[nodiscard]] std::optional<int> removeFound(FullMsgId id);
 
 	[[nodiscard]] const FoundMessages &messages() const;
 	[[nodiscard]] const Request &request() const;
 
 	[[nodiscard]] rpl::producer<> newFounds() const;
-	[[nodiscard]] rpl::producer<> nextFounds() const;
+	[[nodiscard]] rpl::producer<int> nextFounds() const;
 	[[nodiscard]] rpl::producer<> updatedFounds() const;
 
 private:
@@ -52,9 +53,10 @@ private:
 	void applyMigratedFound(const FoundMessages &data);
 	void updateCombinedState(const FoundMessages &data);
 	void startMigrated();
-	void fireFound();
+	void fireFound(int from);
 	void refreshLocal();
 
+	const PeerId _apiPeerId;
 	MessagesSearch _apiSearch;
 	LocalSource _localSource;
 	Request _request;
@@ -72,7 +74,7 @@ private:
 	int _migratedTotal = -1;
 
 	rpl::event_stream<> _newFounds;
-	rpl::event_stream<> _nextFounds;
+	rpl::event_stream<int> _nextFounds;
 	rpl::event_stream<> _updatedFounds;
 
 	rpl::lifetime _lifetime;

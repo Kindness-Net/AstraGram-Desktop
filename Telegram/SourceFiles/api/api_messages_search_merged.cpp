@@ -8,13 +8,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_messages_search_merged.h"
 
 #include "history/history.h"
+#include "data/data_peer.h"
 
 namespace Api {
 
 MessagesSearchMerged::MessagesSearchMerged(
 	not_null<History*> history,
 	LocalSource local)
-: _apiSearch(history)
+: _apiPeerId(history->peer->id)
+, _apiSearch(history)
 , _localSource(std::move(local)) {
 	if (_localSource.search) {
 		std::move(_localSource.changes) | rpl::on_next([=] {
@@ -63,10 +65,12 @@ void MessagesSearchMerged::applyApiFound(const FoundMessages &data) {
 	_apiFinished = data.finished;
 	_apiFailed = data.failed;
 	_apiTotal = data.total;
+	const auto from = int(_concatedFound.messages.size());
 	addFound(data);
 	updateCombinedState(data);
-	fireFound();
-	if (_apiFinished && !_apiFailed) {
+	const auto weak = base::make_weak(this);
+	fireFound(from);
+	if (weak && _apiFinished && !_apiFailed) {
 		startMigrated();
 	}
 }
@@ -75,9 +79,10 @@ void MessagesSearchMerged::applyMigratedFound(const FoundMessages &data) {
 	_migratedFinished = data.finished;
 	_migratedFailed = data.failed;
 	_migratedTotal = data.total;
+	const auto from = int(_concatedFound.messages.size());
 	addFound(data);
 	updateCombinedState(data);
-	fireFound();
+	fireFound(from);
 }
 
 void MessagesSearchMerged::updateCombinedState(const FoundMessages &data) {
@@ -106,9 +111,9 @@ void MessagesSearchMerged::startMigrated() {
 	_migratedSearch->searchMessages(_request);
 }
 
-void MessagesSearchMerged::fireFound() {
+void MessagesSearchMerged::fireFound(int from) {
 	if (_outputStarted) {
-		_nextFounds.fire({});
+		_nextFounds.fire_copy(from);
 	} else {
 		_outputStarted = true;
 		_newFounds.fire({});
@@ -140,7 +145,7 @@ void MessagesSearchMerged::search(const Request &search) {
 	clear();
 	if (_localSource.search) {
 		refreshLocal();
-		fireFound();
+		fireFound(0);
 		return;
 	}
 	if (_migratedSearch) {
@@ -164,11 +169,31 @@ void MessagesSearchMerged::searchMore() {
 	}
 }
 
+std::optional<int> MessagesSearchMerged::removeFound(FullMsgId id) {
+	auto &messages = _concatedFound.messages;
+	const auto i = ranges::find(messages, id);
+	if (i == end(messages)) {
+		return std::nullopt;
+	}
+	const auto index = int(i - begin(messages));
+	messages.erase(i);
+	if (_concatedFound.total > 0) {
+		--_concatedFound.total;
+	}
+	auto &total = (_localSource.search || id.peer == _apiPeerId)
+		? _apiTotal
+		: _migratedTotal;
+	if (total > 0) {
+		--total;
+	}
+	return index;
+}
+
 rpl::producer<> MessagesSearchMerged::newFounds() const {
 	return _newFounds.events();
 }
 
-rpl::producer<> MessagesSearchMerged::nextFounds() const {
+rpl::producer<int> MessagesSearchMerged::nextFounds() const {
 	return _nextFounds.events();
 }
 

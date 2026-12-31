@@ -127,6 +127,10 @@ public:
 		FilterId filterId,
 		QChar letter,
 		not_null<Row*> row);
+	void setPendingClear(bool pending);
+	[[nodiscard]] bool pendingClear() const;
+	void setPendingRemoval(bool pending);
+	[[nodiscard]] bool pendingRemoval() const;
 	void updateChatListEntry();
 	void updateChatListEntryPostponed();
 	void updateChatListEntryHeight();
@@ -195,14 +199,16 @@ protected:
 	[[nodiscard]] int lookupPinnedIndex(FilterId filterId) const;
 
 private:
-	enum class Flag : uchar {
+	enum class Flag : uint16 {
 		IsThread = (1 << 0),
 		IsHistory = (1 << 1),
 		IsForumTopic = (1 << 2),
 		IsSavedSublist = (1 << 3),
 		UpdatePostponed = (1 << 4),
 		InUnreadChangeBlock = (1 << 5),
-		IsSecretChat = (1 << 6),
+		PendingRemoval = (1 << 6),
+		PendingClear = (1 << 7),
+		IsSecretChat = (1 << 8),
 	};
 	friend inline constexpr bool is_flag_type(Flag) { return true; }
 	using Flags = base::flags<Flag>;
@@ -213,6 +219,7 @@ private:
 	[[nodiscard]] bool hasUnreadUnmutedForSort() const;
 
 	void setChatListExistence(bool exists);
+	void refreshListVisibility();
 	Row *maybeMainChatListLink(FilterId filterId) const;
 
 	const not_null<Data::Session*> _owner;

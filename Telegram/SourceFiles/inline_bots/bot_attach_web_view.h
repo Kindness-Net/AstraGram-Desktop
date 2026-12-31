@@ -56,6 +56,7 @@ enum class CheckoutResult;
 
 namespace InlineBots {
 
+class Result;
 class WebViewInstance;
 class Downloads;
 class Storage;
@@ -333,6 +334,10 @@ private:
 		Ui::BotWebView::CustomMethodRequest request) override;
 	void botSendPreparedMessage(
 		Ui::BotWebView::SendPreparedMessageRequest request) override;
+	void confirmPreparedMessage(
+		std::shared_ptr<Result> parsed,
+		PeerTypes types,
+		Fn<void(QString)> callback);
 	void botRequestChat(
 		Ui::BotWebView::RequestChatRequest request) override;
 	void botShareToStory(

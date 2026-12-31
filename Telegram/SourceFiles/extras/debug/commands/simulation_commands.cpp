@@ -26,6 +26,8 @@
 #include "data/components/credits.h"
 #include "data/components/sponsored_messages.h"
 #include "data/stickers/data_stickers.h"
+#include "dialogs/dialogs_common.h"
+#include "dialogs/dialogs_row.h"
 #include "dialogs/dialogs_widget.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_instance.h"
@@ -48,6 +50,7 @@
 #include "ui/emoji_config.h"
 #include "ui/widgets/separate_panel.h"
 #include "window/window_session_controller.h"
+#include "window/window_undo_toast.h"
 
 namespace ExtrasDebug::Commands {
 using json = nlohmann::json;
@@ -199,6 +202,50 @@ Result simulationComposeAi(const QStringList &args) {
 		{ "tooltipDismissed", Core::App().settings().readPref<bool>(
 			"ai_compose_tooltip_hidden"_cs) },
 	}));
+}
+
+Result simulationUndoRow(const QStringList &args) {
+	if (!args.empty()) {
+		return Result::Err(u"usage: simulation.undo-row"_q);
+	}
+	const auto session = ActiveSession();
+	if (!cDebugProfile() || !cDebugOffline()
+		|| !session || !isSimulationSession(session)
+		|| !session->tryResolveWindow()) {
+		return Result::Err(u"an isolated offline simulation window is required"_q);
+	}
+	const auto peer = simulationPeer(session, u"contact"_q);
+	const auto history = session->data().history(peer);
+	const auto rowIndex = [=] {
+		const auto links = history->chatListLinks(0);
+		return links ? links->main->index() : -1;
+	};
+	const auto before = rowIndex();
+	if (before < 0 || history->pendingRemoval()) {
+		return Result::Err(u"the sample contact row is not available"_q);
+	}
+	const auto job = beginJob("simulation-undo-row");
+	session->lifetime().add([job] { finishJob(job, false, "session closed"); });
+	const auto started = crl::now();
+	history->setPendingRemoval(true);
+	const auto hidden = rowIndex();
+	// 两条回调都只恢复样本行，不提交会话删除请求。
+	const auto restore = [=](bool undone) {
+		history->setPendingRemoval(false);
+		finishJob(job, true, {
+			{ "undone", undone },
+			{ "elapsedMs", crl::now() - started },
+			{ "before", before },
+			{ "hidden", hidden },
+			{ "after", rowIndex() },
+		});
+	};
+	Window::ShowUndoToast(session, {
+		.text = tr::marked(tr::lng_undo_chat_deleted(tr::now)),
+		.commit = [=] { restore(false); },
+		.undo = [=] { restore(true); },
+	});
+	return jobStarted(job);
 }
 
 Result simulationRemoveTopic(const QStringList &args) {
@@ -613,7 +660,8 @@ Result simulationEmojiPacks(const QStringList &args) {
 		MTPPeerColor(),
 		MTPPeer(),
 		MTPint(),
-		MTPint());
+		MTPint(),
+		MTPlong());
 }
 
 [[nodiscard]] QVector<MTPWalletTransaction> walletLayoutTransactions(
@@ -798,6 +846,7 @@ void applyWalletLists(
 
 const HandlerMap &simulationHandlers() {
 	static const auto result = HandlerMap{
+		{ u"simulation.undo-row"_q, &simulationUndoRow },
 		{ u"simulation.news-ads"_q, &simulationNewsAds },
 		{ u"simulation.news"_q, &simulateNews },
 		{ u"simulation.voice"_q, &simulateVoice },

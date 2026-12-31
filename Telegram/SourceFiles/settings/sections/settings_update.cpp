@@ -108,7 +108,7 @@ void BuildUpdateSection(SectionBuilder &builder) {
 			.title = std::move(checkTitle),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [] {
-				Core::UpdateChecker().checkNow();
+				Core::UpdateChecker().checkNow(Core::UpdateChecker::Origin::Manual);
 			},
 			.keywords = { u"check"_q, u"update"_q, u"version"_q },
 		});
@@ -445,7 +445,7 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 	setDefaultStatus(checker);
 
 	check->addClickHandler([] {
-		Core::UpdateChecker().checkNow();
+		Core::UpdateChecker().checkNow(Core::UpdateChecker::Origin::Manual);
 	});
 	update->addClickHandler([] {
 		if (!Core::UpdaterDisabled()) {

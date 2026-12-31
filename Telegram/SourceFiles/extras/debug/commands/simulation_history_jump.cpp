@@ -47,7 +47,7 @@ base::weak_ptr<HistoryJumpState> JumpState;
 		peerToMTP(peer->id), MTPPeer(), MTPMessageFwdHeader(),
 		MTPlong(), MTPlong(), MTPPeer(), MTPMessageReplyHeader(),
 		MTP_int(state->date + id - state->firstId), MTP_string(text),
-		MTPMessageMedia(), MTPReplyMarkup(),
+		MTPVector<MTPTranscriptionTimestamp>(), MTPMessageMedia(), MTPReplyMarkup(),
 		MTPVector<MTPMessageEntity>(), MTPint(), MTPint(), MTPMessageReplies(),
 		MTPint(), MTPstring(), MTPlong(), MTPMessageReactions(),
 		MTPVector<MTPRestrictionReason>(), MTPint(), MTPint(), MTPlong(),

@@ -666,6 +666,7 @@ void Content::setupPinned() {
 	_pinnedInner->show();
 
 	const auto staking = CreateStakingCountdown(&_show->session(), lifetime());
+	_staking = staking;
 	setupInfoIsland(staking);
 
 	Ui::AddSkip(_pinnedInner, st::walletCardTopSkip);

@@ -70,7 +70,8 @@ const auto kPowerSavingPage = Builder::BuildHelper({
 			ctx.container,
 			PowerSaving::kAll & ~PowerSaving::Current(),
 			std::move(disabled),
-			flags);
+			flags,
+			true);
 		std::move(controls.changes) | rpl::on_next([](PowerSaving::Flags enabled) {
 			if (PowerSaving::ForceAll()) {
 				return;
@@ -155,7 +156,8 @@ void PowerSavingBox(
 		box,
 		PowerSaving::kAll & ~PowerSaving::Current(),
 		state->forceDisabledMessage.value(),
-		highlightFlags);
+		highlightFlags,
+		true);
 
 	const auto controlsRaw = checkboxes.data();
 	const auto highlightWidgetRaw = highlightWidget.data();
@@ -260,6 +262,7 @@ EditFlagsDescriptor<PowerSaving::Flags> PowerSavingLabels() {
 		},
 		{ kChatSpoiler, tr::lng_settings_power_chat_spoiler(tr::now) },
 		{ kChatEffects, tr::lng_settings_power_chat_effects(tr::now) },
+		{ kChatUserpics, tr::lng_settings_power_chat_userpics(tr::now) },
 	};
 	auto calls = std::vector<Label>{
 		{

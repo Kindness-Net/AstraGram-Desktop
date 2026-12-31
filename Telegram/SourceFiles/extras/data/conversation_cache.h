@@ -112,6 +112,7 @@ public:
 	[[nodiscard]] PreloadStats preloadStats() const;
 
 	struct Stats {
+		quint32 clearedLayer = 0;
 		int restoredDialogs = 0;
 		int histories = 0;
 		int loadedMessages = 0;
@@ -143,6 +144,32 @@ public:
 	void clearStorage(PeerId peer, Fn<void(Storage::Cache::Error)> done);
 
 #ifdef _DEBUG
+	struct DebugDiskStats {
+		bool startupScanned = false;
+		int removedSingles = 0;
+		int removedMissingPages = 0;
+		int queryPlaceholders = 0;
+		int64 entries = 0;
+		int64 directories = 0;
+		int64 matchedEntries = 0;
+		int64 pageKeys = 0;
+		int64 presentFiles = 0;
+		int64 pageFiles = 0;
+		int64 missingBytes = 0;
+		int64 singleFiles = 0;
+		int64 oldSingleFiles = 0;
+		int64 currentSingleFiles = 0;
+		int64 uniqueFiles = 0;
+		int64 orphanFiles = 0;
+		int64 retiredPages = 0;
+		int64 retiredHistories = 0;
+		int64 retiredSnapshots = 0;
+		int64 unloggedFiles = 0;
+		int64 bytes = 0;
+		quint32 indexLayer = 0;
+		int indexedHistories = 0;
+	};
+	void inspectDisk(Fn<void(DebugDiskStats)> done);
 	struct DebugRange {
 		MsgId from;
 		MsgId till;
@@ -236,6 +263,8 @@ private:
 	void saveChanges();
 	void preloadUserpic(History *history);
 	void saveDialogs();
+	void restoreDialogs(const QByteArray &bytes);
+	void restoreIndex(const QByteArray &bytes);
 	void restoreListMetadata(const QByteArray &bytes);
 	void saveIndex();
 	void saveHistories();
@@ -283,7 +312,6 @@ private:
 	[[nodiscard]] std::optional<CachedHistorySlice> latestPreview(
 		const HistoryCacheQuery &query,
 		const HistoryEntry &entry);
-	[[nodiscard]] static Storage::Cache::Key storageKey(HistoryCacheKey key);
 	[[nodiscard]] static bool cacheable(const MTPMessage &message);
 	void preloadNext();
 	void finishPreload(const HistoryCacheQuery &query, bool ready);
@@ -326,6 +354,12 @@ private:
 	int _preloadCancellations = 0;
 	bool _preloadReading = false;
 	rpl::event_stream<HistoryCacheKey> _historyRefreshes;
+#ifdef _DEBUG
+	bool _startupScanned = false;
+	int _removedSingles = 0;
+	int _removedMissingPages = 0;
+#endif
+	quint32 _clearedLayer = 0;
 	int _restoredCount = 0;
 	int _hits = 0;
 	int _misses = 0;

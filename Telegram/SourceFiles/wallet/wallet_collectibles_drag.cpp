@@ -119,7 +119,7 @@ void CollectiblesGrid::finishHeldTouch(QPoint global) {
 	const auto address = base::take(_press).address;
 	endGesture(global);
 	if (still) {
-		showCardMenu(address, global);
+		showSquareMenu(indexOf(address), global);
 	}
 }
 

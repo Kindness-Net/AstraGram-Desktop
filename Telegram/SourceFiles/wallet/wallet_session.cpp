@@ -22,6 +22,7 @@ Session::Session(not_null<Main::Session*> session)
 , _collectibleWaits(std::make_unique<CollectibleWaits>([=] {
 	updatePollingState();
 }))
+, _usernamePayments(std::make_unique<UsernamePayments>(session))
 , _pollTimer([=] { pollTick(); })
 , _gaslessTimer([=] { refreshGaslessInfo(); })
 , _decryptRetryTimer([=] { settleDeferredDecrypts(); })
@@ -112,6 +113,10 @@ TransferMessages &Session::transferMessages() {
 
 UserAddresses &Session::userAddresses() {
 	return *_userAddresses;
+}
+
+UsernamePayments &Session::usernamePayments() {
+	return *_usernamePayments;
 }
 
 TonConnect &Session::tonConnect() {

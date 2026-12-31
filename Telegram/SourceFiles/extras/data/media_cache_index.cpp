@@ -22,7 +22,15 @@ MediaCacheIndexResult readMediaCacheIndex(
 	if (!version) {
 		return {};
 	}
-	const auto binlogPath = base + QString::number(*version) + u"/binlog"_q;
+	return readCacheBinlog(base + QString::number(*version) + u"/binlog"_q, key, settings);
+}
+
+MediaCacheIndexResult readCacheBinlog(
+		const QString &binlogPath,
+		const Storage::EncryptionKey &key,
+		const Storage::Cache::details::Settings &settings,
+		Fn<void(const Storage::Cache::details::Store &)> visit) {
+	using namespace Storage::Cache::details;
 	auto file = Storage::File();
 	if (file.open(binlogPath, Storage::File::Mode::Read, key)
 			!= Storage::File::Result::Success
@@ -37,6 +45,9 @@ MediaCacheIndexResult readMediaCacheIndex(
 		MultiRemove,
 		MultiAccess>(wrapper);
 	const auto store = [&](const StoreWithTime &record) {
+		if (visit) {
+			visit(record);
+		}
 		entries[record.key] = record.tag;
 		return true;
 	};

@@ -262,15 +262,6 @@ void ConversationCache::traceHistory(
 }
 #endif
 
-Storage::Cache::Key ConversationCache::storageKey(HistoryCacheKey key) {
-	return {
-		SerializePeerId(key.peer),
-		key.sublistPeer
-			? (SerializePeerId(key.sublistPeer) | (uint64(1) << 63))
-			: uint64(key.topicRootId.bare),
-	};
-}
-
 bool ConversationCache::cacheable(const MTPMessage &message) {
 	if (!IsServerMsgId(IdFromMessage(message))) {
 		return false;
@@ -358,8 +349,12 @@ void ConversationCache::loadHistory(
 		std::make_shared<PeerRestorer>(
 			_session, std::move(peers), std::move(finish))->process();
 	});
-	_database.with([target = storageKey(key), userId, loaded](Database &db) {
-		auto data = CacheStorage::readHistory(db, target);
+	_database.with([
+		target = CacheStorage::historyKey(key),
+		userId,
+		loaded
+	](Database &db) {
+		auto data = CacheStorage::readHistory(db, target, userId);
 		crl::async([userId, loaded, data = std::move(data)] {
 			auto result = LoadedHistory();
 			if (!unpackHistory(data, userId, result.entry, result.peers)) {
@@ -1059,7 +1054,7 @@ void ConversationCache::saveHistories() {
 			}
 		});
 		_database.with([
-			target = storageKey(key),
+			target = CacheStorage::historyKey(key),
 			data = std::move(data),
 			saved
 		](Database &db) mutable {
@@ -1344,7 +1339,7 @@ void ConversationCache::historyCleared(PeerId peer) {
 				entry.dirty = false;
 				entry.bottomFresh = false;
 				_historyKeys.remove(key);
-				_database.with([target = storageKey(key)](Database &db) {
+				_database.with([target = CacheStorage::historyKey(key)](Database &db) {
 					(void)CacheStorage::removeHistory(db, target);
 				});
 			});

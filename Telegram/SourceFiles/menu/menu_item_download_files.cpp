@@ -49,7 +49,10 @@ struct Files {
 enum class Action { Download, SaveAs };
 
 [[nodiscard]] Data::Media *SaveableMedia(HistoryItem *item) {
-	return item && !item->forbidsSaving() && item->allowsMediaDownloadControls()
+	return item
+		&& item->computeUnavailableReason().isEmpty()
+		&& !item->forbidsSaving()
+		&& item->allowsMediaDownloadControls()
 		? item->media()
 		: nullptr;
 }
@@ -294,7 +297,7 @@ void AddAction(
 				controller->window().widget().get(),
 				saveAs ? text : tr::lng_download_path_choose(tr::now),
 				path == FileDialog::Tmp() ? QString() : QDir::cleanPath(path),
-				save);
+				crl::guard(&controller->session(), save));
 		} else {
 			const auto session = &controller->session();
 			save(path.isEmpty()

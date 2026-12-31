@@ -346,6 +346,7 @@ void ConfirmImportedMediaBox(
 	addChunk(chunk, true);
 }
 
+
 } // namespace
 
 void Widget::confirmImportedLocalMedia(BlocksImportResult &&imported) {
@@ -361,18 +362,15 @@ void Widget::confirmImportedLocalMedia(BlocksImportResult &&imported) {
 	const auto shared = std::make_shared<BlocksImportResult>(
 		std::move(imported));
 	const auto weak = QPointer<Widget>(this);
-	if (_keyboardStructuralSelectionActive) {
-		releaseKeyboard();
-	}
 	_show->showBox(Box(ConfirmImportedMediaBox, paths, [=](bool confirmed) {
 		if (!weak) {
 			return;
 		}
-		if (weak->_keyboardStructuralSelectionActive) {
-			weak->grabKeyboard();
-		}
 		if (confirmed) {
 			weak->resolveImportedLocalMedia(std::move(*shared));
+		}
+		if (weak && weak->hasKeyboardBlockSelection()) {
+			weak->setFocus();
 		}
 	}));
 }

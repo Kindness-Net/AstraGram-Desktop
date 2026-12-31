@@ -131,6 +131,9 @@ const std::vector<Page> &pages() {
 		{ u"calls"_q, &CallsId },
 		{ u"power-saving"_q, &PowerSavingId },
 		{ u"language"_q, &::Settings::LanguageId },
+		{ u"language-dialog"_q, nullptr, [](not_null<Controller*> controller) {
+			::Settings::ShowLanguageSettings(controller);
+		} },
 		{ u"about"_q, &AboutId },
 		{ u"premium"_q, &PremiumId },
 		{ u"business"_q, &BusinessId },
@@ -215,7 +218,8 @@ void showCategory(not_null<Controller*> controller, const SettingsType &type) {
 void showPage(not_null<Controller*> controller, const Page &page) {
 	const auto type = page.id ? page.id() : SettingsType();
 	const auto workspace = findWorkspace(controller);
-	if (type && workspace && workspace->state().section == type) {
+	if (type && workspace && workspace->state().section == type
+		&& workspace->state().contentShown) {
 		return;
 	}
 	const auto category = type

@@ -234,6 +234,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/abstract_box.h"
 #include "history/history_widget_internal.h"
 
+#include "mainwidget.h"
+
 using namespace HistoryWidgetDetails;
 
 void HistoryWidget::updateControlsVisibility() {
@@ -258,6 +260,13 @@ void HistoryWidget::updateControlsVisibility() {
 		}
 	};
 	const auto showField = [&] {
+		if (_draftHeldWithoutField && !_editMsgId) {
+			Ui::PostponeCall(_list.data(), [=] {
+				if (_draftHeldWithoutField && !_editMsgId) {
+					applyDraft(FieldHistoryAction::NewEntry);
+				}
+			});
+		}
 		if (_field->isHidden()) {
 			_field->show();
 			fieldVisibilityChanged = true;
@@ -312,12 +321,12 @@ void HistoryWidget::updateControlsVisibility() {
 		_businessBotStatus->show();
 	}
 	if (isChoosingTheme()
+		|| isBotStart()
 		|| (!editingMessage()
 			&& (isSearching()
 				|| isBlocked()
 				|| isJoinChannel()
 				|| isMuteUnmute()
-				|| isBotStart()
 				|| isReportMessages()))) {
 		const auto toggle = [&](Ui::FlatButton *shown) {
 			const auto toggleOne = [&](not_null<Ui::FlatButton*> button) {
@@ -403,13 +412,13 @@ void HistoryWidget::updateControlsVisibility() {
 			_botMenu->hide();
 		}
 		if (_tabbedPanel) {
-			_tabbedPanel->hide();
+			_tabbedPanel->hideFast();
 		}
 		if (_voiceRecordBar) {
-			_voiceRecordBar->hideFast();
+			_voiceRecordBar->dismiss();
 		}
 		if (_inlineResults) {
-			_inlineResults->hide();
+			_inlineResults->hideFast();
 		}
 		if (_sendRestriction) {
 			_sendRestriction->hide();
@@ -603,16 +612,16 @@ void HistoryWidget::updateControlsVisibility() {
 		_botKeyboardShow->hide();
 		_botKeyboardHide->hide();
 		if (_tabbedPanel) {
-			_tabbedPanel->hide();
+			_tabbedPanel->hideFast();
 		}
 		if (_voiceRecordBar) {
-			_voiceRecordBar->hideFast();
+			_voiceRecordBar->dismiss();
 		}
 		if (_composeSearch) {
 			_composeSearch->hideAnimated();
 		}
 		if (_inlineResults) {
-			_inlineResults->hide();
+			_inlineResults->hideFast();
 		}
 		if (_sendRestriction) {
 			_sendRestriction->show();
@@ -810,10 +819,15 @@ void HistoryWidget::unreadCountUpdated() {
 }
 
 void HistoryWidget::closeCurrent() {
-	if (controller()->isPrimary()) {
+	const auto id = controller()->windowId();
+	const auto chat = id.chat();
+	if (chat && (chat == _history || chat == _migrated)) {
+		controller()->window().close();
+	} else if (id.hasChatsList()
+		|| !controller()->content()->stackIsEmpty()) {
 		controller()->showBackFromStack();
 	} else {
-		controller()->window().close();
+		controller()->showByInitialId();
 	}
 }
 

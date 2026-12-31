@@ -18,6 +18,8 @@ public:
 		int maxHeight,
 		Fn<void()> changed);
 
+	// 最小高度沿用同一动画所有权，避免重新启用输入框自适应。
+	void setMinHeight(int height);
 	// 上限变化立即生效且不回调，与输入框原有的 setMaxHeight 一致。
 	void setMaxHeight(int height);
 	// 打开聊天等非输入场景直接到达目标高度。

@@ -212,7 +212,7 @@ Result editMessageText(const QStringList &args) {
 		[job](mtpRequestId) { finishJob(job, true, "text updated"); },
 		[job](const QString &error, mtpRequestId) {
 			finishJob(job, false, error.toStdString());
-		}, false);
+		});
 	return jobStarted(job);
 }
 
@@ -236,7 +236,7 @@ Result setMessagePreview(const QStringList &args) {
 		[id](mtpRequestId) { finishJob(id, true, "preview updated"); },
 		[id](const QString &error, mtpRequestId) {
 			finishJob(id, false, error.toStdString());
-		}, false);
+		});
 	return jobStarted(id);
 }
 

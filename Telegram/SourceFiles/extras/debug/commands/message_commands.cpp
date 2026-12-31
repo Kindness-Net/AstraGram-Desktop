@@ -326,6 +326,7 @@ using json = nlohmann::json;
 		MTPMessageReplyHeader(), // reply_to
 		MTP_int(base::unixtime::now()),
 		MTP_string(text),
+		MTPVector<MTPTranscriptionTimestamp>(),
 		media,
 		MTPReplyMarkup(),
 		MTPVector<MTPMessageEntity>(),

@@ -57,6 +57,7 @@ class ReadMetricsTracker;
 struct PinnedId;
 struct SelectedQuote;
 class AboutView;
+class BotThreadButton;
 } // namespace HistoryView
 
 namespace HistoryView::Reactions {
@@ -96,12 +97,20 @@ using namespace ::Ui;
 class VideoUserpic;
 } // namespace Dialogs::Ui
 
+class History;
 class HistoryInner;
 class HistoryMainElementDelegate;
 class HistoryMainElementDelegateMixin {
 public:
+	void setPlainMode(not_null<History*> history, bool plain);
+	void invalidateAttachments(not_null<const HistoryView::Element*> view);
+	void refreshAttachments(not_null<History*> history);
 	void setCurrent(HistoryInner *widget) {
 		_widget = widget;
+		if (!widget && _plain.value_or(false)) {
+			// 离开期间新增的视图没有活动委托，下次挂载需统一样式。
+			_plain.reset();
+		}
 	}
 	[[nodiscard]] bool hasCurrent() const {
 		return _widget != nullptr;
@@ -116,6 +125,8 @@ private:
 	HistoryMainElementDelegateMixin();
 
 	HistoryInner *_widget = nullptr;
+	std::optional<bool> _plain = false;
+	std::optional<int> _attachmentsFrom;
 
 };
 
@@ -151,7 +162,9 @@ public:
 	QAccessible::Role accessibilityChildSubItemRole() const override;
 	QString accessibilityChildSubItemName(
 		int row, int column) const override;
-	QString accessibilityChildSubItemValue(
+	QString accessibilityChildSubItemDescription(
+		int row, int column) const override;
+	QString accessibilityChildSubItemIdentifier(
 		int row, int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
@@ -282,7 +295,10 @@ public:
 	[[nodiscard]] float64 itemRevealOpacity(not_null<HistoryItem*> item) const;
 	[[nodiscard]] HistoryView::ItemRevealState itemRevealState(not_null<HistoryItem*> item) const;
 	[[nodiscard]] int itemTop(const Element *view) const;
+	[[nodiscard]] int itemVisualTop(not_null<const Element*> view) const;
+	[[nodiscard]] Element *lookupItemByVisualPoint(QPoint point) const;
 	[[nodiscard]] Element *viewByItem(const HistoryItem *item) const;
+	[[nodiscard]] QRect elementViewport(not_null<const Element*> view) const;
 	bool scrollToElementLocalY(
 		not_null<const Element*> view,
 		int localTop);
@@ -334,6 +350,10 @@ protected:
 	void contextMenuEvent(QContextMenuEvent *e) override;
 
 private:
+	void setupChatStyle();
+	void applyChatStyle();
+	[[nodiscard]] bool textUnderReactionButton(Element *view, QPoint point) const;
+	[[nodiscard]] Element *userpicAt(not_null<Element*> view, QPoint point);
 	void paintHistory(QPainter &p, const QRect &clip, bool backdrop);
 	friend class Tgw::ListSelection;
 	friend class Tgw::ListTouch;
@@ -350,6 +370,8 @@ private:
 	void applyAccessibilityFocus(int index, bool announceAlways);
 	[[nodiscard]] auto computeActiveColumns(int row) const
 		-> const std::vector<HistoryView::MessageSubItem> &;
+	[[nodiscard]] auto accessibilitySubItemAt(int row, int column) const
+		-> std::optional<HistoryView::MessageSubItem>;
 
 	void onTouchSelect();
 	void onTouchScrollTimer();
@@ -395,12 +417,12 @@ private:
 	//
 	// Method has "bool (*Method)(not_null<Element*> view, int itemtop, int itembottom)" signature
 	// if it returns false the enumeration stops immediately.
-	template <bool TopToBottom, typename Method>
+	template <bool TopToBottom>
 	void enumerateItemsInHistory(
 		History *history,
 		int historytop,
 		int visibleTop,
-		Method method);
+		Fn<bool(not_null<Element*>, int, int)> method);
 
 	template <EnumItemsDirection direction, typename Method>
 	void enumerateItems(Method method, int visibleTop = -1) {
@@ -418,11 +440,7 @@ private:
 		}
 	}
 
-	// This function finds all userpics on the left that are displayed and calls template method
-	// for each found userpic (from the top to the bottom) using enumerateItems() method.
-	//
-	// Method has "bool (*Method)(not_null<Element*> view, int userpicTop)" signature
-	// if it returns false the enumeration stops immediately.
+	// 头像矩形包含折叠和入场位移，绘制前还原入场偏移。
 	template <typename Method>
 	void enumerateUserpics(Method method, int visibleTop = -1);
 
@@ -635,7 +653,6 @@ private:
 	std::shared_ptr<Ui::ChatTheme> _theme;
 
 	History *_migrated = nullptr;
-	HistoryView::ElementDelegate *_migratedElementDelegate = nullptr;
 	int _contentWidth = 0;
 	int _historyMarginTop = 0;
 	int _historyMarginBottom = 0;
@@ -655,6 +672,7 @@ private:
 	int _prependAnchorDateHeight = 0;
 
 	std::unique_ptr<HistoryView::AboutView> _aboutView;
+	std::unique_ptr<HistoryView::BotThreadButton> _botThreadButton;
 	std::unique_ptr<HistoryView::EmptyPainter> _emptyPainter;
 	std::unique_ptr<HistoryView::TranslateTracker> _translateTracker;
 	std::unique_ptr<HistoryView::ReadMetricsTracker> _readMetricsTracker;

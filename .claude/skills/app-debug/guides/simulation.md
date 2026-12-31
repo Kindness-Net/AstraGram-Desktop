@@ -25,7 +25,9 @@ simulation.open group + screenshot.take
 
 ## 资讯样本
 
-`simulation.news [show|empty|interests|state|close]` 使用独立离线模拟配置。`show` 打开含搜索、兴趣与广告的两页帖子，`news.tabs` 切换推荐与已添加，`news.expand` 切换布局；右键帖子打开正式菜单。`empty` 打开空列表，`interests` 打开资讯设置，`state` 查询当前样本，`close` 结束样本。
+`simulation.news [show|empty|interests|refresh|state|close]` 使用独立离线模拟配置。`show` 打开含搜索、兴趣与广告的两页帖子，`news.tabs` 切换推荐与已添加，`news.expand` 切换布局；右键帖子打开正式菜单。`empty` 丢弃本会话停放的推荐列表后打开空样本，`close` 后再 `show` 则保留非空推荐的阅读位置，`interests` 打开资讯设置，`state` 的 `selected` 是选中的兴趣数，当前页签看可见的 `news.forYou` 或 `news.added`，`close` 结束样本。
+
+退出搜索再在非空推荐页向下滚动，`simulation.news refresh` 通过资讯流的刷新入口追加到顶部。首次提供 3 条固定新帖，重复刷新由正式逻辑去重，不消耗历史分页。等动画结束后点击 `news.newPosts`，检查推荐滚动区回到顶部且按钮隐藏。
 
 `simulation.news-ads [verify]` 通过正式回包入口检查广告请求、取消、解析和恢复。先执行 `simulation.news close`，再运行检查。关闭前的旧回包在关闭期间及重开后均被丢弃，当前回包只接收一次；`checks` 各项及 `passed` 均应为 `true`，原广告设置在结束时恢复。已读与阅读统计使用 [隐身模式](ghost.md#资讯已读与阅读统计) 的指令检查。
 
@@ -82,7 +84,7 @@ simulation.widget state + screenshot.take
 | 群组 | `restricted` | 发送限制 |
 | 群组 | `requests` | 管理权限、加入申请、置顶和视频聊天管理菜单 |
 | 群组 | `slow` | 慢速模式；每次打开刷新倒计时 |
-| 群组 | `protected-group` | 内容保护和置顶 |
+| 群组 | `protected-group` | 内容保护和置顶。第 5 条为已读 TTL 图片；开启消息留档时可用 `cache.layout` 核 `burnt` 和 Plain 连缀标记，与 `group` 第 4 条的 `deleted` 对照；不打开或下载媒体 |
 | 群组 | `send-as` | 本人与频道两种发送身份，默认选中频道，可通过输入框按钮在本地切换 |
 | 群组 | `voice-restricted` | 只禁止语音和视频消息，附件菜单的录制项置灰 |
 | 频道 | `channel` | 公告、置顶、浏览次数、通知按钮，最新帖子停在发送中 |
@@ -130,6 +132,12 @@ simulation.widget state + screenshot.take
 
 `send-as` 同时支持 `main` 与 `alternate`，使用 `showSendAsButtonInMessageField` 检查身份按钮的显示、隐藏及输入区占位。
 `simulation.list` 中的 `sendAsCount` 和 `sendAsPeerId` 报告可选身份数量与实际选中身份；隐藏按钮应保留后者，切换身份只在本地生效。
+
+## 移行与撤销
+
+在独立离线模拟配置的全部会话列表中选择“私聊 · 陌生人”和相邻会话，执行 `simulation.undo-row`。固定的 `contact` 行暂时隐藏，观察其余勾选、行移位和正式撤销倒计时。点击撤销或等 5 秒均会恢复样本行，不发送删除请求。
+
+用 `job.status <jobId>` 查询终态。`before`、`hidden`、`after` 为默认列表中的行索引，隐藏时为负。`undone` 区分主动撤销和提交分支；切换会话或出现其他撤销操作可能提前提交，以 `elapsedMs` 和实际操作为准。
 
 ## 临时触发
 
@@ -224,7 +232,8 @@ simulation.widget state + screenshot.take
 跨会话检查覆盖清理一个会话期间，另一个会话的主动删除和发送者查询仍准确完成，并验证删除结果已写入磁盘。
 消息链接检查覆盖旧末尾缓存缺少定位目标时等待服务器、普通翻页保留命中，以及刷新后可定位目标。
 检查沿真实 `ConversationCache` 的读写接口构造有限本地响应，并调用最新请求准备、缓存解析和新消息列表快照；读写与清理均限于模拟样本。
-结果只含编号、数量和通过状态，全部 `cases[].pass`、`latestRequestPass` 与总 `pass` 均应为 `true`；任务结束恢复缓存原启用状态，固定样本随模拟会话销毁。
+结果只含编号、数量和通过状态，全部 `cases[].pass`、`latestRequestPass` 与总 `pass` 均应为 `true`；任务结束恢复缓存原启用状态。模拟资料随会话销毁，已写入专库的历史可保留。
+核对跨进程留存时，两次都用同一个独立配置、相同模拟身份和 `--offline`。检查后用 `cache.history-info` 记录非空且已保存的模拟历史；正常退出并重启，进入模拟模式后直接读同一键，对照 `cache.memory-stats` 的磁盘读取增量及区间数量，不重复构造样本。
 这证明本地缓存和新列表边界；`cache.state` 的 `latestSliceMessages` 仅反映当前列表快照，新视图网络入口另用 `cache.trace-history` 核对。
 
 `simulation.chat-folders <single|none|pending>` 仅在独立模拟配置中，从全部对话开始，沿正式加载通知保留首个自定义分组或清空自定义分组。

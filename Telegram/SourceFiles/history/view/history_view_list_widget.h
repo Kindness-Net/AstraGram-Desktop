@@ -46,6 +46,7 @@ class Show;
 class PopupMenu;
 class ChatTheme;
 class ElasticScroll;
+class PlainShadow;
 struct ChatPaintContext;
 struct ChatPaintContextArgs;
 enum class TouchScrollState;
@@ -58,6 +59,7 @@ class VideoUserpic;
 } // namespace Dialogs::Ui
 
 namespace Window {
+class SectionWidget;
 class SessionController;
 } // namespace Window
 
@@ -95,6 +97,7 @@ namespace HistoryView {
 struct ItemRevealState;
 
 class AboutView;
+class BotThreadButton;
 struct TextState;
 struct StateRequest;
 class ElementOverlayHost;
@@ -257,12 +260,22 @@ public:
 	virtual bool listShowForumThreadBars() const { return false; }
 	virtual AboutView *listAboutView() { return nullptr; }
 	virtual bool listInvertedOrder() { return false; }
+	virtual rpl::producer<bool> listBubblelessIncomingValue() {
+		return rpl::single(false);
+	}
 
 };
 
 class WindowListDelegate : public ListDelegate {
 public:
-	explicit WindowListDelegate(not_null<Window::SessionController*> window);
+	enum class PlainMode : uchar {
+		Unsupported,
+		Supported,
+	};
+
+	explicit WindowListDelegate(
+		not_null<Window::SessionController*> window,
+		PlainMode plainMode = PlainMode::Unsupported);
 
 	not_null<Window::SessionController*> listWindow() override;
 	not_null<QWidget*> listEmojiInteractionsParent() override;
@@ -292,9 +305,30 @@ public:
 	void listLaunchDrag(
 		std::unique_ptr<QMimeData> data,
 		Fn<void()> finished) override;
+	rpl::producer<bool> listBubblelessIncomingValue() override;
+
+protected:
+	void applyChatStyle(const std::shared_ptr<Ui::ChatTheme> &theme);
+	void refreshChatStyle(const std::shared_ptr<Ui::ChatTheme> &theme);
+	[[nodiscard]] QPixmap grabWithChatStyle(
+		not_null<Window::SectionWidget*> section,
+		const std::shared_ptr<Ui::ChatTheme> &theme);
+	void paintChatBackground(
+		not_null<Window::SectionWidget*> section,
+		not_null<Ui::ChatTheme*> theme,
+		QRect clip,
+		QWidget *target = nullptr) const;
+	void updateBottomShadow(
+		base::unique_qptr<Ui::PlainShadow> &shadow,
+		not_null<Window::SectionWidget*> section,
+		QRect scroll) const;
 
 private:
+	[[nodiscard]] bool plain() const;
+
 	const not_null<Window::SessionController*> _window;
+	const PlainMode _plainMode = PlainMode::Unsupported;
+	bool _chatStyleApplied = false;
 
 };
 
@@ -389,6 +423,7 @@ public:
 	[[nodiscard]] Fn<Element*(const HistoryItem*)> viewLookup() const;
 	Element *viewByPosition(Data::MessagePosition position) const;
 	[[nodiscard]] int itemTop(not_null<const Element*> view) const;
+	[[nodiscard]] float64 itemVisualTop(not_null<const Element*> view) const;
 	std::optional<int> scrollTopForView(not_null<Element*> view) const;
 	[[nodiscard]] bool animatedScrolling() const;
 #ifdef _DEBUG
@@ -419,6 +454,7 @@ public:
 	void showAtPositionKept(
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
+		Fn<int()> roomAbove,
 		Fn<void(bool found)> done);
 	[[nodiscard]] bool keepsPosition() const;
 	void refreshViewer();
@@ -562,6 +598,7 @@ public:
 	bool elementUnderCursor(not_null<const Element*> view) override;
 	bool elementContentUnderCursor(not_null<const Element*> view) override;
 	SelectionModeResult elementInSelectionMode(const Element *view) override;
+	QRect elementViewport(not_null<const Element*> view) override;
 	bool elementIntersectsRange(
 		not_null<const Element*> view,
 		int from,
@@ -608,6 +645,7 @@ public:
 		const FullMsgId &context) override;
 	void elementHandleViaClick(not_null<UserData*> bot) override;
 	ElementChatMode elementChatMode() override;
+	bool elementBubblelessIncoming() override;
 	not_null<Ui::PathShiftGradient*> elementPathShiftGradient() override;
 	void elementReplyTo(const FullReplyTo &to) override;
 	void elementStartInteraction(not_null<const Element*> view) override;
@@ -652,7 +690,9 @@ public:
 	QAccessible::Role accessibilityChildSubItemRole() const override;
 	QString accessibilityChildSubItemName(
 		int row, int column) const override;
-	QString accessibilityChildSubItemValue(
+	QString accessibilityChildSubItemDescription(
+		int row, int column) const override;
+	QString accessibilityChildSubItemIdentifier(
 		int row, int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
@@ -717,6 +757,8 @@ private:
 	void pruneAccessibilityIdentities();
 	[[nodiscard]] auto computeActiveColumns(int row) const
 		-> const std::vector<HistoryView::MessageSubItem> &;
+	[[nodiscard]] auto accessibilitySubItemAt(int row, int column) const
+		-> std::optional<HistoryView::MessageSubItem>;
 
 	struct MouseState {
 		MouseState();
@@ -751,6 +793,7 @@ private:
 	struct KeptPosition {
 		FullMsgId itemId;
 		int shift = 0;
+		std::optional<int> handoffY;
 		bool bottom = false;
 		bool holding = false;
 		bool painted = false;
@@ -809,7 +852,14 @@ private:
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
 		Fn<void(bool found)> done);
+	bool showAtPositionKeptNow(
+		Data::MessagePosition position,
+		const Window::SectionShow &params,
+		int roomAbove,
+		Fn<void(bool found)> done);
 	[[nodiscard]] Element *keptView() const;
+	[[nodiscard]] int keptTop(not_null<const Element*> view) const;
+	[[nodiscard]] bool keptHandoff() const;
 	[[nodiscard]] int keptRoom() const;
 	[[nodiscard]] std::optional<int> keptScrollTop() const;
 	bool applyKeptPosition();
@@ -847,6 +897,11 @@ private:
 	void itemRemoved(not_null<const HistoryItem*> item);
 	QPoint mapPointToItem(QPoint point, const Element *view) const;
 
+	struct RowTextState {
+		std::optional<Element*> view;
+		std::optional<StateRequest> request;
+		TextState state;
+	};
 	struct HighlightedMenuTarget {
 		not_null<Element*> view;
 		QRect bounds;
@@ -873,6 +928,8 @@ private:
 	void checkMoveToOtherViewer();
 	void updateVisibleTopItem();
 	void updateItemsGeometry();
+	[[nodiscard]] int refreshFirstShown();
+	void applyBubblelessIncoming();
 	[[nodiscard]] int collapseGapsTotal() const;
 	[[nodiscard]] AboutView *aboutView() const;
 	[[nodiscard]] int countBottomPadding() const;
@@ -880,6 +937,11 @@ private:
 	void setItemsTop(int top);
 	void refreshAttachmentsFromTill(int from, int till);
 	void refreshAttachmentsAtIndex(int index);
+	[[nodiscard]] int refreshPlainRunStart(int index);
+	[[nodiscard]] StateRequest rowTextStateRequest() const;
+	[[nodiscard]] RowTextState stateUnderReactionButton(
+		QPoint point,
+		not_null<Reactions::ButtonParameters*> parameters) const;
 
 	void toggleScrollDateShown();
 	void repaintScrollDateCallback();
@@ -1006,7 +1068,6 @@ private:
 	void animateItemReorder(const std::vector<ItemOrderPosition> &previous);
 	void reorderItemsCallback();
 	[[nodiscard]] float64 itemReorderShift(not_null<const Element*> view) const;
-	[[nodiscard]] float64 itemVisualTop(not_null<const Element*> view) const;
 	[[nodiscard]] QRect itemAnimationClip(QRect clip) const;
 	[[nodiscard]] bool keepsBottomForSending() const;
 	void extendSendingLanding(crl::time duration);
@@ -1046,7 +1107,7 @@ private:
 	// This function finds all userpics on the left that are displayed and calls template method
 	// for each found userpic (from the top to the bottom) using enumerateItems() method.
 	//
-	// Method has "bool (*Method)(not_null<Element*> view, int userpicTop)" signature
+	// Method has "bool (*Method)(not_null<Element*> view, QRect geometry)" signature
 	// if it returns false the enumeration stops immediately.
 	template <typename Method>
 	void enumerateUserpics(Method method, int visibleTop, bool painting = false);
@@ -1118,6 +1179,7 @@ private:
 
 	base::unique_qptr<Ui::RpWidget> _emptyInfo = nullptr;
 	AboutView *_aboutView = nullptr;
+	std::unique_ptr<BotThreadButton> _botThreadButton;
 
 	std::unique_ptr<HistoryView::Reactions::Manager> _reactionsManager;
 	rpl::variable<HistoryItem*> _reactionsItem;
@@ -1197,6 +1259,7 @@ private:
 	Qt::CursorShape _cursor = style::cur_default;
 
 	bool _isChatWide = false;
+	bool _bubblelessIncoming = false;
 	bool _refreshingViewer = false;
 	bool _firstContentShown = false;
 	bool _showFinished = false;

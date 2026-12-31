@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/flat_set.h"
 #include "base/qt/qt_compare.h"
 #include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "data/data_message_reaction_id.h"
 
 class HistoryItem;
@@ -33,7 +34,7 @@ struct FoundMessages {
 	bool failed = false;
 };
 
-class MessagesSearch final {
+class MessagesSearch final : public base::has_weak_ptr {
 public:
 	struct Request {
 		QString query;
@@ -112,6 +113,7 @@ private:
 
 	int _searchInHistoryRequest = 0; // Not real mtpRequestId.
 	mtpRequestId _requestId = 0;
+	bool _cacheOutdated = false;
 
 	bool _probeDone = false;
 	bool _probeFromFinished = false;
@@ -140,6 +142,8 @@ private:
 	bool _failed = false;
 
 	rpl::event_stream<FoundMessages> _messagesFounds;
+
+	rpl::lifetime _lifetime;
 
 };
 

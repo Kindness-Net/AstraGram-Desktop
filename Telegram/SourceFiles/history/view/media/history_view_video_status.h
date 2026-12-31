@@ -13,6 +13,7 @@ class QPainter;
 
 namespace Ui {
 class RadialAnimation;
+class MediaProgressAnimation;
 struct ChatPaintContext;
 } // namespace Ui
 
@@ -35,6 +36,26 @@ void PaintVideoCornerStatus(
 	const VideoCornerStatus &status);
 
 [[nodiscard]] QRect VideoCornerDownloadRect(QPoint position);
+
+struct CompactVideoStatus {
+	QRect background;
+	QRect download;
+	QString text;
+	int radialSize = 0;
+};
+
+[[nodiscard]] CompactVideoStatus ComputeCompactVideoStatus(
+	QRect geometry,
+	const QString &duration,
+	const QString &size,
+	bool download);
+
+void PaintCompactVideoStatus(
+	QPainter &p,
+	const Ui::ChatPaintContext &context,
+	const CompactVideoStatus &status,
+	bool loading,
+	Ui::MediaProgressAnimation *radial);
 
 void PaintVideoTimestampMark(
 	QPainter &p,

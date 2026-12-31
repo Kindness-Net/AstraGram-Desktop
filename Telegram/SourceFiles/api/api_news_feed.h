@@ -41,6 +41,7 @@ struct NewsFeedPage {
 	int interests = -1;
 	int units = 0;
 	bool advanced = false;
+	bool refresh = false;
 };
 
 [[nodiscard]] bool NewsAvailable(not_null<Main::Session*> session);
@@ -62,9 +63,11 @@ public:
 		NewsFeedType type,
 		const QString &query);
 
-	void requestNext(int limit = kNewsFeedPerPage);
+	void requestNext(int limit = kNewsFeedPerPage, bool refresh = false);
+	void resumeAfterPrepend();
 	void requestAds(Fn<void(Data::SponsoredForNews&&)> done);
 
+	[[nodiscard]] bool newDue() const;
 	[[nodiscard]] bool loading() const;
 	[[nodiscard]] bool adsLoading() const;
 	[[nodiscard]] bool full() const;
@@ -79,14 +82,14 @@ public:
 #endif // _DEBUG
 
 private:
-	void requestForYou(int limit);
+	void requestForYou(int limit, bool refresh);
 	void applyAdsReply(
 		mtpRequestId id,
 		const MTPmessages_SponsoredMessages &result,
 		const Fn<void(Data::SponsoredForNews&&)> &done);
 	void applyAdded(const MTPfeed_FeedMessages &result, int revision);
 	void applyPage(const MTPDfeed_feedMessages &data);
-	void applyForYou(const MTPDfeed_forYouFeed &data);
+	void applyForYou(const MTPDfeed_forYouFeed &data, bool refresh);
 
 	const not_null<Main::Session*> _session;
 	const NewsFeedType _type;
@@ -94,10 +97,10 @@ private:
 	MTP::Sender _api;
 	Data::MessagePosition _offset;
 	base::flat_set<FullMsgId> _delivered;
+	int64 _requestedAt = 0;
 	mtpRequestId _requestId = 0;
 	mtpRequestId _adsRequestId = 0;
 	bool _full = false;
-	bool _adsFinished = false;
 #ifdef _DEBUG
 	int _debugPage = 0;
 #endif // _DEBUG

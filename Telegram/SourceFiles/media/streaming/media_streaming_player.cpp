@@ -21,6 +21,7 @@ namespace {
 constexpr auto kBufferFor = 3 * crl::time(1000);
 constexpr auto kLoadInAdvanceForRemote = 32 * crl::time(1000);
 constexpr auto kLoadInAdvanceForLocal = 5 * crl::time(1000);
+constexpr auto kMaxPendingVideoBatches = 2;
 constexpr auto kMsFrequency = 1000; // 1000 ms per second.
 
 // If we played for 3 seconds and got stuck it looks like we're loading
@@ -429,8 +430,20 @@ bool Player::fileProcessPackets(
 					_video->streamTimeBase()),
 				crl::time(0),
 				computeVideoDuration() - 1);
-			crl::on_main(&_sessionGuard, [=] {
+			const auto loop = _options.loop
+				&& (_options.frameSeek == FrameSeek::None);
+			if (loop) {
+				++_pendingVideoBatches;
+			}
+			const auto guard = base::make_weak(&_sessionGuard);
+			crl::on_main(guard, [=] {
 				videoReceivedTill(till);
+				if (loop && guard) {
+					const auto pending = _pendingVideoBatches.fetch_sub(1);
+					if (pending == kMaxPendingVideoBatches) {
+						_file->wake();
+					}
+				}
 			});
 			_video->process(base::take(list));
 		} else {
@@ -479,8 +492,11 @@ bool Player::fileReadMore() {
 		_readTillEnd = false;
 		return true;
 	}
-	// 回到片头后允许预读首批包，解码器消费上一轮的片尾标记后再继续。
-	return !_readTillEnd && !_pauseReading && !_videoLoopPending;
+	// 片尾等待解码消费，预读队列同时受上游批次数量限制。
+	return !_readTillEnd
+		&& !_pauseReading
+		&& !_videoLoopPending
+		&& _pendingVideoBatches < kMaxPendingVideoBatches;
 }
 
 void Player::streamReady(Information &&information) {
@@ -791,9 +807,14 @@ void Player::start() {
 	rpl::merge(
 		_audio ? _audio->waitingForData() : nullptr,
 		_video ? _video->waitingForData() : nullptr
-	) | rpl::filter([=] {
-		return !bothReceivedEnough(kBufferFor);
-	}) | rpl::on_next([=] {
+	) | rpl::on_next([=] {
+		if (_options.loop && _video && _pauseReading) {
+			_pauseReading = false; // Short loops may need the drain packet.
+			_file->wake();
+		}
+		if (bothReceivedEnough(kBufferFor)) {
+			return;
+		}
 		_pausedByWaitingForData = true;
 		updatePausedState();
 		_updates.fire({ WaitingForData{ true } });
@@ -872,6 +893,7 @@ void Player::stop(bool stillActive) {
 	_videoFinished = false;
 	_pauseReading = false;
 	_videoLoopPending = false;
+	_pendingVideoBatches = 0;
 	_readTillEnd = false;
 	_loopingShift = 0;
 	_durationByPackets = 0;

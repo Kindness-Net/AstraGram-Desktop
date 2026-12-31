@@ -4,11 +4,12 @@
 #include "extras/ui/components/field_height_animation.h"
 #include "extras/ui/components/floating_surface_host.h"
 #include "history/history_inner_widget.h"
-#include "mainwidget.h"
 #include "ui/chat/floating_bar.h"
 #include "ui/painter.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/fields/input_field.h"
+#include "window/section_background.h"
+#include "window/window_session_controller.h"
 #include "styles/style_chat_helpers.h"
 
 void HistoryWidget::setupFrostedBackground() {
@@ -29,17 +30,7 @@ void HistoryWidget::setupFrostedBackground() {
 				|| _showAnimation || hasPendingResizedItems()) {
 				return false;
 			}
-			const auto content = controller()->content();
-			const auto fromY = content->backgroundFromY();
-			p.save();
-			p.translate(0, fromY);
-			Window::SectionWidget::PaintBackground(
-				p,
-				controller()->currentChatTheme(),
-				QSize(width(), content->height()),
-				area.translated(0, -fromY),
-				controller()->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
-			p.restore();
+			Window::PaintChatBackdrop(p, this, controller()->currentChatTheme(), area);
 
 			const auto position = _list->mapTo(this, QPoint());
 			const auto clip = area.intersected(_scroll->geometry());
@@ -80,7 +71,8 @@ void HistoryWidget::updateComposeSurfaceVisibility() {
 		&& !_scroll->isHidden()
 		&& !isSearching()
 		&& (fieldOrDisabledShown() || isRecording()
-			|| replyTo() || readyToForward() || _kbShown || _suggestOptions);
+			|| (replyTo() && !isBotStart())
+			|| readyToForward() || _kbShown || _suggestOptions);
 	if (visible) {
 		updateComposeSurface();
 	}

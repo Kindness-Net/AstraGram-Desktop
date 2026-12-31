@@ -456,7 +456,6 @@ void lockedDemoBox(not_null<Ui::GenericBox*> box) {
 			const auto user = controller->session().user();
 			return Box(Ui::CollectibleInfoBox, Ui::CollectibleInfo{
 				.entity = u"@astragram"_q,
-				.copyText = u"https://t.me/astragram"_q,
 				.ownerUserpic = Ui::MakeUserpicThumbnail(user),
 				.ownerName = user->name(),
 				.cryptoAmount = 1000000000,

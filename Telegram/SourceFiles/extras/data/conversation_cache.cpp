@@ -21,6 +21,11 @@
 #include "mainwindow.h"
 #include "window/window_session_controller.h"
 
+#ifdef _DEBUG
+#include <QtCore/QDir>
+#include <QtCore/QFileInfo>
+#endif
+
 namespace Extras {
 namespace {
 
@@ -28,15 +33,22 @@ using namespace CacheSerialization;
 using CacheStorage::Database;
 using CacheStorage::Error;
 
-constexpr auto kListMetadataPref = "conversation-list-metadata";
+constexpr auto kCheckedLayerPref = "conversation-cache-checked-layer";
 constexpr auto kForegroundSaveDelay = crl::time(5000);
 constexpr auto kBackgroundSaveDelay = crl::time(30000);
 constexpr auto kForegroundDialogsSaveDelay = crl::time(30000);
 constexpr auto kBackgroundDialogsSaveDelay = crl::time(180000);
 
-void clearLegacyDialogs(not_null<Main::Session*> session) {
-	session->local().clearPref(kSnapshotPref);
-	session->local().clearPref(kListMetadataPref);
+[[nodiscard]] quint32 clearOutdatedPrefs(not_null<Main::Session*> session) {
+	auto cleared = quint32();
+	for (const auto key : { "conversation-cache", "conversation-list-metadata" }) {
+		const auto bytes = session->local().readPref<QByteArray>(key);
+		if (const auto layer = outdatedLayer(bytes, session->userId())) {
+			session->local().clearPref(key);
+			cleared = layer;
+		}
+	}
+	return cleared;
 }
 
 [[nodiscard]] Storage::Cache::Database::Settings cacheSettings() {
@@ -45,6 +57,100 @@ void clearLegacyDialogs(not_null<Main::Session*> session) {
 	result.totalTimeLimit = 0;
 	return result;
 }
+
+[[nodiscard]] QString cachePath(not_null<Main::Session*> session) {
+	// 媒体缓存会清理自身目录，历史缓存必须放在同级目录。
+	return session->local().cachePath() + u"-conversations"_q;
+}
+
+#ifdef _DEBUG
+using CacheStorage::historyFile;
+using CacheStorage::placeName;
+using Store = Storage::Cache::details::Store;
+using StoredFiles = std::map<QString, Store>;
+
+[[nodiscard]] StoredFiles storedFiles(const QString &folder) {
+	auto result = StoredFiles();
+	const auto dirs = QDir(folder).entryList({ u"??"_q },
+		QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+	for (const auto &dir : dirs) {
+		const auto files = QDir(folder + dir).entryList(
+			{ u"????????????"_q }, QDir::Files | QDir::NoSymLinks);
+		for (const auto &file : files) {
+			result.emplace(dir + '/' + file, Store());
+		}
+	}
+	return result;
+}
+
+void inspectRetiredFiles(
+		const StoredFiles &files,
+		ConversationCache::DebugDiskStats &result) {
+	result.orphanFiles = files.size();
+	for (const auto &[name, record] : files) {
+		const auto key = record.key;
+		result.unloggedFiles += !key.valid();
+		result.retiredPages += key.high == CacheStorage::kPageNamespace;
+		result.retiredHistories += historyFile(key);
+		result.retiredSnapshots += (key == CacheStorage::kDialogs
+			|| key == CacheStorage::kIndex);
+	}
+}
+
+void inspectReferences(
+		Database &db,
+		const QString &path,
+		const Storage::EncryptionKey &encryption,
+		UserId user,
+		ConversationCache::DebugDiskStats &result) {
+	const auto folder = CacheStorage::cacheFolder(path);
+	auto files = storedFiles(folder);
+	const auto entries = CacheStorage::liveEntries(
+		db,
+		result.entries,
+		folder,
+		encryption,
+		cacheSettings(),
+		[&](const Store &record) {
+			const auto i = files.find(placeName(record.place));
+			if (i != end(files)) {
+				i->second = record;
+			}
+		});
+	if (!entries) {
+		result.matchedEntries = -1;
+		return;
+	}
+	for (const auto &[key, entry] : *entries) {
+		++result.matchedEntries;
+		result.queryPlaceholders += (key == CacheStorage::Key{ 0, 1 })
+			&& !entry.tag && entry.size == 1;
+		const auto page = !entry.tag && key.high == CacheStorage::kPageNamespace && key.low;
+		result.pageKeys += page;
+		const auto name = placeName(entry.place);
+		if (!QFileInfo(folder + name).isFile()) {
+			result.missingBytes += entry.size;
+			continue;
+		}
+		++result.presentFiles;
+		result.pageFiles += page;
+		if (!files.erase(name)) {
+			continue;
+		}
+		++result.uniqueFiles;
+		if (!entry.tag && historyFile(key)) {
+			++result.singleFiles;
+			const auto layer = CacheStorage::singleFileLayer(
+				folder + name, encryption, user).value_or(0);
+			result.oldSingleFiles += layer && layer < MTP::details::kCurrentLayer;
+			result.currentSingleFiles += layer == MTP::details::kCurrentLayer;
+		}
+	}
+	if (result.matchedEntries == result.entries) {
+		inspectRetiredFiles(files, result);
+	}
+}
+#endif
 
 [[nodiscard]] MTPDialog makeDialog(
 		not_null<History*> history,
@@ -81,10 +187,7 @@ void clearLegacyDialogs(not_null<Main::Session*> session) {
 
 ConversationCache::ConversationCache(not_null<Main::Session*> session)
 : _session(session)
-, _database(
-	// 媒体缓存会清理自身目录，历史缓存必须放在同级目录。
-	session->local().cachePath() + u"-conversations"_q,
-	cacheSettings())
+, _database(cachePath(session), cacheSettings())
 , _saveTimer([=] { saveChanges(); })
 , _dialogsTimer([=] { saveDialogs(); })
 , _preloadTimer([=] { preloadNext(); })
@@ -113,62 +216,62 @@ void ConversationCache::restore() {
 	_database.with_sync([&](Database &db) {
 		bytes = CacheStorage::read(db, CacheStorage::kDialogs);
 	});
-	const auto legacy = bytes.isEmpty();
-	if (legacy) {
-		bytes = _session->local().readPref<QByteArray>(kSnapshotPref);
-	} else {
-		clearLegacyDialogs(_session);
-	}
-	if (!bytes.isEmpty()) {
-		QDataStream stream(bytes);
-		auto peers = QByteArray();
-		auto dialogsBytes = QByteArray();
-		auto filtersBytes = QByteArray();
-		if (readHeader(stream, _session->userId())) {
-			stream >> peers >> dialogsBytes >> filtersBytes;
-			auto metadata = QByteArray();
-			if (legacy) {
-				metadata = _session->local().readPref<QByteArray>(kListMetadataPref);
-			} else {
-				stream >> metadata;
+	const auto indexed = onMain<CacheStorage::StartupIndex>(_session, [=](
+			CacheStorage::StartupIndex index) {
+		if (index.error.type != Error::Type::None) {
+			_session->local().clearPref(kCheckedLayerPref);
+			LOG(("Conversation cache: could not clear outdated storage."));
+			disable();
+		} else if (_enabled) {
+			if (index.retry) {
+				_session->local().clearPref(kCheckedLayerPref);
+			} else if (index.scanned) {
+				_session->local().writePref<int>(
+					kCheckedLayerPref,
+					int(MTP::details::kCurrentLayer));
 			}
-			const auto dialogs = decode<MTPmessages_Dialogs>(dialogsBytes);
-			const auto filters = decode<MTPmessages_DialogFilters>(filtersBytes);
-			if (stream.status() == QDataStream::Ok && stream.atEnd()
-				&& dialogs && filters
-				&& dialogs->type() == mtpc_messages_dialogs) {
-				restorePeers(peers);
-				const auto &data = dialogs->c_messages_dialogs();
-				for (const auto &message : data.vmessages().v) {
-					if (cacheable(message)) {
-						_lastMessages.emplace(PeerFromMessage(message), message);
-					}
-				}
-				for (const auto &dialog : data.vdialogs().v) {
-					const auto &fields = dialog.c_dialog();
-					const auto peer = peerFromMTP(fields.vpeer());
-					_dialogs.emplace(peer, dialog);
-					_restoredDialogs.emplace(peer, fields.vfolder_id()->v);
-				}
-				_session->data().chatsFilters().restoreCached(
-					filters->data().vfilters().v,
-					filters->data().is_tags_enabled());
-				auto messages = QVector<MTPMessage>();
-				for (const auto &[peer, message] : _lastMessages) {
-					messages.push_back(message);
-				}
-				_session->data().applyDialogs(nullptr, messages, data.vdialogs().v);
-				restoreListMetadata(metadata);
-				_restoredCount = _restoredDialogs.size();
-				_hasDialogsSnapshot = true;
+#ifdef _DEBUG
+			_startupScanned = index.scanned;
+			_removedSingles = index.removedSingles;
+			_removedMissingPages = index.removedMissingPages;
+#endif
+			const auto prefs = clearOutdatedPrefs(_session);
+			_clearedLayer = index.clearedLayer ? index.clearedLayer : prefs;
+			restoreIndex(index.bytes);
+		}
+		_indexReady = true;
+		for (const auto &[peer, message] : _lastMessages) {
+			rememberWidgetPeer(message);
+			if (!peerIsChannel(peer)) {
+				_nonChannelPeers[IdFromMessage(message)] = peer;
 			}
 		}
-	}
+		for (const auto key : _historyKeys) {
+			if (key.topicRootId || key.sublistPeer) {
+				loadHistory(key, [](HistoryEntry &) {});
+			}
+		}
+		for (auto &done : base::take(_afterIndex)) {
+			done();
+		}
+	});
+	// 与历史读写共用串行队列，清理先于本次会话的首次写入。
+	const auto checked = _session->local().readPref<int>(kCheckedLayerPref)
+		== int(MTP::details::kCurrentLayer);
+	_database.with([
+		indexed,
+		bytes,
+		checked,
+		user = _session->userId(),
+		path = cachePath(_session),
+		encryption = _session->local().cacheKey()
+	](Database &db) {
+		indexed(CacheStorage::prepareIndex(
+			db, bytes, user, path, encryption, cacheSettings(), checked));
+	});
+	restoreDialogs(bytes);
 	_restoring = false;
 	_ready = true;
-	if (legacy && !bytes.isEmpty()) {
-		scheduleDialogsSave();
-	}
 	const auto preload = [&](not_null<Dialogs::MainList*> list) {
 		for (const auto row : list->indexed()->all()) {
 			preloadUserpic(row->history());
@@ -204,70 +307,92 @@ void ConversationCache::restore() {
 	}, _lifetime);
 	_session->data().chatsFilters().changed(
 	) | rpl::on_next([=] { scheduleDialogsSave(); }, _lifetime);
+}
 
-	const auto indexed = onMain<QByteArray>(_session, [=](QByteArray bytes) {
-		QDataStream stream(bytes);
-		if (!bytes.isEmpty() && readHeader(stream, _session->userId())) {
-			auto widgetPeers = base::flat_map<uint64, base::flat_set<PeerId>>();
-			auto count = qint32();
-			stream >> count;
-			for (auto i = 0; i < count && !stream.atEnd(); ++i) {
-				auto peer = quint64();
-				auto topic = qint64();
-				auto sublist = quint64();
-				stream >> peer >> topic >> sublist;
-				_historyKeys.emplace(HistoryCacheKey{
-					DeserializePeerId(peer), MsgId(topic), DeserializePeerId(sublist) });
-			}
-			stream >> count;
-			for (auto i = 0; i < count && !stream.atEnd(); ++i) {
-				auto id = qint64();
-				auto peer = quint64();
-				stream >> id >> peer;
-				_nonChannelPeers.emplace(MsgId(id), DeserializePeerId(peer));
-			}
-			// 旧索引没有控件区块；已收到的新消息索引与磁盘内容合并。
-			if (!stream.atEnd()) {
-				stream >> count;
-				for (auto i = 0; i < count && !stream.atEnd(); ++i) {
-					auto widget = quint64();
-					auto peer = quint64();
-					stream >> widget >> peer;
-					if (stream.status() == QDataStream::Ok) {
-						widgetPeers[widget].emplace(DeserializePeerId(peer));
-					}
-				}
-			}
-			if (stream.status() != QDataStream::Ok || !stream.atEnd()) {
-				_historyKeys.clear();
-				_nonChannelPeers.clear();
-			} else {
-				for (const auto &[widget, peers] : widgetPeers) {
-					for (const auto peer : peers) {
-						_widgetPeers[widget].emplace(peer);
-					}
-				}
+void ConversationCache::restoreDialogs(const QByteArray &bytes) {
+	QDataStream stream(bytes);
+	if (bytes.isEmpty() || !readHeader(stream, _session->userId())) {
+		return;
+	}
+	auto peers = QByteArray();
+	auto dialogsBytes = QByteArray();
+	auto filtersBytes = QByteArray();
+	auto metadata = QByteArray();
+	stream >> peers >> dialogsBytes >> filtersBytes >> metadata;
+	if (stream.status() != QDataStream::Ok || !stream.atEnd()) {
+		return;
+	}
+	const auto dialogs = decode<MTPmessages_Dialogs>(dialogsBytes);
+	const auto filters = decode<MTPmessages_DialogFilters>(filtersBytes);
+	if (!dialogs || !filters || dialogs->type() != mtpc_messages_dialogs) {
+		return;
+	}
+	restorePeers(peers);
+	const auto &data = dialogs->c_messages_dialogs();
+	for (const auto &message : data.vmessages().v) {
+		if (cacheable(message)) {
+			_lastMessages.emplace(PeerFromMessage(message), message);
+		}
+	}
+	for (const auto &dialog : data.vdialogs().v) {
+		const auto &fields = dialog.c_dialog();
+		const auto peer = peerFromMTP(fields.vpeer());
+		_dialogs.emplace(peer, dialog);
+		_restoredDialogs.emplace(peer, fields.vfolder_id()->v);
+	}
+	_session->data().chatsFilters().restoreCached(
+		filters->data().vfilters().v,
+		filters->data().is_tags_enabled());
+	auto messages = QVector<MTPMessage>();
+	for (const auto &[peer, message] : _lastMessages) {
+		messages.push_back(message);
+	}
+	_session->data().applyDialogs(nullptr, messages, data.vdialogs().v);
+	restoreListMetadata(metadata);
+	_restoredCount = _restoredDialogs.size();
+	_hasDialogsSnapshot = true;
+}
+
+void ConversationCache::restoreIndex(const QByteArray &bytes) {
+	QDataStream stream(bytes);
+	if (bytes.isEmpty() || !readHeader(stream, _session->userId())) {
+		return;
+	}
+	auto widgetPeers = base::flat_map<uint64, base::flat_set<PeerId>>();
+	auto count = qint32();
+	stream >> count;
+	for (auto i = 0; i < count && !stream.atEnd(); ++i) {
+		_historyKeys.emplace(CacheStorage::readHistoryKey(stream));
+	}
+	stream >> count;
+	for (auto i = 0; i < count && !stream.atEnd(); ++i) {
+		auto id = qint64();
+		auto peer = quint64();
+		stream >> id >> peer;
+		_nonChannelPeers.emplace(MsgId(id), DeserializePeerId(peer));
+	}
+	// 旧索引没有控件区块；已收到的新消息索引与磁盘内容合并。
+	if (!stream.atEnd()) {
+		stream >> count;
+		for (auto i = 0; i < count && !stream.atEnd(); ++i) {
+			auto widget = quint64();
+			auto peer = quint64();
+			stream >> widget >> peer;
+			if (stream.status() == QDataStream::Ok) {
+				widgetPeers[widget].emplace(DeserializePeerId(peer));
 			}
 		}
-		_indexReady = true;
-		for (const auto &[peer, message] : _lastMessages) {
-			rememberWidgetPeer(message);
-			if (!peerIsChannel(peer)) {
-				_nonChannelPeers[IdFromMessage(message)] = peer;
-			}
+	}
+	if (stream.status() != QDataStream::Ok || !stream.atEnd()) {
+		_historyKeys.clear();
+		_nonChannelPeers.clear();
+		return;
+	}
+	for (const auto &[widget, peers] : widgetPeers) {
+		for (const auto peer : peers) {
+			_widgetPeers[widget].emplace(peer);
 		}
-		for (const auto key : _historyKeys) {
-			if (key.topicRootId || key.sublistPeer) {
-				loadHistory(key, [](HistoryEntry &) {});
-			}
-		}
-		for (auto &done : base::take(_afterIndex)) {
-			done();
-		}
-	});
-	_database.with([indexed](Database &db) {
-		indexed(CacheStorage::read(db, CacheStorage::kIndex));
-	});
+	}
 }
 
 void ConversationCache::restoreListMetadata(const QByteArray &bytes) {
@@ -439,9 +564,7 @@ void ConversationCache::saveDialogs() {
 		if (error.type != Error::Type::None) {
 			_dialogsDirty = true;
 			LOG(("Conversation cache: could not save dialogs."));
-			return;
 		}
-		clearLegacyDialogs(_session);
 	});
 	_database.with([bytes = std::move(bytes), saved](Database &db) mutable {
 		saved(CacheStorage::write(db, CacheStorage::kDialogs, std::move(bytes)));
@@ -550,7 +673,6 @@ void ConversationCache::clear() {
 	_preloadQueries.clear();
 	_preloadedHistories.clear();
 	disable();
-	clearLegacyDialogs(_session);
 	_database.with([](Database &db) { db.clear(nullptr); });
 }
 
@@ -559,7 +681,7 @@ void ConversationCache::storageStats(Fn<void(StorageStats)> done) {
 		flush();
 		auto keys = std::map<Storage::Cache::Key, PeerId>();
 		for (const auto key : _historyKeys) {
-			keys.emplace(storageKey(key), key.peer);
+			keys.emplace(CacheStorage::historyKey(key), key.peer);
 		}
 		const auto ready = onMain<StorageStats>(_session, std::move(done));
 		_database.with([keys = std::move(keys), ready](Database &db) {
@@ -633,7 +755,6 @@ void ConversationCache::clearStorage(
 				pending.cancelled();
 			}
 		}
-		clearLegacyDialogs(_session);
 		struct Cleanup {
 			Error error;
 			std::vector<HistoryCacheKey> failed;
@@ -663,7 +784,9 @@ void ConversationCache::clearStorage(
 			auto result = Cleanup();
 			db.remove(CacheStorage::kDialogs, [&](Error error) { result.error = error; });
 			for (const auto key : keys) {
-				const auto error = CacheStorage::removeHistory(db, storageKey(key));
+				const auto error = CacheStorage::removeHistory(
+					db,
+					CacheStorage::historyKey(key));
 				if (error.type != Error::Type::None) {
 					result.error = error;
 					result.failed.push_back(key);
@@ -695,12 +818,47 @@ bool ConversationCache::hasDialogsSnapshot() const {
 	return _hasDialogsSnapshot;
 }
 
+#ifdef _DEBUG
+void ConversationCache::inspectDisk(Fn<void(DebugDiskStats)> done) {
+	const auto ready = onMain<DebugDiskStats>(_session, std::move(done));
+	auto initial = DebugDiskStats();
+	initial.startupScanned = _startupScanned;
+	initial.removedSingles = _removedSingles;
+	initial.removedMissingPages = _removedMissingPages;
+	const auto path = cachePath(_session);
+	const auto encryption = _session->local().cacheKey();
+	_database.with([=, user = _session->userId()](Database &db) {
+		const auto bytes = CacheStorage::read(db, CacheStorage::kIndex);
+		auto stream = QDataStream(bytes);
+		auto result = initial;
+		result.indexLayer = readLayer(stream, user);
+		if (result.indexLayer == MTP::details::kCurrentLayer) {
+			auto count = qint32();
+			stream >> count;
+			if (stream.status() == QDataStream::Ok && count > 0) {
+				result.indexedHistories = count;
+			}
+		}
+		const auto stats = CacheStorage::currentStats(db);
+		result.entries = stats.full.count;
+		result.bytes = stats.full.totalSize;
+		const auto i = stats.tagged.find(CacheStorage::kDirectoryTag);
+		if (i != end(stats.tagged)) {
+			result.directories = i->second.count;
+		}
+		inspectReferences(db, path, encryption, user, result);
+		ready(result);
+	});
+}
+#endif
+
 ConversationCache::Stats ConversationCache::stats() const {
 	auto messages = 0;
 	for (const auto &[key, entry] : _histories) {
 		messages += entry.messages.size();
 	}
 	return {
+		.clearedLayer = _clearedLayer,
 		.restoredDialogs = _restoredCount,
 		.histories = int(_historyKeys.size()),
 		.loadedMessages = messages,

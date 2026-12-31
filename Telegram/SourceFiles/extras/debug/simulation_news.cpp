@@ -48,9 +48,22 @@ bool newsSampleActive(not_null<Main::Session*> session) {
 QVector<MTPMessage> newsSamplePosts(
 		not_null<Main::Session*> session,
 		int page,
-		const QString &query) {
+		const QString &query,
+		bool refresh) {
 	auto result = QVector<MTPMessage>();
 	if (EmptySample || page >= kPageCount) {
+		return result;
+	}
+	if (refresh) {
+		// 固定编号让重复刷新也走正式去重逻辑，不占用历史分页。
+		for (auto i = 3; i > 0; --i) {
+			const auto peer = sampleChannel(session, i % 2);
+			result.push_back(Commands::simulationTextMessage(
+				peer,
+				peer->id,
+				kPostId + kPageCount * kPageSize + i,
+				u"离线样本 · 最新资讯 %1"_q.arg(i)));
+		}
 		return result;
 	}
 	for (auto i = 0; i != kPageSize; ++i) {
@@ -159,8 +172,9 @@ namespace Commands {
 Result simulateNews(const QStringList &args) {
 	const auto mode = args.empty() ? u"show"_q : args.front();
 	if (args.size() > 1 || (mode != u"show"_q && mode != u"empty"_q
-		&& mode != u"interests"_q && mode != u"state"_q && mode != u"close"_q)) {
-		return Result::Err(u"usage: simulation.news [show|empty|interests|state|close]"_q);
+		&& mode != u"interests"_q && mode != u"refresh"_q
+		&& mode != u"state"_q && mode != u"close"_q)) {
+		return Result::Err(u"usage: simulation.news [show|empty|interests|refresh|state|close]"_q);
 	}
 	const auto session = ActiveSession();
 	if (!cDebugProfile() || !cDebugOffline() || !session
@@ -179,11 +193,20 @@ Result simulateNews(const QStringList &args) {
 		SampleSession = (mode == u"close"_q)
 			? base::weak_ptr<Main::Session>() : base::make_weak(session);
 		EmptySample = (mode == u"empty"_q);
+		if (EmptySample) {
+			Dialogs::NewsSection::discardParkedListForDebug(session);
+		}
 		if (newsSampleActive(session)) {
 			session->api().newsSettings().apply(newsSampleSettings(session));
 			if (const auto window = session->tryResolveWindow()) {
 				window->openNews();
 			}
+		}
+	} else if (mode == u"refresh"_q) {
+		const auto section = Dialogs::FindNewsSection(session);
+		if (!newsSampleActive(session) || EmptySample || !section
+			|| !section->refreshForDebug()) {
+			return Result::Err(u"open the populated For You sample first"_q);
 		}
 	} else if (mode == u"interests"_q) {
 		const auto section = Dialogs::FindNewsSection(session);

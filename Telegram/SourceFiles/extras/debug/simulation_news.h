@@ -13,7 +13,8 @@ struct Result;
 [[nodiscard]] QVector<MTPMessage> newsSamplePosts(
 	not_null<Main::Session*> session,
 	int page,
-	const QString &query);
+	const QString &query,
+	bool refresh);
 [[nodiscard]] MTPmessages_SponsoredMessages newsSampleAds(
 	not_null<Main::Session*> session,
 	bool forYou);

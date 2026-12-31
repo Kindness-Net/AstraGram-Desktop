@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_message.h"
+#include "history/view/history_view_message_internal.h"
 #include "history/view/media/history_view_media_unwrapped.h"
 
 #include "extras/features/message_locate/message_locate.h"
@@ -16,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_transcribes.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/options.h"
-#include "boxes/peers/tag_info_box.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/share_box.h"
 #include "core/application.h"
@@ -30,6 +30,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_button.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_group_call_bar.h" // UserpicInRow.
+#include "history/view/history_view_name_line.h"
+#include "history/view/history_view_plain_lines.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/history_view_reply_button.h"
 #include "history/view/history_view_rich_quote.h"
@@ -44,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_prepare_links.h"
 #include "iv/iv_instance.h"
 #include "iv/iv_rich_page.h"
+#include "ui/chat/chat_style_radius.h"
 #include "ui/chat/torn_edge.h"
 #include "ui/effects/reaction_fly_animation.h"
 #include "ui/effects/ripple_animation.h"
@@ -79,6 +82,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 #include "styles/style_iv.h"
 #include "styles/style_polls.h"
+#include "styles/style_widgets.h"
 
 // AyuGram includes
 #include "extras/extras_settings.h"
@@ -99,56 +103,18 @@ base::options::toggle UnlimitedMessageWidth({
 	.restartRequired = true,
 });
 
-constexpr auto kPlayStatusLimit = 12;
 constexpr auto kMaxWidth = (1 << 16) - 1;
 constexpr auto kMaxNiceToReadLines = 6;
 constexpr auto kExtraOppositeMargin = 30;
 const auto kPsaTooltipPrefix = "cloud_lng_tooltip_psa_";
-constexpr auto kFullLineAppearDuration = crl::time(300);
-constexpr auto kFullLineAppearFinalDuration = crl::time(120);
-constexpr auto kLineHeightAppearDuration = crl::time(100);
-constexpr auto kLineHeightAppearFinalDuration = crl::time(60);
-constexpr auto kMinWidthAppearDuration = crl::time(160);
 constexpr auto kInfoWidthAnimationDuration = crl::time(150);
-
-[[nodiscard]] DocumentId FromNameVerificationId(PeerData *from) {
-	const auto details = from ? from->botVerifyDetails() : nullptr;
-	return details ? details->iconId : 0;
-}
-
-[[nodiscard]] int FromNameVerificationSkip(
-		DocumentId iconId,
-		int availableWidth = kMaxWidth) {
-	const auto skip = st::emojiSize + st::dialogsChatTypeSkip;
-	return (iconId && availableWidth > skip) ? skip : 0;
-}
-
-[[nodiscard]] int RevealLineRight(const Ui::Text::LineLayoutInfo &line) {
-	return line.left + line.width;
-}
-
-void MergeTrailingSkipOnlyLine(
-		std::vector<Ui::Text::LineLayoutInfo> &lines,
-		int skipWidth,
-		int skipHeight) {
-	if (lines.size() < 2) {
-		return;
-	}
-	const auto &last = lines.back();
-	const auto &prev = lines[lines.size() - 2];
-	if (last.width == skipWidth && last.bottom - prev.bottom == skipHeight) {
-		const auto bottom = last.bottom;
-		lines.pop_back();
-		lines.back().bottom = bottom;
-	}
-}
 
 [[nodiscard]] int RichPageMediaEdgeSkip(
 		const Iv::Markdown::MarkdownArticleBubbleEdges &edges,
 		bool top) {
 	if (top) {
 		return edges.top
-			? -st::msgPadding.top()
+			? (edges.standalone ? 0 : -st::msgPadding.top())
 			: edges.mediaAbove
 			? 0
 			: st::mediaInBubbleSkip;
@@ -432,77 +398,6 @@ private:
 	const std::optional<PreparedLink> _link;
 };
 
-void ApplyRevealGradient(
-		not_null<const TextAppearing*> appearing,
-		QImage &cache,
-		int availableWidth) {
-	const auto ratio = style::DevicePixelRatio();
-	const auto maskWidth = int(st::textRevealGradient) * ratio;
-	if (appearing->gradientMask.width() != maskWidth) {
-		auto mask = QImage(
-			QSize(maskWidth, 1),
-			QImage::Format_ARGB32_Premultiplied);
-		mask.setDevicePixelRatio(ratio);
-		mask.fill(Qt::transparent);
-		{
-			const auto logicalWidth = int(st::textRevealGradient);
-			auto p = QPainter(&mask);
-			auto gradient = QLinearGradient(0, 0, logicalWidth, 0);
-			gradient.setStops({
-				{ 0., QColor(255, 255, 255, 255) },
-				{ 1., QColor(255, 255, 255, 0) },
-			});
-			p.fillRect(0, 0, logicalWidth, 1, gradient);
-		}
-		appearing->gradientMask = std::move(mask);
-	}
-
-	const auto cacheW = int(cache.width() / cache.devicePixelRatio());
-	const auto cacheH = int(cache.height() / cache.devicePixelRatio());
-	const auto revealedWidth = appearing->revealedLineWidth;
-	const auto gradientWidth = std::min(
-		int(st::textRevealGradient),
-		revealedWidth);
-	const auto lineRtl = appearing->lines[appearing->shownLine].rtl;
-
-	auto p = QPainter(&cache);
-	p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-	if (lineRtl) {
-		const auto clampedAvailableWidth = std::min(
-			std::max(availableWidth, 0),
-			cacheW);
-		const auto rightEdge = clampedAvailableWidth - revealedWidth;
-		p.fillRect(
-			QRect(0, 0, rightEdge, cacheH),
-			Qt::transparent);
-		p.save();
-		p.translate(rightEdge + gradientWidth, 0);
-		p.scale(-1, 1);
-		p.drawImage(
-			QRect(0, 0, gradientWidth, cacheH),
-			appearing->gradientMask);
-		p.restore();
-	} else {
-		p.fillRect(
-			QRect(revealedWidth, 0, cacheW - revealedWidth, cacheH),
-			Qt::transparent);
-		p.drawImage(
-			QRect(revealedWidth - gradientWidth, 0, gradientWidth, cacheH),
-			appearing->gradientMask);
-	}
-}
-
-struct SecondRightAction {
-	std::unique_ptr<Ui::RippleAnimation> ripple;
-	ClickHandlerPtr link;
-};
-
-struct BadgePillGeometry {
-	int textWidth = 0;
-	int width = 0;
-	int height = 0;
-};
-
 [[nodiscard]] bool IsRippleLink(const ClickHandlerPtr &handler) {
 	switch (handler->getTextEntity().type) {
 	case EntityType::Url:
@@ -540,23 +435,6 @@ struct BadgePillGeometry {
 	});
 }
 
-[[nodiscard]] BadgePillGeometry ComputeBadgePillGeometry(
-		not_null<const RightBadge*> badge) {
-	const auto &padding = st::msgTagBadgePadding;
-	const auto textWidth = badge->tag.maxWidth();
-	const auto contentWidth = padding.left()
-		+ textWidth
-		+ padding.right();
-	const auto height = padding.top()
-		+ st::msgFont->height
-		+ padding.bottom();
-	return {
-		.textWidth = textWidth,
-		.width = std::max(contentWidth, height),
-		.height = height,
-	};
-}
-
 [[nodiscard]] int ComputeRightBadgeWidth(
 		not_null<const RightBadge*> badge) {
 	const auto boostWidth = badge->boosts.isEmpty()
@@ -579,36 +457,6 @@ struct BadgePillGeometry {
 
 const char kOptionUnlimitedMessageWidth[]
 	= "unlimited-message-width";
-
-struct Message::CommentsButton {
-	std::unique_ptr<Ui::RippleAnimation> ripple;
-	std::vector<UserpicInRow> userpics;
-	QImage cachedUserpics;
-	ClickHandlerPtr link;
-	QPoint lastPoint;
-	int rippleShift = 0;
-};
-
-struct Message::FromNameStatus {
-	EmojiStatusId id;
-	std::unique_ptr<Ui::Text::CustomEmoji> custom;
-	ClickHandlerPtr link;
-	int skip = 0;
-};
-
-struct Message::RightAction {
-	std::unique_ptr<Ui::RippleAnimation> ripple;
-	ClickHandlerPtr link;
-	QPoint lastPoint;
-	std::unique_ptr<SecondRightAction> second;
-};
-
-struct Message::LinkRipple {
-	std::unique_ptr<Ui::RippleAnimation> ripple;
-	ClickHandlerPtr link;
-	QPoint maskOffset;
-	int cachedWidth = 0;
-};
 
 LogEntryOriginal::LogEntryOriginal() = default;
 
@@ -699,9 +547,11 @@ Message::Message(
 
 Message::~Message() {
 	if (_comments
+		|| _textLayoutCache
 		|| _fromNameVerification
 		|| (_fromNameStatus && _fromNameStatus->custom)) {
 		_comments = nullptr;
+		_textLayoutCache = nullptr;
 		_fromNameVerification = nullptr;
 		_fromNameStatus = nullptr;
 		checkHeavyPart();
@@ -898,7 +748,7 @@ QRect Message::richPageRect(QRect trect) const {
 		trect.setHeight(trect.height() - skips.bottom());
 	}
 	return trect.marginsAdded(
-		{ st::msgPadding.left(), 0, st::msgPadding.right(), 0 });
+		{ bubblePadding().left(), 0, bubblePadding().right(), 0 });
 }
 
 bool Message::prepareRichPageTextRect(QRect &trect) const {
@@ -911,28 +761,29 @@ bool Message::prepareRichPageTextRect(QRect &trect) const {
 	if (g.width() < 1 || isHidden() || !drawBubble()) {
 		return false;
 	}
+	g.setHeight(g.height() - plainFooterHeight());
 	const auto reactionsInBubble = _reactions && embedReactionsInBubble();
 	const auto mediaDisplayed = media && media->isDisplayed();
 	if (_reactions && !reactionsInBubble) {
-		g.setHeight(g.height() - st::mediaInBubbleSkip - _reactions->height());
+		g.setHeight(g.height() - reactionsSkip() - _reactions->height());
 	}
 	if (const auto keyboard = inlineReplyKeyboard()) {
 		g.setHeight(
 			g.height()
-			- st::msgBotKbButton.margin
+			- keyboardSkip()
 			- keyboard->naturalHeight());
 	}
 	auto inner = g;
-	if (_comments) {
+	if (_comments && !bubbleless()) {
 		inner.setHeight(inner.height() - st::historyCommentsButtonHeight);
 	}
-	trect = inner.marginsRemoved(st::msgPadding);
+	trect = inner.marginsRemoved(bubblePadding());
 	const auto additionalInfoSkip = (mediaDisplayed
 		&& !media->additionalInfoString().isEmpty())
 		? st::msgDateFont->height
 		: 0;
 	const auto reactionsTop = (reactionsInBubble && !_viewButton)
-		? (additionalInfoSkip + st::mediaInBubbleSkip)
+		? (additionalInfoSkip + reactionsSkip())
 		: additionalInfoSkip;
 	const auto reactionsHeight = reactionsInBubble
 		? (reactionsTop + _reactions->height())
@@ -946,7 +797,7 @@ bool Message::prepareRichPageTextRect(QRect &trect) const {
 			trect.setHeight(
 				trect.height()
 				- st::mediaInBubbleSkip
-				+ st::msgPadding.bottom());
+				+ bubblePadding().bottom());
 		} else if (mediaDisplayed) {
 			trect.setHeight(trect.height() - st::mediaInBubbleSkip);
 		}
@@ -959,10 +810,10 @@ bool Message::prepareRichPageTextRect(QRect &trect) const {
 	const auto mediaOnTop = (mediaDisplayed && media->isBubbleTop())
 		|| (entry && entry->isBubbleTop());
 	if (mediaOnBottom) {
-		trect.setHeight(trect.height() + st::msgPadding.bottom());
+		trect.setHeight(trect.height() + bubblePadding().bottom());
 	}
 	if (mediaOnTop) {
-		trect.setY(trect.y() - st::msgPadding.top());
+		trect.setY(trect.y() - bubblePadding().top());
 	} else {
 		if (displayFromName()) {
 			trect.setTop(trect.top() + st::msgNameFont->height);
@@ -993,7 +844,7 @@ bool Message::prepareRichPageTextRect(QRect &trect) const {
 			&& !displayForwardedFrom()) {
 			trect.setTop(trect.top() + st::msgNameFont->height);
 		}
-		if (const auto reply = Get<Reply>()) {
+		if (const auto reply = headerReply()) {
 			trect.setTop(trect.top() + reply->height());
 		}
 		if (const auto summaryHeader = Get<SummaryHeader>()) {
@@ -1347,6 +1198,7 @@ void Message::animateReaction(Ui::ReactionFlyAnimationArgs &&args) {
 	if (g.width() < 1 || isHidden()) {
 		return;
 	}
+	g.setHeight(g.height() - plainFooterHeight());
 	const auto repainter = [=] { repaint(); };
 
 	const auto bubble = drawBubble();
@@ -1354,12 +1206,12 @@ void Message::animateReaction(Ui::ReactionFlyAnimationArgs &&args) {
 	const auto mediaDisplayed = media && media->isDisplayed();
 
 	if (_reactions && !reactionsInBubble) {
-		const auto reactionsHeight = st::mediaInBubbleSkip + _reactions->height();
+		const auto reactionsHeight = reactionsSkip() + _reactions->height();
 		const auto reactionsLeft = (!bubble && mediaDisplayed)
 			? media->contentRectForReactions().x()
 			: 0;
 		g.setHeight(g.height() - reactionsHeight);
-		const auto reactionsPosition = QPoint(reactionsLeft + g.left(), g.top() + g.height() + st::mediaInBubbleSkip);
+		const auto reactionsPosition = QPoint(reactionsLeft + g.left(), g.top() + g.height() + reactionsSkip());
 		_reactions->animate(args.translated(-reactionsPosition), repainter);
 		return;
 	}
@@ -1368,7 +1220,7 @@ void Message::animateReaction(Ui::ReactionFlyAnimationArgs &&args) {
 	auto keyboardHeight = 0;
 	if (keyboard) {
 		keyboardHeight = keyboard->naturalHeight();
-		g.setHeight(g.height() - st::msgBotKbButton.margin - keyboardHeight);
+		g.setHeight(g.height() - keyboardSkip() - keyboardHeight);
 	}
 
 	if (bubble) {
@@ -1376,12 +1228,12 @@ void Message::animateReaction(Ui::ReactionFlyAnimationArgs &&args) {
 		auto inner = g;
 		inner.setHeight(inner.height()
 			+ bubbleContentHeightDelta() - bubbleReactionsShift());
-		if (_comments) {
+		if (_comments && !bubbleless()) {
 			inner.setHeight(inner.height() - st::historyCommentsButtonHeight);
 		}
-		auto trect = inner.marginsRemoved(st::msgPadding);
+		auto trect = inner.marginsRemoved(bubblePadding());
 		const auto reactionsTop = (reactionsInBubble && !_viewButton)
-			? st::mediaInBubbleSkip
+			? reactionsSkip()
 			: 0;
 		const auto reactionsHeight = reactionsInBubble
 			? (reactionsTop + _reactions->height())
@@ -1401,7 +1253,9 @@ auto Message::takeEffectAnimation()
 }
 
 QRect Message::effectIconGeometry() const {
-	if (hidesBottomInfo()) {
+	if (bubbleless()) {
+		return plainEffectIconGeometry();
+	} else if (hidesBottomInfo()) {
 		return {};
 	}
 	const auto media = this->media();
@@ -1551,8 +1405,13 @@ QSize Message::performCountOptimalSize() {
 	} else {
 		RemoveComponents(SummaryHeader::Bit());
 	}
+	refreshBubbleless();
+	refreshPlainLines();
 	validateInlineKeyboard(markup);
 	updateViewButtonExistence();
+	if (_viewButton) {
+		_viewButton->setFlat(bubbleless());
+	}
 	refreshTopicButton();
 
 	const auto media = this->media();
@@ -1592,10 +1451,10 @@ QSize Message::performCountOptimalSize() {
 		_reactions->initDimensions();
 	}
 
-	const auto reply = Get<Reply>();
-	if (reply) {
+	if (const auto reply = Get<Reply>()) {
 		reply->update(this, replyData);
 	}
+	const auto reply = headerReply();
 	const auto summaryHeader = Get<SummaryHeader>();
 	if (summaryHeader) {
 		if (showSummaryReply) {
@@ -1604,7 +1463,7 @@ QSize Message::performCountOptimalSize() {
 	}
 
 	if (bubble) {
-		const auto forwarded = item->Get<HistoryMessageForwarded>();
+		const auto forwarded = headerForwarded();
 		const auto via = item->Get<HistoryMessageVia>();
 		const auto entry = logEntryOriginal();
 		if (forwarded) {
@@ -1627,7 +1486,10 @@ QSize Message::performCountOptimalSize() {
 		// Entry page is always a bubble bottom.
 		withVisibleText = hasVisibleText();
 		fullTextualWidth = textualMaxWidth();
-		const auto textualWidth = bubbleTextualWidth();
+		const auto column = bubbleless();
+		const auto textualWidth = column
+			? fullTextualWidth
+			: bubbleTextualWidth();
 		auto mediaOnBottom = (mediaDisplayed && media->isBubbleBottom()) || check || (entry/* && entry->isBubbleBottom()*/);
 		auto mediaOnTop = (mediaDisplayed && media->isBubbleTop()) || (entry && entry->isBubbleTop());
 		maxWidth = textualWidth;
@@ -1638,13 +1500,13 @@ QSize Message::performCountOptimalSize() {
 		}
 		minHeight = withVisibleText
 			? hasRichPage()
-				? textHeightFor(bubbleTextWidth(textualWidth))
+				? (column ? 0 : textHeightFor(bubbleTextWidth(textualWidth)))
 				: text().minHeight()
 			: 0;
 		if (reactionsInBubble) {
-			const auto reactionsMaxWidth = st::msgPadding.left()
+			const auto reactionsMaxWidth = bubblePadding().left()
 				+ _reactions->maxWidth()
-				+ st::msgPadding.right();
+				+ bubblePadding().right();
 			const auto reactionsLimited = std::min(
 				st::msgMaxWidth,
 				reactionsMaxWidth);
@@ -1656,19 +1518,19 @@ QSize Message::performCountOptimalSize() {
 				// in the bottom left corner, reactions should be below.
 				minHeight += st::msgDateFont->height;
 			} else {
-				minHeight += st::mediaInBubbleSkip;
+				minHeight += reactionsSkip();
 			}
 			if (maxWidth >= reactionsMaxWidth) {
 				minHeight += _reactions->minHeight();
 			} else {
 				const auto widthForReactions = maxWidth
-					- st::msgPadding.left()
-					- st::msgPadding.right();
+					- bubblePadding().left()
+					- bubblePadding().right();
 				minHeight += _reactions->resizeGetHeight(widthForReactions);
 			}
 		}
 		if (!mediaOnBottom && (!_viewButton || !reactionsInBubble)) {
-			minHeight += st::msgPadding.bottom();
+			minHeight += bubblePadding().bottom();
 			if (mediaDisplayed) {
 				minHeight += st::mediaInBubbleSkip;
 			}
@@ -1677,7 +1539,7 @@ QSize Message::performCountOptimalSize() {
 			minHeight += st::mediaInBubbleSkip;
 		}
 		if (!mediaOnTop) {
-			minHeight += st::msgPadding.top();
+			minHeight += bubblePadding().top();
 			if (mediaDisplayed) minHeight += st::mediaInBubbleSkip;
 			if (entry) minHeight += st::mediaInBubbleSkip;
 		}
@@ -1687,8 +1549,8 @@ QSize Message::performCountOptimalSize() {
 			if (media->enforceBubbleWidth()) {
 				maxWidth = media->maxWidth();
 				const auto innerWidth = maxWidth
-					- st::msgPadding.left()
-					- st::msgPadding.right();
+					- bubblePadding().left()
+					- bubblePadding().right();
 				if (reactionsInBubble) {
 					minHeight -= _reactions->minHeight();
 					minHeight
@@ -1706,12 +1568,12 @@ QSize Message::performCountOptimalSize() {
 				accumulate_max(maxWidth, namew);
 				accumulate_max(nonTextMax, namew);
 			} else if (via && !displayForwardedFrom()) {
-				const auto viaw = st::msgPadding.left() + via->maxWidth + st::msgPadding.right();
+				const auto viaw = bubblePadding().left() + via->maxWidth + bubblePadding().right();
 				accumulate_max(maxWidth, viaw);
 				accumulate_max(nonTextMax, viaw);
 			}
 			if (displayedTopicButton()) {
-				const auto padding = st::msgPadding + st::topicButtonPadding;
+				const auto padding = bubblePadding() + st::topicButtonPadding;
 				const auto topicw = padding.left()
 					+ _topicButton->name.maxWidth()
 					+ st::topicButtonArrowSkip
@@ -1723,7 +1585,7 @@ QSize Message::performCountOptimalSize() {
 				const auto skip1 = forwarded->psaType.isEmpty()
 					? 0
 					: st::historyPsaIconSkip1;
-				auto namew = st::msgPadding.left() + forwarded->text.maxWidth() + skip1 + st::msgPadding.right();
+				auto namew = bubblePadding().left() + forwarded->text.maxWidth() + skip1 + bubblePadding().right();
 				if (via) {
 					namew += st::msgServiceFont->spacew
 			+ via->maxWidth;
@@ -1732,16 +1594,16 @@ QSize Message::performCountOptimalSize() {
 				accumulate_max(nonTextMax, namew);
 			}
 			if (reply) {
-				const auto replyw = st::msgPadding.left()
+				const auto replyw = bubblePadding().left()
 					+ reply->maxWidth()
-					+ st::msgPadding.right();
+					+ bubblePadding().right();
 				accumulate_max(maxWidth, replyw);
 				accumulate_max(nonTextMax, replyw);
 			}
 			if (summaryHeader) {
-				const auto summaryHeaderWidth = st::msgPadding.left()
+				const auto summaryHeaderWidth = bubblePadding().left()
 					+ summaryHeader->maxWidth()
-					+ st::msgPadding.right();
+					+ bubblePadding().right();
 				accumulate_max(maxWidth, summaryHeaderWidth);
 				accumulate_max(nonTextMax, summaryHeaderWidth);
 			}
@@ -1789,6 +1651,7 @@ QSize Message::performCountOptimalSize() {
 		}
 	}
 	if (bubble
+		&& !bubbleless()
 		&& withVisibleText
 		&& (maxWidth < fullTextualWidth || hasRichPage())) {
 		minHeight -= hasRichPage()
@@ -1839,7 +1702,9 @@ void Message::refreshTopicButton() {
 int Message::marginTop() const {
 	auto result = 0;
 	if (!isHidden()) {
-		if (isAttachedToPrevious()) {
+		if (bubbleless()) {
+			result += bubblelessSkipTop();
+		} else if (isAttachedToPrevious()) {
 			result += st::msgMarginTopAttached;
 		} else {
 			result += st::msgMargin.top();
@@ -1869,7 +1734,9 @@ int Message::marginBottom() const {
 	if (isHidden()) {
 		return 0;
 	}
-	auto result = st::msgMargin.bottom();
+	auto result = bubbleless()
+		? bubblelessSkipBottom()
+		: st::msgMargin.bottom();
 	if (const auto service = Get<ServicePreMessage>()) {
 		if (service->below) {
 			result += service->height;
@@ -1879,1547 +1746,6 @@ int Message::marginBottom() const {
 		result += margins->bottom;
 	}
 	return result;
-}
-
-void Message::draw(QPainter &p, PaintContext context) const {
-	auto g = countGeometry();
-	if (g.width() < 1) {
-		return;
-	}
-	_lastPaintedBubbleWidth = g.width();
-	_lastPaintedHeight = height();
-	_lastPaintedViewWidth = width();
-
-	const auto item = data();
-	const auto media = this->media();
-
-	const auto gestureShift = context.gestureHorizontal.visualTranslationFor(
-		item->id.bare);
-	if (gestureShift) {
-		p.translate(gestureShift, 0);
-	}
-	const auto selectionModeResult = delegate()->elementInSelectionMode(this);
-	const auto selectionTranslation = (selectionModeResult.progress > 0)
-		? (selectionModeResult.progress
-			* AdditionalSpaceForSelectionCheckbox(this, g))
-		: 0;
-	if (selectionTranslation) {
-		p.translate(selectionTranslation, 0);
-	}
-
-	if (item->hasUnrequestedFactcheck()
-		&& (Message::context() != Context::MediaEditor)) {
-		item->history()->session().factchecks().requestFor(item);
-	}
-
-	const auto stm = context.messageStyle();
-	const auto bubble = drawBubble();
-
-	if (const auto bar = Get<UnreadBar>()) {
-		auto unreadbarh = bar->height();
-		auto aboveh = 0;
-		if (const auto date = Get<DateBadge>()) {
-			aboveh += date->height();
-		}
-		if (const auto bar = Get<ForumThreadBar>()) {
-			aboveh += bar->height();
-		}
-		if (context.clip.intersects(QRect(0, aboveh, width(), unreadbarh))) {
-			p.translate(0, aboveh);
-			bar->paint(p, context, 0, width(), delegate()->elementChatMode());
-			p.translate(0, -aboveh);
-		}
-	}
-
-	if (const auto service = Get<ServicePreMessage>()) {
-		service->paint(p, context, g, delegate()->elementChatMode());
-	}
-
-	if (isHidden()) {
-		return;
-	}
-
-	const auto entry = logEntryOriginal();
-	const auto check = factcheckBlock();
-	auto mediaDisplayed = media && media->isDisplayed();
-
-	// Entry page is always a bubble bottom.
-	auto mediaOnBottom = (mediaDisplayed && media->isBubbleBottom()) || check || (entry/* && entry->isBubbleBottom()*/);
-	auto mediaOnTop = (mediaDisplayed && media->isBubbleTop()) || (entry && entry->isBubbleTop());
-
-	const auto displayInfo = needInfoDisplay() && !ExtrasFeatures::MessageShot::ignoreRender(ExtrasFeatures::MessageShot::RenderPart::Date);
-	const auto reactionsInBubble = _reactions && embedReactionsInBubble();
-
-	// We need to count geometry without keyboard and reactions
-	// for bubble selection intervals counting below.
-	auto gForIntervals = g;
-	if (_reactions && !reactionsInBubble) {
-		const auto reactionsHeight = st::mediaInBubbleSkip + _reactions->height();
-		gForIntervals.setHeight(gForIntervals.height() - reactionsHeight);
-	}
-	const auto keyboard = inlineReplyKeyboard();
-	if (keyboard) {
-		const auto keyboardHeight = st::msgBotKbButton.margin + keyboard->naturalHeight();
-		gForIntervals.setHeight(gForIntervals.height() - keyboardHeight);
-	}
-
-	auto mediaSelectionIntervals = (!context.selected() && mediaDisplayed)
-		? media->getBubbleSelectionIntervals(context.selection)
-		: std::vector<Ui::BubbleSelectionInterval>();
-	auto localMediaTop = 0;
-	const auto customHighlight = mediaDisplayed && media->customHighlight();
-	if (!mediaSelectionIntervals.empty() || customHighlight) {
-		auto localMediaBottom = gForIntervals.top() + gForIntervals.height();
-		if (hasCommentsButton()) {
-			localMediaBottom -= st::historyCommentsButtonHeight;
-		}
-		if (_viewButton) {
-			localMediaBottom -= st::mediaInBubbleSkip + _viewButton->height();
-		}
-		if (reactionsInBubble) {
-			localMediaBottom -= st::mediaInBubbleSkip + _reactions->height();
-		}
-		if (!mediaOnBottom && (!_viewButton || !reactionsInBubble)) {
-			localMediaBottom -= st::msgPadding.bottom();
-			if (mediaDisplayed) {
-				localMediaBottom -= st::mediaInBubbleSkip;
-			}
-		}
-		if (check) {
-			localMediaBottom -= check->height();
-		}
-		if (entry) {
-			localMediaBottom -= entry->height();
-		}
-		localMediaTop = localMediaBottom - media->height();
-		for (auto &[top, height] : mediaSelectionIntervals) {
-			top += localMediaTop;
-		}
-	}
-
-	auto locateAction = QRect();
-	const auto deletedFade = deletedOpacity();
-	const auto savedOpacityForDeleted = p.opacity();
-	if (deletedFade < 1.) {
-		p.setOpacity(savedOpacityForDeleted * deletedFade);
-	}
-
-	const auto roll = media ? media->bubbleRoll() : Media::BubbleRoll();
-	if (roll) {
-		p.save();
-		p.translate(g.center());
-		p.rotate(roll.rotate);
-		p.scale(roll.scale, roll.scale);
-		p.translate(-g.center());
-	}
-
-	context.textPalette = &stm->textPalette;
-
-	if (_reactions && !reactionsInBubble) {
-		const auto reactionsHeight = st::mediaInBubbleSkip + _reactions->height();
-		const auto reactionsLeft = (!bubble && mediaDisplayed)
-			? media->contentRectForReactions().x()
-			: 0;
-		g.setHeight(g.height() - reactionsHeight);
-		const auto reactionsPosition = QPoint(reactionsLeft + g.left(), g.top() + g.height() + st::mediaInBubbleSkip);
-		p.translate(reactionsPosition);
-		prepareCustomEmojiPaint(*_reactions);
-		_reactions->paint(p, context, g.width(), context.clip.translated(-reactionsPosition));
-		if (context.reactionInfo) {
-			context.reactionInfo->position = reactionsPosition;
-		}
-		p.translate(-reactionsPosition);
-	}
-
-	const auto messageRounding = countMessageRounding();
-	if (keyboard) {
-		const auto keyboardHeight = st::msgBotKbButton.margin + keyboard->naturalHeight();
-		g.setHeight(g.height() - keyboardHeight);
-
-		const auto keyboardPosition = QPoint(g.left(), g.top() + g.height() + st::msgBotKbButton.margin);
-		p.translate(keyboardPosition);
-		keyboard->paint(
-			p,
-			context.st,
-			messageRounding,
-			g.width(),
-			context.clip.translated(-keyboardPosition),
-			context.paused);
-		p.translate(-keyboardPosition);
-	}
-
-	if (context.highlightPathCache) {
-		context.highlightInterpolateTo = g;
-		context.highlightPathCache->clear();
-	}
-	if (bubble) {
-		const auto from = displayFromName() ? displayFrom() : nullptr;
-		if (from && (_fromNameVersion < from->nameVersion())) {
-			fromNameUpdated(g.width());
-		}
-		const auto simple = Ui::SimpleBubble{
-			.st = context.st,
-			.geometry = g,
-			.pattern = context.bubblesPattern,
-			.patternViewport = context.viewport,
-			.outerWidth = width(),
-			.selected = context.selected(),
-			.outbg = context.outbg,
-			.rounding = countBubbleRounding(messageRounding),
-		};
-		const auto rich = const_cast<Message*>(this)->richpage();
-		auto richPageGaps = std::vector<Ui::BubbleSelectionInterval>();
-		if (rich && rich->hasUnsupportedBlocks) {
-			auto richTrect = QRect();
-			if (prepareRichPageTextRect(richTrect)) {
-				const auto origin = richPageRect(richTrect).topLeft();
-				const auto rects = rich->article.unsupportedNoticeRects();
-				richPageGaps.reserve(rects.size());
-				for (const auto &notice : rects) {
-					const auto mapped = notice.translated(origin);
-					richPageGaps.push_back({
-						mapped.y(),
-						mapped.height(),
-					});
-				}
-			}
-		}
-		if (!richPageGaps.empty()) {
-			if (!rich->tornEdges) {
-				rich->tornEdges = std::make_unique<Ui::TornEdgeCache>();
-			}
-			Ui::ValidateTornEdges(*rich->tornEdges, g.width());
-			Ui::PaintBubble(
-				p,
-				Ui::BubbleWithGaps{
-					.simple = simple,
-					.gaps = richPageGaps,
-					.torn = rich->tornEdges.get(),
-				});
-		} else {
-			Ui::PaintBubble(
-				p,
-				Ui::ComplexBubble{
-					.simple = simple,
-					.selection = mediaSelectionIntervals,
-				});
-		}
-
-		const auto contentHeightDelta = bubbleContentHeightDelta();
-		const auto reactionsShift = bubbleReactionsShift();
-		const auto clipContent = _bubbleTransition
-			&& _bubbleTransition->includesContent();
-		if (clipContent) {
-			p.save();
-			p.setClipRect(g, Qt::IntersectClip);
-		}
-		auto inner = g;
-		paintCommentsButton(p, inner, context);
-		// 内容按最终高度排版，气泡扩展时只逐步露出新增区域。
-		inner.setHeight(inner.height() + contentHeightDelta);
-
-		auto trect = inner.marginsRemoved(st::msgPadding);
-		auto mediaClipBottom = inner.top() + inner.height();
-
-		const auto additionalInfoSkip = (mediaDisplayed
-			&& !media->additionalInfoString().isEmpty())
-			? st::msgDateFont->height
-			: 0;
-		const auto reactionsTop = (reactionsInBubble && !_viewButton)
-			? (additionalInfoSkip + st::mediaInBubbleSkip)
-			: additionalInfoSkip;
-		const auto reactionsHeight = reactionsInBubble
-			? (reactionsTop + _reactions->height())
-			: 0;
-		if (reactionsInBubble) {
-			trect.setHeight(trect.height() - reactionsHeight);
-			const auto reactionsPosition = QPoint(trect.left(), trect.top() + trect.height() + reactionsTop - reactionsShift);
-			mediaClipBottom = reactionsPosition.y() - reactionsTop;
-			p.translate(reactionsPosition);
-			prepareCustomEmojiPaint(*_reactions);
-			_reactions->paint(p, context, g.width(), context.clip.translated(-reactionsPosition));
-			if (context.reactionInfo) {
-				context.reactionInfo->position = reactionsPosition;
-			}
-			p.translate(-reactionsPosition);
-		}
-
-		if (_viewButton) {
-			const auto belowInfo = _viewButton->belowMessageInfo();
-			const auto infoHeight = reactionsInBubble
-				? (reactionsHeight + 2 * st::mediaInBubbleSkip)
-				: bottomInfoHeight();
-			const auto heightMargins = QMargins(0, 0, 0, infoHeight);
-			_viewButton->draw(
-				p,
-				_viewButton->countRect(belowInfo
-					? inner
-					: inner - heightMargins),
-				context);
-			if (belowInfo) {
-				inner.setHeight(inner.height() - _viewButton->height());
-			}
-			trect.setHeight(trect.height() - _viewButton->height());
-			if (reactionsInBubble) {
-				trect.setHeight(trect.height() - st::mediaInBubbleSkip + st::msgPadding.bottom());
-			} else if (mediaDisplayed) {
-				trect.setHeight(trect.height() - st::mediaInBubbleSkip);
-			}
-		}
-
-		if (mediaOnBottom) {
-			trect.setHeight(trect.height() + st::msgPadding.bottom());
-		}
-		if (mediaOnTop) {
-			trect.setY(trect.y() - st::msgPadding.top());
-		} else {
-			paintFromName(p, trect, context);
-			paintEphemeralBadge(p, trect, context);
-			paintTopicButton(p, trect, context);
-			paintForwardedInfo(p, trect, context);
-			paintViaBotIdInfo(p, trect, context);
-			paintReplyInfo(p, trect, context);
-			paintSummaryHeaderInfo(p, trect, context);
-		}
-		if (entry) {
-			trect.setHeight(trect.height() - entry->height());
-		}
-		if (check) {
-			trect.setHeight(trect.height() - check->height() - st::mediaInBubbleSkip);
-		}
-		if (displayInfo) {
-			trect.setHeight(trect.height()
-				- (_bottomInfo.height() - st::msgDateFont->height));
-		}
-		auto textSelection = context.selection;
-		auto highlightRange = context.highlight.range;
-		const auto mediaHeight = mediaDisplayed ? media->height() : 0;
-		const auto paintMedia = [&](int top) {
-			if (!mediaDisplayed) {
-				return;
-			}
-			const auto mediaSelection = _invertMedia
-				? context.selection
-				: skipTextSelection(context.selection);
-			const auto maybeMediaHighlight = context.highlightPathCache
-				&& context.highlightPathCache->isEmpty();
-			auto mediaPosition = QPoint(inner.left(), top);
-			_lastMediaPosition = mediaPosition;
-			p.save();
-			if (reactionsShift && reactionsInBubble) {
-				p.setClipRect(QRect(inner.left(), inner.top(), inner.width(),
-					mediaClipBottom - inner.top()), Qt::IntersectClip);
-			}
-			p.translate(mediaPosition);
-			media->draw(p, context.translated(
-				-mediaPosition
-			).withSelection(mediaSelection));
-			if (context.reactionInfo && !displayInfo && !_reactions) {
-				const auto add = QPoint(0, mediaHeight);
-				context.reactionInfo->position = mediaPosition + add;
-				if (context.reactionInfo->effectPaint) {
-					context.reactionInfo->effectOffset -= add;
-				}
-			}
-			if (maybeMediaHighlight
-				&& !context.highlightPathCache->isEmpty()) {
-				context.highlightPathCache->translate(mediaPosition);
-			}
-			p.restore();
-		};
-		if (mediaDisplayed && _invertMedia) {
-			if (!mediaOnTop) {
-				trect.setY(trect.y() + st::mediaInBubbleSkip);
-			}
-			paintMedia(trect.y());
-			trect.setY(trect.y()
-				+ mediaHeight
-				+ (mediaOnBottom ? 0 : st::mediaInBubbleSkip));
-			textSelection = media->skipSelection(textSelection);
-			highlightRange = media->skipSelection(highlightRange);
-		}
-		const auto drawText = context.skipDrawingParts
-			!= PaintContext::SkipDrawingParts::Content;
-		const auto drawOnlyText = drawText
-			&& (context.skipDrawingParts
-				!= PaintContext::SkipDrawingParts::None);
-		if (drawOnlyText) {
-			p.save();
-			p.setClipping(false);
-		}
-		if (drawText) {
-			auto copy = context;
-			copy.selection = textSelection;
-			copy.highlight.range = highlightRange;
-			paintText(p, trect, copy);
-		}
-		if (drawOnlyText) {
-			p.restore();
-		}
-		if (mediaDisplayed && !_invertMedia) {
-			paintMedia(trect.y() + trect.height() - mediaHeight);
-			if (context.reactionInfo && !displayInfo && !_reactions) {
-				context.reactionInfo->position
-					= QPoint(inner.left(), trect.y() + trect.height());
-				if (context.reactionInfo->effectPaint) {
-					context.reactionInfo->effectOffset -= QPoint(0, mediaHeight);
-				}
-			}
-		}
-		if (check) {
-			auto checkLeft = inner.left();
-			auto checkTop = trect.y() + trect.height() + st::mediaInBubbleSkip;
-			p.translate(checkLeft, checkTop);
-			auto checkContext = context.translated(checkLeft, -checkTop);
-			checkContext.selection = skipTextSelection(context.selection);
-			if (mediaDisplayed) {
-				checkContext.selection = media->skipSelection(
-					checkContext.selection);
-			}
-			check->draw(p, checkContext);
-			p.translate(-checkLeft, -checkTop);
-		}
-		if (entry) {
-			auto entryLeft = inner.left();
-			auto entryTop = trect.y() + trect.height();
-			p.translate(entryLeft, entryTop);
-			auto entryContext = context.translated(-entryLeft, -entryTop);
-			entryContext.selection = skipTextSelection(context.selection);
-			if (mediaDisplayed) {
-				entryContext.selection = media->skipSelection(
-					entryContext.selection);
-			}
-			entry->draw(p, entryContext);
-			p.translate(-entryLeft, -entryTop);
-		}
-		if (displayInfo) {
-			const auto bottomSelected = context.selected()
-				|| (!mediaSelectionIntervals.empty()
-					&& (mediaSelectionIntervals.back().top
-						+ mediaSelectionIntervals.back().height
-						>= inner.y() + inner.height()));
-			drawInfo(
-				p,
-				context.withSelection(
-					bottomSelected ? FullSelection : TextSelection()),
-				inner.left() + inner.width(),
-				inner.top() + inner.height() - contentHeightDelta,
-				2 * inner.left() + inner.width(),
-				InfoDisplayType::Default);
-			if (context.reactionInfo && !_reactions) {
-				const auto add = QPoint(0, inner.top() + inner.height());
-				context.reactionInfo->position = add;
-				if (context.reactionInfo->effectPaint) {
-					context.reactionInfo->effectOffset -= add;
-				}
-			}
-			if (_comments) {
-				const auto o = p.opacity();
-				p.setOpacity(0.3);
-				p.fillRect(g.left(), g.top() + g.height() - st::historyCommentsButtonHeight - st::lineWidth, g.width(), st::lineWidth, stm->msgDateFg);
-				p.setOpacity(o);
-			}
-		}
-		if (clipContent) {
-			p.restore();
-		}
-		ensureSummarizeButton();
-		if (const auto size = rightActionSize(); size || _summarize) {
-			const auto rightActionWidth = size
-				? size->width()
-				: _summarize->size().width();
-			const auto fastShareSkip = size
-				? std::clamp(
-					(g.height() - size->height()) / 2,
-					0,
-					st::historyFastShareBottom)
-				: st::historyFastShareBottom;
-			const auto fastShareLeft = hasRightLayout()
-				? (g.left()
-					- (_summarize ? 0 : rightActionWidth)
-					- st::historyFastShareLeft)
-				: (g.left() + g.width() + st::historyFastShareLeft);
-			const auto fastShareTop = g.top() + (data()->isSponsored()
-				? fastShareSkip
-				: g.height() - fastShareSkip - (size ? size->height() : 0));
-			if (size) {
-				locateAction = QRect(fastShareLeft, fastShareTop, size->width(), size->height());
-				const auto o = p.opacity();
-				if (selectionModeResult.progress > 0) {
-					p.setOpacity(1. - selectionModeResult.progress);
-				}
-				drawRightAction(
-					p,
-					context,
-					fastShareLeft,
-					fastShareTop,
-					width());
-				if (selectionModeResult.progress > 0) {
-					p.setOpacity(o);
-				}
-			}
-			if (_summarize) {
-				paintSummarize(
-					p,
-					fastShareLeft,
-					fastShareTop,
-					!context.outbg,
-					context,
-					g);
-			}
-		}
-
-		if (media) {
-			media->paintBubbleFireworks(p, g, context.now);
-		}
-	} else if (media && media->isDisplayed()) {
-		_lastMediaPosition = g.topLeft();
-		p.translate(g.topLeft());
-		media->draw(p, context.translated(
-			-g.topLeft()
-		).withSelection(skipTextSelection(context.selection)));
-		if (context.reactionInfo && !_reactions) {
-			const auto add = QPoint(0, g.height());
-			context.reactionInfo->position = g.topLeft() + add;
-			if (context.reactionInfo->effectPaint) {
-				context.reactionInfo->effectOffset -= add;
-			}
-		}
-		p.translate(-g.topLeft());
-	}
-
-	const auto corner = Ui::BubbleCornerRounding::Large;
-	const auto locateRounding = bubble ? countBubbleRounding(messageRounding)
-		: Ui::BubbleRounding{ corner, corner, corner, corner };
-	if (customHighlight) {
-		media->drawHighlight(p, context, Ui::SimpleBubble{
-			.st = context.st,
-			.geometry = g,
-			.outerWidth = width(),
-			.outbg = context.outbg,
-			.rounding = locateRounding,
-		}, QPoint(g.x(), localMediaTop), locateAction);
-	} else {
-		ExtrasFeatures::MessageLocate::paint(
-			p, context, g, locateRounding, width(), hasRightLayout(),
-			hasFromPhoto() ? g.x() : 0, locateAction);
-	}
-
-	if (deletedFade < 1.) {
-		p.setOpacity(savedOpacityForDeleted);
-	}
-
-	if (context.highlightPathCache
-		&& !context.highlightPathCache->isEmpty()) {
-		const auto alpha = int(0.25
-			* context.highlight.collapsion
-			* context.highlight.opacity
-			* 255);
-		if (alpha > 0) {
-			context.highlightPathCache->setFillRule(Qt::WindingFill);
-			auto color = context.messageStyle()->textPalette.linkFg->c;
-			color.setAlpha(alpha);
-			p.fillPath(*context.highlightPathCache, color);
-		}
-	}
-
-	if (roll) {
-		p.restore();
-	}
-
-	if (const auto reply = Get<Reply>()) {
-		if (const auto replyData = item->Get<HistoryMessageReply>()) {
-			if (reply->isNameUpdated(this, replyData)) {
-				const_cast<Message*>(this)->setPendingResize();
-			}
-		}
-	}
-	if (gestureShift) {
-		p.translate(-gestureShift, 0);
-		if (context.reactionInfo && context.reactionInfo->effectPaint) {
-			context.reactionInfo->effectOffset += QPoint(gestureShift, 0);
-		}
-		paintSwipeReplyIcon(p, context, g);
-	}
-	if (selectionTranslation) {
-		p.translate(-selectionTranslation, 0);
-	}
-	if (selectionModeResult.progress) {
-		if (!context.skipSelectionCheck) {
-			const auto progress = selectionModeResult.progress;
-			if (progress <= 1.) {
-				if (context.selected()) {
-					if (!_selectionRoundCheckbox) {
-						_selectionRoundCheckbox
-							= std::make_unique<Ui::RoundCheckbox>(
-								st::msgSelectionCheck,
-								[this] { repaint(); });
-					}
-				}
-				if (_selectionRoundCheckbox) {
-					_selectionRoundCheckbox->setChecked(
-						context.selected(),
-						anim::type::normal);
-				}
-				const auto o = ScopedPainterOpacity(p, progress);
-				const auto &st = st::msgSelectionCheck;
-				const auto right = (delegate()->elementChatMode()
-					== ElementChatMode::Wide)
-					? std::min(
-						int(_bubbleWidthLimit
-							+ st::msgPhotoSkip
-							+ st::msgSelectionOffset
-							+ st::msgPadding.left()
-							+ st.size),
-						width())
-					: width();
-				const auto pos = QPoint(
-					(right
-						- (st::msgSelectionOffset * progress - st.size) / 2
-						- st::msgPadding.right() / 2
-						- st.size
-						- st::historyScroll.deltax),
-					rect::bottom(g) - st.size - st::msgSelectionBottomSkip);
-				{
-					p.setPen(QPen(st.border, st.width));
-					p.setBrush(context.st->msgServiceBg());
-					auto hq = PainterHighQualityEnabler(p);
-					p.drawEllipse(QRect(pos, Size(st.size)));
-				}
-				if (_selectionRoundCheckbox) {
-					_selectionRoundCheckbox->paint(
-						p,
-						pos.x(),
-						pos.y(),
-						width());
-				}
-			} else {
-				_selectionRoundCheckbox = nullptr;
-			}
-		}
-	} else if (!context.skipSelectionCheck) {
-		_selectionRoundCheckbox = nullptr;
-	}
-}
-
-void Message::paintCommentsButton(
-		QPainter &p,
-		QRect &g,
-		const PaintContext &context) const {
-	if (!hasCommentsButton()) {
-		return;
-	}
-	if (!_comments) {
-		_comments = std::make_unique<CommentsButton>();
-		history()->owner().registerHeavyViewPart(const_cast<Message*>(this));
-	}
-	const auto stm = context.messageStyle();
-	const auto views = data()->Get<HistoryMessageViews>();
-
-	g.setHeight(g.height() - st::historyCommentsButtonHeight);
-	const auto top = g.top() + g.height();
-	auto left = g.left();
-	auto width = g.width();
-
-	if (_comments->ripple) {
-		const auto was = p.opacity(); // for semi-transparent deleted messages
-		p.setOpacity(was * st::historyPollRippleOpacity);
-		const auto colorOverride = &stm->msgWaveformInactive->c;
-		_comments->ripple->paint(
-			p,
-			left - _comments->rippleShift,
-			top,
-			width,
-			colorOverride);
-		if (_comments->ripple->empty()) {
-			_comments->ripple.reset();
-		}
-		p.setOpacity(was);
-	}
-
-	left += st::historyCommentsSkipLeft;
-	width -= st::historyCommentsSkipLeft
-		+ st::historyCommentsSkipRight;
-
-	const auto &open = stm->historyCommentsOpen;
-	open.paint(p,
-		left + width - open.width(),
-		top + (st::historyCommentsButtonHeight - open.height()) / 2,
-		width);
-
-	if (!views || views->recentRepliers.empty()) {
-		const auto &icon = stm->historyComments;
-		icon.paint(
-			p,
-			left,
-			top + (st::historyCommentsButtonHeight - icon.height()) / 2,
-			width);
-		left += icon.width();
-	} else {
-		auto &list = _comments->userpics;
-		const auto limit = HistoryMessageViews::kMaxRecentRepliers;
-		auto filteredRepliers = std::vector<PeerId>();
-		filteredRepliers.reserve(std::min(int(views->recentRepliers.size()), limit));
-		for (const auto peerId : views->recentRepliers) {
-			const auto peer = history()->owner().peer(peerId);
-			if (!peer || FiltersController::isBlocked(peer)) {
-				continue;
-			}
-			filteredRepliers.push_back(peerId);
-			if (filteredRepliers.size() == limit) {
-				break;
-			}
-		}
-		const auto count = int(filteredRepliers.size());
-		if (!count) {
-			const auto &icon = stm->historyComments;
-			icon.paint(
-				p,
-				left,
-				top + (st::historyCommentsButtonHeight - icon.height()) / 2,
-				width);
-			left += icon.width();
-		} else {
-		const auto single = st::historyCommentsUserpics.size;
-		const auto shift = st::historyCommentsUserpics.shift;
-		const auto regenerate = [&] {
-			if (list.size() != count) {
-				return true;
-			}
-			for (auto i = 0; i != count; ++i) {
-				auto &entry = list[i];
-				const auto peer = entry.peer;
-				auto &view = entry.view;
-				const auto wasView = view.cloud.get();
-				if (filteredRepliers[i] != peer->id
-					|| peer->userpicUniqueKey(view) != entry.uniqueKey
-					|| view.cloud.get() != wasView) {
-					return true;
-				}
-			}
-			return false;
-		}();
-		if (regenerate) {
-			for (auto i = 0; i != count; ++i) {
-				const auto peerId = filteredRepliers[i];
-				if (i == list.size()) {
-					list.push_back(UserpicInRow{
-						history()->owner().peer(peerId)
-					});
-				} else if (list[i].peer->id != peerId) {
-					list[i].peer = history()->owner().peer(peerId);
-				}
-			}
-			while (list.size() > count) {
-				list.pop_back();
-			}
-			GenerateUserpicsInRow(
-				_comments->cachedUserpics,
-				list,
-				st::historyCommentsUserpics,
-				limit);
-		}
-		p.drawImage(
-			left,
-			top + (st::historyCommentsButtonHeight - single) / 2,
-			_comments->cachedUserpics);
-		left += single + (count - 1) * (single - shift);
-		}
-	}
-
-	left += st::historyCommentsSkipText;
-	p.setPen(stm->msgFileThumbLinkFg);
-	p.setFont(st::semiboldFont);
-
-	const auto textTop = top + (st::historyCommentsButtonHeight - st::semiboldFont->height) / 2;
-	Ui::DrawTextLeft(
-		p,
-		left,
-		textTop,
-		width,
-		views ? views->replies.text : tr::lng_replies_view_original(tr::now),
-		views ? views->replies.textWidth : -1);
-
-	if (views && data()->areCommentsUnread()) {
-		p.setPen(Qt::NoPen);
-		p.setBrush(stm->msgFileBg);
-
-		{
-			auto hq = PainterHighQualityEnabler(p);
-			p.drawEllipse(style::rtlrect(left + views->replies.textWidth + st::mediaUnreadSkip, textTop + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, width));
-		}
-	}
-}
-
-void Message::paintFromNameVerification(
-		QPainter &p,
-		DocumentId iconId,
-		QPoint position,
-		QColor color,
-		crl::time now) const {
-	const auto that = const_cast<Message*>(this);
-	if (!iconId) {
-		if (_fromNameVerification) {
-			_fromNameVerification = nullptr;
-			that->checkHeavyPart();
-		}
-		return;
-	}
-	if (!_fromNameVerification
-		|| _fromNameVerification->entityData()
-			!= Data::SerializeCustomEmojiId(iconId)) {
-		_fromNameVerification = Ui::CreateBotVerifiedEmoji(
-			iconId,
-			history()->owner().customEmojiManager().factory(
-				Data::CustomEmojiSizeTag::Isolated),
-			[=] { that->customEmojiRepaint(); });
-		history()->owner().registerHeavyViewPart(that);
-	}
-	clearCustomEmojiRepaint();
-	const auto top = (st::msgNameFont->height - st::emojiSize) / 2;
-	_fromNameVerification->paint(p, {
-		.textColor = color,
-		.now = now,
-		.position = position + QPoint(0, top),
-	});
-}
-
-void Message::paintFromName(
-		QPainter &p,
-		QRect &trect,
-		const PaintContext &context) const {
-	const auto item = data();
-	if (!displayFromName()) {
-		return;
-	}
-	const auto badgeWidth = rightBadgeWidth();
-	auto availableLeft = trect.left();
-	auto availableWidth = trect.width();
-	if (badgeWidth) {
-		availableWidth -= st::msgPadding.right() + badgeWidth;
-	}
-
-	const auto stm = context.messageStyle();
-	const auto from = displayFrom();
-	const auto verificationId = FromNameVerificationId(from);
-	const auto verificationSkip = FromNameVerificationSkip(
-		verificationId,
-		availableWidth);
-	availableLeft += verificationSkip;
-	availableWidth -= verificationSkip;
-	const auto info = from ? nullptr : item->displayHiddenSenderInfo();
-	Assert(from || info);
-	const auto nameFg = FromNameFg(
-		context,
-		colorIndex(),
-		colorCollectible());
-	const auto nameText = [&] {
-		if (from) {
-			validateFromNameText(from);
-			return static_cast<const Ui::Text::String*>(&_fromName);
-		}
-		return &info->nameText();
-	}();
-	const auto &settings = ExtrasSettings::getInstance();
-	const auto hidePremiumStatuses = settings.hidePremiumStatuses();
-	const auto statusWidth = _fromNameStatus && !hidePremiumStatuses
-		? st::dialogsPremiumIcon.icon.width()
-		: 0;
-	const auto via = item->Get<HistoryMessageVia>();
-	const auto viaShown = via && !displayForwardedFrom() && via->width;
-	const auto viaSkipWidth = viaShown
-		? (via->width + st::msgServiceFont->spacew)
-		: 0;
-	const auto nameAvailableWidth = std::max(
-		((statusWidth && availableWidth > statusWidth)
-			? (availableWidth - statusWidth)
-			: availableWidth) - viaSkipWidth,
-		0);
-	if (statusWidth && availableWidth > statusWidth) {
-		const auto x = availableLeft
-			+ std::min(nameAvailableWidth, nameText->maxWidth());
-		const auto y = trect.top();
-		auto color = nameFg;
-		color.setAlpha(115);
-		const auto id = from ? fromNameStatusId(from) : EmojiStatusId();
-		if (_fromNameStatus->id != id) {
-			const auto that = const_cast<Message*>(this);
-			_fromNameStatus->custom = id
-				? MakeWrappedEmoji<Ui::Text::LimitedLoopsEmoji>(
-					history()->owner().customEmojiManager().create(
-						Data::EmojiStatusCustomId(id),
-						[=] { that->customEmojiRepaint(); }),
-					kPlayStatusLimit)
-				: nullptr;
-			if (id && !_fromNameStatus->id) {
-				history()->owner().registerHeavyViewPart(that);
-			} else if (!id && _fromNameStatus->id) {
-				that->checkHeavyPart();
-			}
-			_fromNameStatus->id = id;
-		}
-		if (_fromNameStatus->custom) {
-			clearCustomEmojiRepaint();
-			const auto statusContext = Ui::Text::CustomEmoji::Context{
-				.textColor = color,
-				.now = context.now,
-				.position = QPoint(
-					x - 2 * _fromNameStatus->skip,
-					y + _fromNameStatus->skip),
-				.paused = context.paused || On(PowerSaving::kEmojiStatus),
-			};
-			_fromNameStatus->custom->paintWithRepaint(
-				p,
-				statusContext,
-				delegate()->elementEmojiRepaint(this, p));
-		} else if (from && from->isPremium()) {
-			st::dialogsPremiumIcon.icon.paint(p, x, y, width(), color);
-		}
-	}
-	p.setFont(st::msgNameFont);
-	p.setPen(nameFg);
-	const auto nameLinkHandler = fromLink();
-	const auto nameWidth = std::min(
-		nameText->maxWidth(),
-		nameAvailableWidth);
-	if (!from) {
-		if (const auto tooltip = Get<HiddenSenderTooltip>()) {
-			tooltip->linkRect = QRect(
-				availableLeft,
-				trect.top(),
-				nameWidth,
-				st::msgNameFont->height);
-		}
-	}
-	paintLinkRipple(
-		p,
-		nameLinkHandler,
-		QRect(
-			trect.left(),
-			trect.top(),
-			verificationSkip + nameWidth,
-			st::msgNameFont->height),
-		trect.topLeft());
-	paintFromNameVerification(
-		p,
-		verificationSkip ? verificationId : 0,
-		trect.topLeft(),
-		nameFg,
-		context.now);
-	if (nameAvailableWidth > 0) {
-		nameText->draw(
-			p,
-			{
-				.position = { availableLeft, trect.top() },
-				.availableWidth = nameAvailableWidth,
-				.elisionLines = 1,
-			});
-	}
-	const auto skipWidth = nameWidth
-		+ (_fromNameStatus && !hidePremiumStatuses
-			? (st::dialogsPremiumIcon.icon.width()
-				+ st::msgServiceFont->spacew)
-			: 0)
-		+ st::msgServiceFont->spacew;
-	availableLeft += skipWidth;
-	availableWidth -= skipWidth;
-
-	if (via && !displayForwardedFrom() && availableWidth > 0) {
-		p.setPen(stm->msgServiceFg);
-		paintLinkRipple(
-			p,
-			via->link,
-			QRect(availableLeft, trect.top(), via->width, st::msgServiceFont->height),
-			trect.topLeft());
-		p.drawText(availableLeft, trect.top() + st::msgServiceFont->ascent, via->text);
-		auto skipWidth = via->width + st::msgServiceFont->spacew;
-		availableLeft += skipWidth;
-		availableWidth -= skipWidth;
-	}
-	if (const auto guestChat = item->Get<HistoryMessageGuestChat>()) {
-		if (availableWidth > 0) {
-			p.setPen(stm->msgServiceFg);
-			paintLinkRipple(
-				p,
-				guestChat->link,
-				QRect(availableLeft, trect.top(), guestChat->width, st::msgServiceFont->height),
-				trect.topLeft());
-			p.drawText(availableLeft, trect.top() + st::msgServiceFont->ascent, guestChat->text);
-			auto skipWidth = guestChat->width + st::msgServiceFont->spacew;
-			availableLeft += skipWidth;
-			availableWidth -= skipWidth;
-		}
-	}
-	if (badgeWidth) {
-		p.setPen(stm->msgDateFg);
-		if (const auto badge = Get<RightBadge>()) {
-			const auto badgeColor = (badge->role == BadgeRole::Creator)
-				? st::rankOwnerFg->c
-				: (badge->role == BadgeRole::Admin)
-				? st::rankAdminFg->c
-				: st::rankUserFg->c;
-			const auto badgeLeft = trect.left()
-				+ trect.width()
-				- badgeWidth;
-			if (badge->channel
-				&& ExtrasSettings::getInstance().replaceBottomInfoWithIcons()) {
-				const auto badgeTop = trect.top()
-					+ (st::msgNameFont->height
-						- stm->channelBadgeIcon.height()) / 2;
-				stm->channelBadgeIcon.paint(
-					p,
-					badgeLeft,
-					badgeTop,
-					width());
-			} else if (badge->role != BadgeRole::User) {
-				auto bgColor = badgeColor;
-				bgColor.setAlphaF(0.15);
-				const auto pill = ComputeBadgePillGeometry(badge);
-				const auto &padding = st::msgTagBadgePadding;
-				const auto badgeTop = trect.top()
-					+ (st::msgNameFont->height - pill.height) / 2;
-				const auto pillRect = QRect(
-					badgeLeft,
-					badgeTop,
-					pill.width,
-					pill.height);
-				p.setPen(Qt::NoPen);
-				p.setBrush(bgColor);
-				{
-				auto hq = PainterHighQualityEnabler(p);
-					p.drawRoundedRect(
-						pillRect,
-						pill.height / 2.,
-						pill.height / 2.);
-				}
-				if (badge->ripple) {
-					auto rippleColor = badgeColor;
-					rippleColor.setAlphaF(0.1);
-					badge->ripple->paint(
-						p,
-						badgeLeft,
-						badgeTop,
-						width(),
-						&rippleColor);
-					if (badge->ripple->empty()) {
-						badge->ripple.reset();
-					}
-				}
-				p.setPen(badgeColor);
-				badge->tag.draw(p, {
-					.position = QPoint(
-						badgeLeft + (pill.width - pill.textWidth) / 2,
-						badgeTop + padding.top()),
-					.availableWidth = pill.textWidth,
-					.now = context.now,
-				});
-			} else if (!badge->tag.isEmpty()) {
-				if (badge->ripple) {
-					const auto pill = ComputeBadgePillGeometry(badge);
-					const auto &padding = st::msgTagBadgePadding;
-					const auto pillLeft = badgeLeft
-						- (pill.width - pill.textWidth) / 2;
-					const auto pillTop = trect.top() - padding.top();
-					auto rippleColor = badgeColor;
-					rippleColor.setAlphaF(0.1);
-					badge->ripple->paint(
-						p,
-						pillLeft,
-						pillTop,
-						width(),
-						&rippleColor);
-					if (badge->ripple->empty()) {
-						badge->ripple.reset();
-					}
-				}
-				p.setPen(st::rankUserFg);
-				badge->tag.draw(p, {
-					.position = QPoint(badgeLeft, trect.top()),
-					.availableWidth = badge->tag.maxWidth(),
-					.now = context.now,
-				});
-			}
-			if (!badge->boosts.isEmpty()) {
-				const auto boostWidth = badge->boosts.maxWidth();
-				p.setPen(badgeColor);
-				badge->boosts.draw(p, {
-					.position = QPoint(
-						trect.left() + trect.width() - boostWidth,
-						trect.top()),
-					.availableWidth = boostWidth,
-					.now = context.now,
-				});
-			}
-		}
-	}
-	trect.setY(trect.y() + st::msgNameFont->height);
-}
-
-void Message::paintEphemeralBadge(
-		QPainter &p,
-		QRect &trect,
-		const PaintContext &context) const {
-	const auto badge = Get<EphemeralBadge>();
-	if (!badge || badge->text.isEmpty()) {
-		return;
-	}
-	const auto stm = context.messageStyle();
-	const auto &icon = stm->historyEphemeralIcon;
-	const auto iconTop = trect.y()
-		+ (st::msgNameStyle.font->height - icon.height()) / 2;
-	icon.paint(p, trect.x(), iconTop, width());
-	const auto skip = icon.width() + st::historyEphemeralIconSkip;
-	p.setPen(stm->msgServiceFg);
-	const auto available = trect.width() - skip;
-	badge->text.draw(
-		p,
-		{
-			.position = style::rtlpoint(
-				trect.x() + skip,
-				trect.y(),
-				width() - available),
-			.availableWidth = available,
-			.palette = context.textPalette,
-			.paused = context.paused,
-			.elisionLines = 1,
-		});
-	trect.setY(trect.y() + badge->height);
-}
-
-void Message::paintTopicButton(
-		QPainter &p,
-		QRect &trect,
-		const PaintContext &context) const {
-	const auto button = displayedTopicButton();
-	if (!button) {
-		return;
-	}
-	trect.setTop(trect.top() + st::topicButtonSkip);
-	const auto padding = st::topicButtonPadding;
-	const auto availableWidth = trect.width();
-	const auto height = padding.top()
-		+ st::msgNameFont->height
-		+ padding.bottom();
-	const auto width = std::max(
-		std::min(
-			availableWidth,
-			(padding.left()
-				+ button->name.maxWidth()
-				+ st::topicButtonArrowSkip
-				+ padding.right())),
-		height);
-	const auto rect = QRect(trect.x(), trect.y(), width, height);
-
-	const auto stm = context.messageStyle();
-	const auto skip = padding.right() + st::topicButtonArrowSkip;
-	auto color = stm->msgServiceFg->c;
-	color.setAlpha(color.alpha() / 8);
-	p.setPen(Qt::NoPen);
-	p.setBrush(color);
-	{
-		auto hq = PainterHighQualityEnabler(p);
-		p.drawRoundedRect(rect, height / 2, height / 2);
-	}
-	if (button->ripple) {
-		button->ripple->paint(
-			p,
-			rect.x(),
-			rect.y(),
-			this->width(),
-			&color);
-		if (button->ripple->empty()) {
-			button->ripple.reset();
-		}
-	}
-	clearCustomEmojiRepaint();
-	p.setPen(stm->msgServiceFg);
-	button->name.draw(
-		p,
-		{
-			.position = trect.marginsRemoved(padding).topLeft(),
-			.availableWidth = width - padding.left() - skip,
-			.palette = &stm->fwdTextPalette,
-			.paused = context.paused,
-			.elisionLines = 1,
-		});
-
-	const auto &icon = st::topicButtonArrow;
-	icon.paint(
-		p,
-		rect.x() + rect.width() - skip + st::topicButtonArrowPosition.x(),
-		rect.y() + padding.top() + st::topicButtonArrowPosition.y(),
-		this->width(),
-		stm->msgServiceFg->c);
-
-	trect.setY(trect.y() + height + st::topicButtonSkip);
-}
-
-void Message::paintForwardedInfo(
-		QPainter &p,
-		QRect &trect,
-		const PaintContext &context) const {
-	if (displayForwardedFrom()) {
-		const auto item = data();
-		const auto st = context.st;
-		const auto stm = context.messageStyle();
-		const auto forwarded = item->Get<HistoryMessageForwarded>();
-
-		const auto &serviceFont = st::msgServiceFont;
-		const auto skip1 = forwarded->psaType.isEmpty()
-			? 0
-			: st::historyPsaIconSkip1;
-		const auto skip2 = forwarded->psaType.isEmpty()
-			? 0
-			: st::historyPsaIconSkip2;
-		const auto fits = (forwarded->text.maxWidth() + skip1 <= trect.width());
-		const auto skip = fits ? skip1 : skip2;
-		const auto useWidth = trect.width() - skip;
-		const auto countedHeight = forwarded->text.countHeight(useWidth);
-		const auto breakEverywhere = (countedHeight > 2 * serviceFont->height);
-		p.setPen(!forwarded->psaType.isEmpty()
-			? st->boxTextFgGood()
-			: stm->msgServiceFg);
-		p.setFont(serviceFont);
-		const auto &fwdPalette = !forwarded->psaType.isEmpty()
-			? st->historyPsaForwardPalette()
-			: stm->fwdTextPalette;
-		const auto rippleLinkRange = (_linkRipple && _linkRipple->link)
-			? forwarded->text.linkRangeFor(_linkRipple->link)
-			: TextSelection();
-		const auto rippleBelongsHere = !rippleLinkRange.empty();
-		if (_linkRipple
-			&& _linkRipple->ripple
-			&& _linkRipple->cachedWidth != useWidth
-			&& rippleBelongsHere) {
-			_linkRipple = nullptr;
-		}
-		if (_linkRipple && _linkRipple->ripple && rippleBelongsHere) {
-			auto color = p.pen().color();
-			color.setAlphaF(0.1);
-			_linkRipple->ripple->paint(
-				p,
-				trect.x() + _linkRipple->maskOffset.x(),
-				trect.y() + _linkRipple->maskOffset.y(),
-				width(),
-				&color);
-			if (_linkRipple->ripple->empty()) {
-				_linkRipple = nullptr;
-			}
-		}
-		const auto needRippleMask = _linkRipple
-			&& _linkRipple->link
-			&& !_linkRipple->ripple
-			&& rippleBelongsHere;
-		const auto hiddenTooltip = Get<HiddenSenderTooltip>();
-		const auto recomputeHidden = hiddenTooltip
-			&& (hiddenTooltip->cachedWidth != useWidth);
-		const auto hiddenSenderRange = recomputeHidden
-			? forwarded->text.linkRangeFor(
-				HiddenSenderInfo::ForwardClickHandler())
-			: TextSelection();
-		auto highlightPath = QPainterPath();
-		auto highlightRequest = Ui::Text::HighlightInfoRequest{
-			.range = needRippleMask ? rippleLinkRange : hiddenSenderRange,
-			.outPath = &highlightPath,
-		};
-		const auto needHighlight = needRippleMask
-			|| !hiddenSenderRange.empty();
-		forwarded->text.draw(
-			p,
-			{
-				.position = { trect.x(), trect.y() },
-				.availableWidth = useWidth,
-				.palette = &fwdPalette,
-				.paused = context.paused,
-				.highlight = needHighlight ? &highlightRequest : nullptr,
-				.elisionLines = 2,
-				.elisionBreakEverywhere = breakEverywhere,
-			});
-		if (recomputeHidden) {
-			hiddenTooltip->cachedWidth = useWidth;
-			if (!hiddenSenderRange.empty() && !highlightPath.isEmpty()) {
-				hiddenTooltip->linkRect
-					= highlightPath.boundingRect().toRect();
-			}
-		}
-		if (needRippleMask && !highlightPath.isEmpty()) {
-			createLinkRippleMask(
-				highlightPath,
-				trect.topLeft(),
-				useWidth,
-				st::nameRipplePadding,
-				st::nameRippleRadius);
-		} else if (needRippleMask) {
-			_linkRipple = nullptr;
-		}
-		if (!forwarded->psaType.isEmpty()
-			&& (Message::context() != Context::MediaEditor)) {
-			const auto entry = Get<PsaTooltipState>();
-			Assert(entry != nullptr);
-			const auto shown = entry->buttonVisibleAnimation.value(
-				entry->buttonVisible ? 1. : 0.);
-			if (shown > 0) {
-				const auto &icon = stm->historyPsaIcon;
-				const auto position = fits
-					? st::historyPsaIconPosition1
-					: st::historyPsaIconPosition2;
-				const auto x = trect.x() + trect.width() - position.x() - icon.width();
-				const auto y = trect.y() + position.y();
-				if (shown == 1) {
-					icon.paint(p, x, y, trect.width());
-				} else {
-					p.save();
-					p.translate(x + icon.width() / 2, y + icon.height() / 2);
-					p.scale(shown, shown);
-					p.setOpacity(shown);
-					icon.paint(p, -icon.width() / 2, -icon.height() / 2, width());
-					p.restore();
-				}
-			}
-		}
-
-		trect.setY(trect.y() + ((fits ? 1 : 2) * serviceFont->height));
-	}
-}
-
-void Message::paintReplyInfo(
-		QPainter &p,
-		QRect &trect,
-		const PaintContext &context) const {
-	if (const auto reply = Get<Reply>()) {
-		reply->paint(
-			p,
-			this,
-			context,
-			trect.x(),
-			trect.y(),
-			trect.width(),
-			true);
-		trect.setY(trect.y() + reply->height());
-	}
-}
-
-void Message::paintSummaryHeaderInfo(
-		QPainter &p,
-		QRect &trect,
-		const PaintContext &context) const {
-	if (const auto summaryHeader = Get<SummaryHeader>()) {
-		summaryHeader->paint(
-			p,
-			this,
-			context,
-			trect.x(),
-			trect.y(),
-			trect.width(),
-			true);
-		trect.setY(trect.y() + summaryHeader->height());
-	}
-}
-
-void Message::paintViaBotIdInfo(
-		QPainter &p,
-		QRect &trect,
-		const PaintContext &context) const {
-	const auto item = data();
-	if (!displayFromName() && !displayForwardedFrom()) {
-		if (auto via = item->Get<HistoryMessageVia>()) {
-			const auto stm = context.messageStyle();
-			p.setFont(st::msgServiceNameFont);
-			p.setPen(stm->msgServiceFg);
-			paintLinkRipple(
-				p,
-				via->link,
-				QRect(trect.x(), trect.y(), via->width, st::msgServiceNameFont->height),
-				trect.topLeft());
-			Ui::DrawTextLeft(
-				p,
-				trect.left(),
-				trect.top(),
-				width(),
-				via->text);
-			trect.setY(trect.y() + st::msgServiceNameFont->height);
-		}
-	}
-}
-
-void Message::paintText(
-		QPainter &p,
-		QRect &trect,
-		const PaintContext &context) const {
-	if (!hasVisibleText()) {
-		return;
-	}
-	const auto stm = context.messageStyle();
-	p.setPen(stm->historyTextFg);
-	p.setFont(st::msgFont);
-	if (const auto botTop = Get<FakeBotAboutTop>()) {
-		botTop->text.draw(
-			p,
-			{
-				.position = style::rtlrect(trect, width()).topLeft(),
-				.availableWidth = trect.width(),
-				.palette = context.textPalette,
-				.paused = context.paused,
-				.elisionLines = 1,
-			});
-		trect.setY(trect.y() + botTop->height);
-	}
-	if (const auto rich = const_cast<Message*>(this)->richpage()) {
-	    paintRichText(p, rich, richPageRect(trect), context);
-		return;
-	}
-
-	if (!context.clip.intersects(trect)
-		&& context.skipDrawingParts == PaintContext::SkipDrawingParts::None
-		&& !context.gestureHorizontal.translation) {
-		return;
-	}
-	prepareCustomEmojiPaint(text());
-
-	const auto rippleLinkRange = (_linkRipple && _linkRipple->link)
-		? text().linkRangeFor(_linkRipple->link)
-		: TextSelection();
-	const auto rippleBelongsHere = !rippleLinkRange.empty();
-	if (_linkRipple
-		&& _linkRipple->ripple
-		&& _linkRipple->cachedWidth != trect.width()
-		&& rippleBelongsHere) {
-		_linkRipple = nullptr;
-	}
-	if (_linkRipple && _linkRipple->ripple && rippleBelongsHere) {
-		auto color = stm->textPalette.linkFg->c;
-		color.setAlphaF(0.1);
-		_linkRipple->ripple->paint(
-			p,
-			trect.x() + _linkRipple->maskOffset.x(),
-			trect.y() + _linkRipple->maskOffset.y(),
-			width(),
-			&color);
-		if (_linkRipple->ripple->empty()) {
-			_linkRipple = nullptr;
-		}
-	}
-	const auto needRippleMask = _linkRipple
-		&& _linkRipple->link
-		&& !_linkRipple->ripple
-		&& rippleBelongsHere;
-	auto ripplePath = QPainterPath();
-	auto rippleRequest = Ui::Text::HighlightInfoRequest{
-		.range = rippleLinkRange,
-		.outPath = &ripplePath,
-	};
-
-	const auto appearing = Get<TextAppearing>();
-	const auto appearingClip = appearing
-		&& appearing->use
-		&& (Message::context() != Context::MediaEditor);
-	auto linePostprocess = std::optional<Ui::Text::LinePostprocess>();
-	if (appearingClip) {
-		const auto shown = appearing->shownLine;
-		const auto &line = appearing->lines[shown];
-
-		p.save();
-		p.setClipRect(QRect(
-			trect.x(),
-			trect.y(),
-			trect.width(),
-			line.bottom));
-
-		const auto revealedWidth = appearing->revealedLineWidth;
-		const auto lineWidth = line.width;
-		const auto availableWidth = textRealWidth();
-		linePostprocess.emplace(Ui::Text::LinePostprocess{
-			.method = [=](int lineIndex) -> Fn<void(QImage&)> {
-				if (lineIndex != shown || revealedWidth >= lineWidth) {
-					return nullptr;
-				}
-				return [=](QImage &cache) {
-					ApplyRevealGradient(appearing, cache, availableWidth);
-				};
-			},
-			.cache = &appearing->lineCache,
-		});
-	}
-
-	const auto transition = (_bubbleTransition
-		&& _bubbleTransition->animating())
-		? _bubbleTransition.get()
-		: nullptr;
-	if (transition) {
-		// 过渡期间文字按最终排版绘制，只露出气泡当前尺寸内的部分。
-		p.save();
-		p.setClipRect(trect, Qt::IntersectClip);
-		if (transition->oldText()) {
-			paintBubbleTransitionText(p, trect, context);
-			p.setOpacity(p.opacity() * transition->progress());
-		}
-	}
-	auto highlightRequest = context.computeHighlightCache();
-	const auto textContext = Ui::Text::PaintContext{
-		.position = trect.topLeft(),
-		.availableWidth = std::max(textRealWidth(), trect.width()),
-		.palette = &stm->textPalette,
-		.pre = stm->preCache.get(),
-		.blockquote = context.quoteCache(
-			contentColorCollectible(),
-			contentColorIndex()),
-		.colors = context.st->highlightColors(),
-		.spoiler = Ui::Text::DefaultSpoilerCache(),
-		.now = context.now,
-		.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),
-		.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),
-		.selection = context.selection,
-		.highlight = needRippleMask
-			? &rippleRequest
-			: (highlightRequest ? &*highlightRequest : nullptr),
-		.useFullWidth = true,
-		.linePostprocess = linePostprocess ? &*linePostprocess : nullptr,
-		.repaintEmoji = text().hasCustomEmoji()
-			? delegate()->elementEmojiRepaint(this, p)
-			: nullptr,
-	};
-	text().draw(p, textContext);
-	if (needRippleMask && !ripplePath.isEmpty()) {
-		createLinkRippleMask(
-			ripplePath,
-			trect.topLeft(),
-			trect.width(),
-			st::linkRipplePadding,
-			st::linkRippleRadius);
-	} else if (needRippleMask) {
-		_linkRipple = nullptr;
-	}
-	if (transition) {
-		p.restore();
-	}
-	if (appearingClip) {
-		p.restore();
-	}
-}
-
-void Message::paintBubbleTransitionText(
-		QPainter &p,
-		QRect trect,
-		const PaintContext &context) const {
-	const auto stm = context.messageStyle();
-	const auto opacity = p.opacity();
-	p.setOpacity(opacity * (1. - _bubbleTransition->progress()));
-	_bubbleTransition->oldText()->draw(p, {
-		.position = trect.topLeft(),
-		.availableWidth = _bubbleTransition->oldTextWidth(),
-		.palette = &stm->textPalette,
-		.pre = stm->preCache.get(),
-		.blockquote = context.quoteCache(
-			contentColorCollectible(),
-			contentColorIndex()),
-		.colors = context.st->highlightColors(),
-		.spoiler = Ui::Text::DefaultSpoilerCache(),
-		.now = context.now,
-		.pausedEmoji = true,
-		.pausedSpoiler = true,
-		.useFullWidth = true,
-	});
-	p.setOpacity(opacity);
 }
 
 void Message::paintRichText(
@@ -3508,7 +1834,7 @@ void Message::paintRichText(
 						return nullptr;
 					}
 					return [=](QImage &cache) {
-						ApplyRevealGradient(
+						details::ApplyRevealGradient(
 							appearing,
 							cache,
 							availableWidth);
@@ -3537,6 +1863,12 @@ PointState Message::pointState(QPoint point) const {
 		return PointState::Outside;
 	}
 
+	if (plainMarkGeometry().contains(point)
+		|| (bubbleless() && plainHeaderGeometry().contains(point))
+		|| (plainFooterHeight() && plainCommentsGeometry().contains(point))) {
+		return PointState::Inside;
+	}
+
 	const auto media = this->media();
 	const auto reactionsInBubble = _reactions && embedReactionsInBubble();
 	if (drawBubble()) {
@@ -3552,26 +1884,34 @@ PointState Message::pointState(QPoint point) const {
 			auto mediaOnBottom = (mediaDisplayed && media->isBubbleBottom()) || check || (entry/* && entry->isBubbleBottom()*/);
 			auto mediaOnTop = (mediaDisplayed && media->isBubbleTop()) || (entry && entry->isBubbleTop());
 
-			if (hasCommentsButton()) {
+			if (bubbleless()) {
+				g.setHeight(g.height() - plainFooterHeight());
+				if (_reactions && !reactionsInBubble) {
+					g.setHeight(g.height() - reactionsSkip() - _reactions->height());
+				}
+				if (const auto keyboard = inlineReplyKeyboard()) {
+					g.setHeight(g.height() - keyboardSkip() - keyboard->naturalHeight());
+				}
+			} else if (hasCommentsButton()) {
 				g.setHeight(g.height() - st::historyCommentsButtonHeight);
 			}
 
-			auto trect = g.marginsRemoved(st::msgPadding);
+			auto trect = g.marginsRemoved(bubblePadding());
 			if (reactionsInBubble) {
-				const auto reactionsHeight = (_viewButton ? 0 : st::mediaInBubbleSkip)
+				const auto reactionsHeight = (_viewButton ? 0 : reactionsSkip())
 					+ _reactions->height();
 				trect.setHeight(trect.height() - reactionsHeight);
 			}
 			if (_viewButton) {
 				trect.setHeight(trect.height() - _viewButton->height());
 				if (reactionsInBubble) {
-					trect.setHeight(trect.height() + st::msgPadding.bottom());
+					trect.setHeight(trect.height() + bubblePadding().bottom());
 				} else if (mediaDisplayed) {
 					trect.setHeight(trect.height() - st::mediaInBubbleSkip);
 				}
 			}
 			if (mediaOnBottom) {
-				trect.setHeight(trect.height() + st::msgPadding.bottom());
+				trect.setHeight(trect.height() + bubblePadding().bottom());
 			}
 			//if (mediaOnTop) {
 			//	trect.setY(trect.y() - st::msgPadding.top());
@@ -3592,7 +1932,7 @@ PointState Message::pointState(QPoint point) const {
 			}
 
 			const auto mediaHeight = mediaDisplayed ? media->height() : 0;
-			const auto mediaLeft = trect.x() - st::msgPadding.left();
+			const auto mediaLeft = trect.x() - bubblePadding().left();
 			const auto mediaTop = (!mediaDisplayed || _invertMedia)
 				? (trect.y() + (mediaOnTop ? 0 : st::mediaInBubbleSkip))
 				: (trect.y() + trect.height() - mediaHeight);
@@ -3614,7 +1954,8 @@ PointState Message::pointState(QPoint point) const {
 }
 
 bool Message::displayFromPhoto() const {
-	return hasFromPhoto() && !isAttachedToNext();
+	return hasFromPhoto()
+		&& (bubbleless() ? hasPlainNameLine() : !isAttachedToNext());
 }
 
 void Message::clickHandlerPressedChanged(
@@ -3635,7 +1976,7 @@ void Message::clickHandlerPressedChanged(
 			keyboard->clickHandlerPressedChanged(
 				handler,
 				pressed,
-				countMessageRounding());
+				countKeyboardRounding());
 		}
 	}
 	Element::clickHandlerPressedChanged(handler, pressed);
@@ -3735,7 +2076,7 @@ void Message::clickHandlerPressedChanged(
 		}
 	} else if (_viewButton) {
 		_viewButton->checkLink(handler, pressed);
-	} else if (const auto reply = Get<Reply>()
+	} else if (const auto reply = headerReply()
 		; reply && (handler == reply->link())) {
 		toggleReplyRipple(pressed);
 	} else if (const auto summaryHeader = Get<SummaryHeader>()
@@ -3750,7 +2091,8 @@ void Message::clickHandlerPressedChanged(
 	} else if (const auto badge = Get<RightBadge>()
 		; badge && badge->tagLink && handler == badge->tagLink) {
 		toggleBadgeRipple(pressed);
-	} else if (displayFromName() && handler == fromLink()) {
+	} else if ((displayFromName() || hasPlainNameLine())
+		&& handler == fromLink()) {
 		if (_fromLinkRipplePointSet || !pressed) {
 			startLinkRipple();
 		}
@@ -3783,7 +2125,7 @@ void Message::clickHandlerPressedChanged(
 void Message::toggleCommentsButtonRipple(bool pressed) {
 	Expects(_comments != nullptr);
 
-	if (!drawBubble()) {
+	if (!drawBubble() && !bubbleless()) {
 		return;
 	} else if (pressed) {
 		if (!_comments->ripple) {
@@ -3825,7 +2167,9 @@ void Message::toggleBadgeRipple(bool pressed) {
 		return;
 	} else if (pressed) {
 		if (!badge->ripple) {
-			const auto pill = ComputeBadgePillGeometry(badge);
+			const auto pill = ComputeBadgePillGeometry(
+				badge,
+				(bubbleless() ? st::nameLineTagMaxWidth : kFromNameMaxWidth));
 			auto mask = Ui::RippleAnimation::RoundRectMask(
 				QSize(pill.width, pill.height),
 				pill.height / 2);
@@ -3862,7 +2206,9 @@ void Message::toggleSummaryHeaderRipple(bool pressed) {
 	if (pressed) {
 		if (!unwrapped()) {
 			const auto size = QSize(
-				countGeometry().width() - rect::m::sum::h(st::msgPadding),
+				bubblelessHeaderWidth(
+					countGeometry().width() - rect::m::sum::h(bubblePadding()),
+					summaryHeader->maxWidth()),
 				summaryHeader->height()
 					- rect::m::sum::v(summaryHeader->margins()));
 			summaryHeader->createRippleAnimation(this, size);
@@ -3951,12 +2297,34 @@ BottomRippleMask Message::bottomRippleMask(int buttonHeight) const {
 }
 
 void Message::createCommentsButtonRipple() {
-	auto mask = bottomRippleMask(st::historyCommentsButtonHeight);
+	const auto shift = st::historyCommentsSkipLeft;
+	auto mask = bubbleless()
+		? BottomRippleMask{
+			Ui::RippleAnimation::RoundRectMask(
+				plainCommentsGeometry().size() + QSize(2 * shift, 0),
+				Ui::BubbleRadiusLarge()),
+			shift,
+		}
+		: bottomRippleMask(st::historyCommentsButtonHeight);
 	_comments->ripple = std::make_unique<Ui::RippleAnimation>(
 		st::defaultRippleAnimation,
 		std::move(mask.image),
-		[=] { repaint(); });
+		[=] { repaintCommentsButton(); });
 	_comments->rippleShift = mask.shift;
+}
+
+void Message::repaintCommentsButton() const {
+	if (media()) {
+		return repaint();
+	}
+	auto bottom = height() - marginBottom();
+	if (const auto keyboard = bubbleless()
+			? nullptr
+			: inlineReplyKeyboard()) {
+		bottom -= keyboardSkip() + keyboard->naturalHeight();
+	}
+	const auto h = st::historyCommentsButtonHeight;
+	repaint(QRect(0, bottom - h, width(), h));
 }
 
 void Message::toggleTopicButtonRipple(bool pressed) {
@@ -3974,38 +2342,8 @@ void Message::toggleTopicButtonRipple(bool pressed) {
 	}
 }
 
-void Message::paintLinkRipple(
-		QPainter &p,
-		const ClickHandlerPtr &handler,
-		QRect linkRect,
-		QPoint textPosition) const {
-	const auto raw = _linkRipple.get();
-	if (!raw || raw->link != handler) {
-		return;
-	}
-	if (const auto ripple = raw->ripple.get()) {
-		auto color = p.pen().color();
-		color.setAlpha(25);
-		ripple->paint(
-			p,
-			textPosition.x() + raw->maskOffset.x(),
-			textPosition.y() + raw->maskOffset.y(),
-			width(),
-			&color);
-		if (ripple->empty()) {
-			_linkRipple = nullptr;
-		}
-	} else {
-		createLinkRippleMask(
-			linkRect,
-			textPosition,
-			st::nameRipplePadding,
-			st::nameRippleRadius);
-	}
-}
-
 void Message::toggleLinkRipple(bool pressed) {
-	if (!drawBubble()) {
+	if (!drawBubble() && !hasPlainNameLine()) {
 		return;
 	} else if (pressed) {
 		repaint();
@@ -4088,7 +2426,7 @@ void Message::createLinkRippleMask(
 }
 
 void Message::createTopicButtonRipple() {
-	const auto geometry = countGeometry().marginsRemoved(st::msgPadding);
+	const auto geometry = countGeometry().marginsRemoved(bubblePadding());
 	const auto availableWidth = geometry.width();
 	const auto padding = st::topicButtonPadding;
 	const auto height = padding.top()
@@ -4113,6 +2451,7 @@ void Message::createTopicButtonRipple() {
 
 bool Message::hasHeavyPart() const {
 	return _comments
+		|| _textLayoutCache
 		|| _fromNameVerification
 		|| (_fromNameStatus && _fromNameStatus->custom)
 		|| Element::hasHeavyPart();
@@ -4121,6 +2460,7 @@ bool Message::hasHeavyPart() const {
 void Message::unloadHeavyPart() {
 	Element::unloadHeavyPart();
 	_comments = nullptr;
+	_textLayoutCache = nullptr;
 	_fromNameVerification = nullptr;
 	if (_fromNameStatus) {
 		_fromNameStatus->custom = nullptr;
@@ -4131,9 +2471,26 @@ void Message::unloadHeavyPart() {
 	}
 }
 
+void Message::unloadTextLayout() {
+	if (_textLayoutCache) {
+		_textLayoutCache = nullptr;
+		checkHeavyPart();
+	}
+}
+
+bool Message::hasTextLayout() const {
+	return (_textLayoutCache != nullptr);
+}
+
 bool Message::hasFromPhoto() const {
 	if (isHidden()) {
 		return false;
+	} else if (bubbleless()) {
+		const auto peer = data()->history()->peer;
+		return !data()->isPost()
+			&& !peer->isBroadcast()
+			&& !IsPrivateBotChat(peer)
+			&& (delegate()->elementChatMode() != ElementChatMode::Narrow);
 	}
 	switch (context()) {
 	case Context::AdminLog:
@@ -4197,6 +2554,9 @@ TextState Message::textState(
 		QPoint point,
 		StateRequest request) const {
 	_fromLinkRipplePointSet = 0;
+	if (const auto lines = Get<PlainLines>()) {
+		lines->forwardHit = false;
+	}
 
 	const auto item = data();
 	const auto media = this->media();
@@ -4215,23 +2575,36 @@ TextState Message::textState(
 	}
 
 	if (const auto service = Get<ServicePreMessage>()) {
-		result.link = service->textState(point, request, g);
+		result.link = service->textState(
+			point,
+			request,
+			servicePreMessageRect(g));
 		if (result.link) {
 			return result;
 		}
+	}
+
+	if (getStatePlainLines(point, request, &result)
+		|| getStateNameLine(point, &result)) {
+		return result;
 	}
 
 	const auto bubble = drawBubble();
 	const auto reactionsInBubble = _reactions && embedReactionsInBubble();
 	const auto mediaDisplayed = media && media->isDisplayed();
 
+	if (bubbleless() && getStateCommentsButton(point, g, &result)) {
+		AddTextStateOffset(&result, visibleMediaTextLen + visibleTextLen);
+		return result;
+	}
+
 	if (_reactions && !reactionsInBubble) {
-		const auto reactionsHeight = st::mediaInBubbleSkip + _reactions->height();
+		const auto reactionsHeight = reactionsSkip() + _reactions->height();
 		const auto reactionsLeft = (!bubble && mediaDisplayed)
 			? media->contentRectForReactions().x()
 			: 0;
 		g.setHeight(g.height() - reactionsHeight);
-		const auto reactionsPosition = QPoint(reactionsLeft + g.left(), g.top() + g.height() + st::mediaInBubbleSkip);
+		const auto reactionsPosition = QPoint(reactionsLeft + g.left(), g.top() + g.height() + reactionsSkip());
 		if (_reactions->getState(point - reactionsPosition, &result)) {
 			AddTextStateOffset(&result, visibleMediaTextLen + visibleTextLen);
 			return result;
@@ -4242,12 +2615,13 @@ TextState Message::textState(
 	auto keyboardHeight = 0;
 	if (keyboard) {
 		keyboardHeight = keyboard->naturalHeight();
-		g.setHeight(g.height() - st::msgBotKbButton.margin - keyboardHeight);
+		g.setHeight(g.height() - keyboardSkip() - keyboardHeight);
 
 		if (item->isHistoryEntry() || item->isAdminLogEntry()) {
-			const auto keyboardPosition = QPoint(g.left(), g.top() + g.height() + st::msgBotKbButton.margin);
+			const auto keyboardPosition = QPoint(g.left(), g.top() + g.height() + keyboardSkip());
 			if (QRect(keyboardPosition, QSize(g.width(), keyboardHeight)).contains(point)) {
 				AddTextStateOffset(&result, visibleMediaTextLen + visibleTextLen);
+				layoutInlineKeyboard(keyboard, g.width());
 				result.link = keyboard->getLink(point - keyboardPosition);
 				return result;
 			}
@@ -4264,21 +2638,21 @@ TextState Message::textState(
 		auto mediaOnTop = (mediaDisplayed && media->isBubbleTop()) || (entry && entry->isBubbleTop());
 
 		auto inner = g;
-		if (getStateCommentsButton(point, inner, &result)) {
+		if (!bubbleless() && getStateCommentsButton(point, inner, &result)) {
 			AddTextStateOffset(&result, visibleMediaTextLen + visibleTextLen);
 			return result;
 		}
 		const auto contentHeightDelta = bubbleContentHeightDelta();
 		const auto reactionsShift = bubbleReactionsShift();
 		inner.setHeight(inner.height() + contentHeightDelta);
-		auto trect = inner.marginsRemoved(st::msgPadding);
+		auto trect = inner.marginsRemoved(bubblePadding());
 		auto mediaClipBottom = inner.top() + inner.height();
 		const auto additionalInfoSkip = (mediaDisplayed
 			&& !media->additionalInfoString().isEmpty())
 			? st::msgDateFont->height
 			: 0;
 		const auto reactionsTop = (reactionsInBubble && !_viewButton)
-			? (additionalInfoSkip + st::mediaInBubbleSkip)
+			? (additionalInfoSkip + reactionsSkip())
 			: additionalInfoSkip;
 		const auto reactionsHeight = reactionsInBubble
 			? (reactionsTop + _reactions->height())
@@ -4295,14 +2669,13 @@ TextState Message::textState(
 		if (_viewButton) {
 			const auto belowInfo = _viewButton->belowMessageInfo();
 			const auto infoHeight = reactionsInBubble
-				? (reactionsHeight + 2 * st::mediaInBubbleSkip)
+				? (reactionsHeight
+					+ (bubbleless() ? 0 : 2 * st::mediaInBubbleSkip))
 				: bottomInfoHeight();
 			const auto heightMargins = QMargins(0, 0, 0, infoHeight);
 			if (inBubble && _viewButton->getState(
 					point,
-					_viewButton->countRect(belowInfo
-						? inner
-						: inner - heightMargins),
+					viewButtonRect(belowInfo ? inner : inner - heightMargins),
 					&result)) {
 				AddTextStateOffset(&result, visibleMediaTextLen + visibleTextLen);
 				return result;
@@ -4312,16 +2685,16 @@ TextState Message::textState(
 			}
 			trect.setHeight(trect.height() - _viewButton->height());
 			if (reactionsInBubble) {
-				trect.setHeight(trect.height() - st::mediaInBubbleSkip + st::msgPadding.bottom());
+				trect.setHeight(trect.height() - st::mediaInBubbleSkip + bubblePadding().bottom());
 			} else if (mediaDisplayed) {
 				trect.setHeight(trect.height() - st::mediaInBubbleSkip);
 			}
 		}
 		if (mediaOnBottom) {
-			trect.setHeight(trect.height() + st::msgPadding.bottom());
+			trect.setHeight(trect.height() + bubblePadding().bottom());
 		}
 		if (mediaOnTop) {
-			trect.setY(trect.y() - st::msgPadding.top());
+			trect.setY(trect.y() - bubblePadding().top());
 		} else if (inBubble) {
 			if (getStateFromName(point, trect, &result)) {
 				return result;
@@ -4396,7 +2769,7 @@ TextState Message::textState(
 			}
 		} else if (result.symbol <= minSymbol) {
 			const auto mediaHeight = mediaDisplayed ? media->height() : 0;
-			const auto mediaLeft = trect.x() - st::msgPadding.left();
+			const auto mediaLeft = trect.x() - bubblePadding().left();
 			const auto mediaTop = (!mediaDisplayed || _invertMedia)
 				? (trect.y() + (mediaOnTop ? 0 : st::mediaInBubbleSkip))
 				: (trect.y() + trect.height() - mediaHeight);
@@ -4442,7 +2815,9 @@ TextState Message::textState(
 			const auto fastShareLeft = hasRightLayout()
 				? (g.left() - size->width() - st::historyFastShareLeft)
 				: (g.left() + g.width() + st::historyFastShareLeft);
-			const auto fastShareTop = data()->isSponsored()
+			const auto fastShareTop = bubbleless()
+				? plainActionTop(g, size->height())
+				: data()->isSponsored()
 				? g.top() + fastShareSkip
 				: g.top() + g.height() - fastShareSkip - size->height();
 			if (QRect(
@@ -4474,16 +2849,20 @@ bool Message::getStateCommentsButton(
 		QPoint point,
 		QRect &g,
 		not_null<TextState*> outResult) const {
-	if (!_comments) {
+	const auto plain = bubbleless();
+	const auto height = plain
+		? plainFooterHeight()
+		: _comments
+		? st::historyCommentsButtonHeight
+		: 0;
+	g.setHeight(g.height() - height);
+	if (!_comments || !height || data()->isSending()) {
 		return false;
 	}
-	g.setHeight(g.height() - st::historyCommentsButtonHeight);
-	if (data()->isSending()
-		|| !QRect(
-			g.left(),
-			g.top() + g.height(),
-			g.width(),
-			st::historyCommentsButtonHeight).contains(point)) {
+	const auto row = plain
+		? plainCommentsGeometry()
+		: QRect(g.left(), g.top() + g.height(), g.width(), height);
+	if (!row.contains(point)) {
 		return false;
 	}
 	if (!_comments->link && data()->repliesAreComments()) {
@@ -4492,7 +2871,7 @@ bool Message::getStateCommentsButton(
 		_comments->link = prepareRightActionLink();
 	}
 	outResult->link = _comments->link;
-	_comments->lastPoint = point - QPoint(g.left(), g.top() + g.height());
+	_comments->lastPoint = point - row.topLeft();
 	return true;
 }
 
@@ -4568,18 +2947,12 @@ bool Message::getStateFromName(
 			nameAvailableWidth);
 		if (statusWidth
 			&& availableWidth > statusWidth
-			&& (from->isPremium() || fromNameStatusId(from))) {
-			const auto x = availableLeft
-				+ nameWidth
-				- (_fromNameStatus->custom ? (2 * _fromNameStatus->skip) : 0);
-			const auto checkWidth = _fromNameStatus->custom
-				? (st::emojiSize - 2 * _fromNameStatus->skip)
-				: statusWidth;
-			if (point.x() >= x && point.x() < x + checkWidth) {
-				ensureFromNameStatusLink(from);
-				outResult->link = _fromNameStatus->link;
-				return true;
-			}
+			&& getStateFromNameStatus(
+				point.x(),
+				availableLeft + nameWidth,
+				from,
+				outResult)) {
+			return true;
 		}
 		if (point.x() >= trect.left()
 			&& point.x() < availableLeft + availableWidth
@@ -4638,21 +3011,7 @@ bool Message::getStateFromName(
 			if (boostTextWidth
 				&& point.x() >= boostLeft
 				&& point.x() < badgeRight) {
-				if (!badge->boostsLink) {
-					const auto fullId = item->fullId();
-					badge->boostsLink = std::make_shared<LambdaClickHandler>([
-						fullId
-					](ClickContext context) {
-						if (const auto controller = ExtractController(context)) {
-							if (const auto item = controller->session().data().message(fullId)) {
-								if (const auto channel = item->history()->peer->asChannel()) {
-									controller->resolveBoostState(channel);
-								}
-							}
-						}
-					});
-				}
-				outResult->link = badge->boostsLink;
+				outResult->link = badgeBoostsLink(badge);
 				return true;
 			}
 			const auto tagRight = boostTextWidth
@@ -4661,31 +3020,6 @@ bool Message::getStateFromName(
 			if (point.x() >= badgeLeft && point.x() < tagRight) {
 				if (badge->special) {
 					return false;
-				}
-				if (!badge->tagLink) {
-					const auto weak = base::make_weak(this);
-					badge->tagLink = std::make_shared<LambdaClickHandler>([
-						weak
-					](ClickContext context) {
-						if (const auto controller = ExtractController(context)) {
-							if (const auto view = weak.get()) {
-								const auto badge = view->Get<RightBadge>();
-								if (!badge) {
-									return;
-								}
-								const auto item = view->data();
-								const auto peer = item->history()->peer;
-								const auto author = item->author();
-								controller->uiShow()->show(Box(
-									TagInfoBox,
-									controller->uiShow(),
-									peer,
-									author,
-									badge->tag.toString(),
-									badge->role));
-							}
-						}
-					});
 				}
 				{
 					const auto pill = ComputeBadgePillGeometry(badge);
@@ -4703,7 +3037,7 @@ bool Message::getStateFromName(
 							- QPoint(pillLeft, pillTop);
 					}
 				}
-				outResult->link = badge->tagLink;
+				outResult->link = badgeTagLink(badge);
 				return true;
 			}
 		}
@@ -4871,7 +3205,7 @@ bool Message::getStateReplyInfo(
 		QPoint point,
 		QRect &trect,
 		not_null<TextState*> outResult) const {
-	if (const auto reply = Get<Reply>()) {
+	if (const auto reply = headerReply()) {
 		const auto margins = reply->margins();
 		const auto height = reply->height();
 		if (point.y() >= trect.top() && point.y() < trect.top() + height) {
@@ -4904,7 +3238,9 @@ bool Message::getStateSummaryHeaderInfo(
 			const auto g = QRect(
 				trect.x(),
 				trect.y() + margins.top(),
-				trect.width(),
+				bubblelessHeaderWidth(
+					trect.width(),
+					summaryHeader->maxWidth()),
 				height - margins.top() - margins.bottom());
 			if (g.contains(point)) {
 				if (const auto link = summaryHeader->link()) {
@@ -5328,6 +3664,7 @@ SelectedQuote Message::selectedQuote(TextSelection selection) const {
 	const auto &original = item->originalText();
 	if (&translated != &original
 		|| unavailableReasonShown()
+		|| IsAnchoredEphemeral(item)
 		|| selection.empty()
 		|| selection == FullSelection) {
 		return {};
@@ -5541,13 +3878,6 @@ MessageSelection Message::adjustSelection(
 	return {};
 }
 
-TextSelection Message::selectionForEdit(
-		const MessageSelection &selection) const {
-	return selection.isFlat()
-		? selection.flatRangeForEdit()
-		: TextSelection();
-}
-
 bool Message::selectionContains(
 		const MessageSelection &selection,
 		const TextState &state) const {
@@ -5575,17 +3905,17 @@ Reactions::ButtonParameters Message::reactionButtonParameters(
 		const TextState &reactionState) const {
 	using namespace Reactions;
 	auto result = ButtonParameters{ .context = data()->fullId() };
-	const auto outsideBubble = (!_comments && !embedReactionsInBubble());
+	const auto outsideBubble = (!_comments || bubbleless())
+		&& !embedReactionsInBubble();
 	const auto geometry = countGeometry();
 	result.pointer = position;
 	const auto onTheLeft = hasRightLayout();
 
 	const auto keyboard = inlineReplyKeyboard();
-	const auto keyboardHeight = keyboard
-		? (st::msgBotKbButton.margin + keyboard->naturalHeight())
-		: 0;
+	const auto keyboardHeight = plainFooterHeight()
+		+ (keyboard ? (keyboardSkip() + keyboard->naturalHeight()) : 0);
 	const auto reactionsHeight = (_reactions && !embedReactionsInBubble())
-		? (st::mediaInBubbleSkip + _reactions->height())
+		? (reactionsSkip() + _reactions->height())
 		: 0;
 	result.reactionsHeight = reactionsHeight;
 	result.keyboardHeight = keyboardHeight;
@@ -5608,7 +3938,8 @@ Reactions::ButtonParameters Message::reactionButtonParameters(
 		innerHeight + st::reactionCornerCenter.y());
 	result.center = geometry.topLeft() + relativeCenter;
 	if (reactionState.itemId != result.context
-		&& !geometry.contains(position)) {
+		&& !geometry.contains(position)
+		&& !(bubbleless() && plainHeaderGeometry().contains(position))) {
 		result.outside = true;
 	}
 	const auto minSkip = (st::reactionCornerShadow.left()
@@ -5637,8 +3968,12 @@ ReplyButton::ButtonParameters Message::replyButtonParameters(
 		geometry.width() + reactionInnerRight - replyInnerWidth,
 		st::replyCornerCenter.y());
 	result.center = geometry.topLeft() + relativeCenter;
+	if (bubbleless()) {
+		result.center.setY(plainReplyCenter());
+	}
 	if (replyState.itemId != result.context
-		&& !geometry.contains(position)) {
+		&& !geometry.contains(position)
+		&& !(bubbleless() && plainHeaderGeometry().contains(position))) {
 		result.outside = true;
 	}
 	result.link = fastReplyLink();
@@ -5647,61 +3982,6 @@ ReplyButton::ButtonParameters Message::replyButtonParameters(
 
 int Message::reactionsOptimalWidth() const {
 	return _reactions ? _reactions->countNiceWidth() : 0;
-}
-
-void Message::drawInfo(
-		QPainter &p,
-		const PaintContext &context,
-		int right,
-		int bottom,
-		int width,
-		InfoDisplayType type) const {
-	if (hidesBottomInfo()) {
-		return;
-	}
-	p.setFont(st::msgDateFont);
-
-	const auto st = context.st;
-	const auto stm = context.messageStyle();
-	int32 infoRight = right, infoBottom = bottom;
-	switch (type) {
-	case InfoDisplayType::Default:
-		infoRight -= st::msgPadding.right() - st::msgDateDelta.x();
-		infoBottom -= st::msgPadding.bottom() - st::msgDateDelta.y();
-		p.setPen(stm->msgDateFg);
-	break;
-	case InfoDisplayType::Image:
-	case InfoDisplayType::ImageLeftToRight:
-		infoRight -= st::msgDateImgDelta + st::msgDateImgPadding.x();
-		infoBottom -= st::msgDateImgDelta + st::msgDateImgPadding.y();
-	break;
-	case InfoDisplayType::Background:
-		infoRight -= st::msgDateImgPadding.x();
-		infoBottom -= st::msgDateImgPadding.y();
-	break;
-	}
-
-	const auto size = _bottomInfo.currentSize();
-	const auto dateX = infoRight - size.width();
-	const auto dateY = infoBottom - size.height();
-	if (type != InfoDisplayType::Default) {
-		const auto &timestamp = st->mediaTimestampStyle();
-		p.setPen(timestamp.foreground());
-		const auto dateW = size.width() + 2 * st::msgDateImgPadding.x();
-		const auto dateH = size.height() + 2 * st::msgDateImgPadding.y();
-		timestamp.paintBackground(p, QRect(
-			dateX - st::msgDateImgPadding.x(),
-			dateY - st::msgDateImgPadding.y(),
-			dateW,
-			dateH));
-	}
-	_bottomInfo.paint(
-		p,
-		{ dateX, dateY },
-		width,
-		delegate()->elementShownUnread(this),
-		type,
-		context);
 }
 
 TextState Message::bottomInfoTextState(
@@ -5798,6 +4078,8 @@ void Message::validateFromNameText(PeerData *from) const {
 bool Message::updateBottomInfo() {
 	const auto wasMaxWidth = _bottomInfo.maxWidth();
 	const auto wasInfo = _bottomInfo.currentSize();
+	const auto wasMinute = _bottomInfo.shownMinute();
+	const auto wasMarkHeight = plainMarkLineHeight();
 	_bottomInfo.update(BottomInfoDataFromMessage(this), width());
 	const auto newMaxWidth = _bottomInfo.maxWidth();
 	// Animate BottomInfo width growth (e.g. message ID appearing after send)
@@ -5810,7 +4092,9 @@ bool Message::updateBottomInfo() {
 			kInfoWidthAnimationDuration,
 			anim::easeOutCubic);
 	}
-	return (_bottomInfo.currentSize() != wasInfo);
+	return (_bottomInfo.currentSize() != wasInfo)
+		|| (plainMarkLineHeight() != wasMarkHeight)
+		|| (bubbleless() && (_bottomInfo.shownMinute() != wasMinute));
 }
 
 void Message::itemDataChanged() {
@@ -5868,12 +4152,12 @@ int Message::bubbleTextWidth(int bubbleWidth) const {
 	// Clamping by msgMinWidth here would lay the article out wider than
 	// the bubble shrunk to its content, painting centered blocks (like
 	// display math formulas) shifted right and cut by the bubble edge.
-	const auto floored = hasRichPage()
+	const auto floored = (hasRichPage() || bubbleless())
 		? bubbleWidth
 		: std::max(bubbleWidth, st::msgMinWidth);
 	return floored
-		- st::msgPadding.left()
-		- st::msgPadding.right();
+		- bubblePadding().left()
+		- bubblePadding().right();
 }
 
 int Message::richPageDemandedTextWidth() const {
@@ -6098,14 +4382,18 @@ bool Message::hasFromName() const {
 }
 
 bool Message::displayFromName() const {
-	if (!hasFromName() || isAttachedToPrevious() || data()->isSponsored()) {
+	if (!hasFromName()
+		|| isAttachedToPrevious()
+		|| data()->isSponsored()
+		|| bubbleless()) {
 		return false;
 	}
 	return !Has<PsaTooltipState>();
 }
 
 bool Message::displayForwardedFrom() const {
-	return data()->displayForwardedFrom();
+	return (!bubbleless() || Has<PsaTooltipState>())
+		&& data()->displayForwardedFrom();
 }
 
 bool Message::hasOutLayout() const {
@@ -6158,6 +4446,28 @@ bool Message::drawBubble() const {
 		: !item->isEmpty();
 }
 
+void Message::refreshBubbleless() {
+	auto invalidate = setBubbleless(computeBubbleless());
+	if (invalidate) {
+		updateBottomInfo();
+		refreshReactions();
+		_rightAction = nullptr;
+		if (base::take(_comments)) {
+			checkHeavyPart();
+		}
+	}
+	if (const auto rich = richpage()) {
+		if (rich->article.setStyle(bubbleless()
+				? st::messageMarkdownBubbleless
+				: st::messageMarkdown)) {
+			invalidate = true;
+		}
+	}
+	if (invalidate) {
+		invalidateTextSizeCache();
+	}
+}
+
 bool Message::hasBubble() const {
 	return drawBubble();
 }
@@ -6197,7 +4507,9 @@ int Message::minWidthForMedia() const {
 		accumulate_max(result, std::min(fromNameMaxWidth(), limit));
 	}
 	const auto views = data()->Get<HistoryMessageViews>();
-	if (data()->repliesAreComments() && !views->replies.text.isEmpty()) {
+	if (!bubbleless()
+		&& data()->repliesAreComments()
+		&& !views->replies.text.isEmpty()) {
 		const auto limit = HistoryMessageViews::kMaxRecentRepliers;
 		const auto single = st::historyCommentsUserpics.size;
 		const auto shift = st::historyCommentsUserpics.shift;
@@ -6211,7 +4523,7 @@ int Message::minWidthForMedia() const {
 			+ st::mediaUnreadSkip
 			+ st::mediaUnreadSize;
 		accumulate_max(result, added + views->replies.textWidth);
-	} else if (data()->externalReply()) {
+	} else if (!bubbleless() && data()->externalReply()) {
 		const auto added = st::historyCommentsIn.width()
 			+ st::historyCommentsSkipLeft
 			+ st::historyCommentsSkipRight
@@ -6252,6 +4564,7 @@ bool Message::displayFastReply() const {
 	return hasFastReply()
 		&& data()->isRegular()
 		&& !data()->isDeleted()
+		&& !IsAnchoredEphemeral(data())
 		&& canSendAnything()
 		&& !delegate()->elementInSelectionMode(this).inSelectionMode;
 }
@@ -6262,7 +4575,8 @@ bool Message::displayRightActionComments() const {
 		&& data()->repliesAreComments()
 		&& media()
 		&& media()->isDisplayed()
-		&& !hasBubble();
+		&& !hasBubble()
+		&& !bubbleless();
 }
 
 std::optional<QSize> Message::rightActionSize() const {
@@ -6287,7 +4601,7 @@ std::optional<QSize> Message::rightActionSize() const {
 			? QSize(st::historyFastCloseSize, st::historyFastCloseSize * 2)
 			: QSize(st::historyFastCloseSize, st::historyFastCloseSize))
 		: (displayFastShare() || displayGoToOriginal())
-		? QSize(st::historyFastShareSize, st::historyFastShareSize)
+		? Size(roundActionSize())
 		: std::optional<QSize>();
 }
 
@@ -6328,104 +4642,10 @@ bool Message::displayGoToOriginal() const {
 	if (const auto forwarded = item->Get<HistoryMessageForwarded>()) {
 		return forwarded->savedFromPeer
 			&& forwarded->savedFromMsgId
-			&& (!item->externalReply() || !hasBubble())
+			&& (!item->externalReply() || (!hasBubble() && !bubbleless()))
 			&& (context() != Context::Replies);
 	}
 	return false;
-}
-
-void Message::drawRightAction(
-		QPainter &p,
-		const PaintContext &context,
-		int left,
-		int top,
-		int outerWidth) const {
-	ensureRightAction();
-
-	const auto size = rightActionSize();
-	const auto st = context.st;
-
-	if (_rightAction->ripple) {
-		const auto &stm = context.messageStyle();
-		const auto colorOverride = &stm->msgWaveformInactive->c;
-		_rightAction->ripple->paint(
-			p,
-			left,
-			top,
-			size->width(),
-			colorOverride);
-		if (_rightAction->ripple->empty()) {
-			_rightAction->ripple.reset();
-		}
-	}
-	if (_rightAction->second && _rightAction->second->ripple) {
-		const auto &stm = context.messageStyle();
-		const auto colorOverride = &stm->msgWaveformInactive->c;
-		_rightAction->second->ripple->paint(
-			p,
-			left,
-			top + st::historyFastCloseSize,
-			size->width(),
-			colorOverride);
-		if (_rightAction->second->ripple->empty()) {
-			_rightAction->second->ripple.reset();
-		}
-	}
-
-	p.setPen(Qt::NoPen);
-	p.setBrush(st->msgServiceBg());
-	{
-		auto hq = PainterHighQualityEnabler(p);
-		const auto rect = style::rtlrect(
-			left,
-			top,
-			size->width(),
-			size->height(),
-			outerWidth);
-		const auto usual = st::historyFastShareSize;
-		if (size->width() == size->height() && size->width() == usual) {
-			p.drawEllipse(rect);
-		} else {
-			p.drawRoundedRect(rect, usual / 2, usual / 2);
-		}
-	}
-	if (displayRightActionComments()) {
-		const auto &icon = st->historyFastCommentsIcon();
-		icon.paint(
-			p,
-			left + (size->width() - icon.width()) / 2,
-			top + (st::historyFastShareSize - icon.height()) / 2,
-			outerWidth);
-		const auto views = data()->Get<HistoryMessageViews>();
-		Assert(views != nullptr);
-		if (views->repliesSmall.textWidth > 0) {
-			p.setPen(st->msgServiceFg());
-			p.setFont(st::semiboldFont);
-			Ui::DrawTextLeft(
-				p,
-				left + (size->width() - views->repliesSmall.textWidth) / 2,
-				top + st::historyFastShareSize,
-				outerWidth,
-				views->repliesSmall.text,
-				views->repliesSmall.textWidth);
-		}
-	} else if (_rightAction->second) {
-		st->historyFastCloseIcon().paintInCenter(
-			p,
-			QRect(left, top, size->width(), size->width()));
-		st->historyFastMoreIcon().paintInCenter(
-			p,
-			QRect(left, size->width() + top, size->width(), size->width()));
-	} else {
-		const auto &icon = data()->isSponsored()
-			? st->historyFastCloseIcon()
-			: (displayFastShare()
-				&& !isPinnedContext()
-				&& this->context() != Context::SavedSublist)
-			? st->historyFastShareIcon()
-			: st->historyGoToOriginalIcon();
-		icon.paintInCenter(p, Rect(left, top, *size));
-	}
 }
 
 ClickHandlerPtr Message::rightActionLink(
@@ -6583,7 +4803,7 @@ void Message::updateMediaInBubbleState() {
 		return displayFromName()
 			|| displayedTopicButton()
 			|| displayForwardedFrom()
-			|| Has<Reply>()
+			|| displayReply()
 			|| Has<EphemeralBadge>()
 			|| item->Has<HistoryMessageVia>();
 	};
@@ -6655,11 +4875,13 @@ void Message::updateRichPageInBubbleState() {
 	auto edges = countRichPageBubbleEdges();
 	using Corner = Ui::BubbleCornerRounding;
 	auto corners = countBubbleRounding();
-	if (!edges.top) {
-		corners.topLeft = corners.topRight = Corner::None;
-	}
-	if (!edges.bottom || edges.infoBelow) {
-		corners.bottomLeft = corners.bottomRight = Corner::None;
+	if (!edges.standalone) {
+		if (!edges.top) {
+			corners.topLeft = corners.topRight = Corner::None;
+		}
+		if (!edges.bottom || edges.infoBelow) {
+			corners.bottomLeft = corners.bottomRight = Corner::None;
+		}
 	}
 	edges.corners = corners;
 	if (rich->article.bubbleEdges() != edges) {
@@ -6679,7 +4901,7 @@ auto Message::countRichPageBubbleEdges() const
 		|| displayedTopicButton()
 		|| displayForwardedFrom()
 		|| item->Has<HistoryMessageVia>()
-		|| Has<Reply>()
+		|| displayReply()
 		|| Has<SummaryHeader>()
 		|| Has<FakeBotAboutTop>()
 		|| (mediaDisplayed && _invertMedia);
@@ -6691,6 +4913,13 @@ auto Message::countRichPageBubbleEdges() const
 		|| logEntryOriginal()
 		|| (mediaDisplayed && !_invertMedia);
 	const auto bubble = drawBubble();
+	if (bubbleless()) {
+		return Iv::Markdown::MarkdownArticleBubbleEdges{
+			.top = bubble && !somethingAbove,
+			.mediaAbove = bubble && mediaDisplayed && _invertMedia,
+			.standalone = true,
+		};
+	}
 	return Iv::Markdown::MarkdownArticleBubbleEdges{
 		.top = bubble && !somethingAbove,
 		.bottom = bubble && !somethingBelow,
@@ -6801,7 +5030,7 @@ QRect Message::innerGeometry() const {
 			}
 		}
 		// Skip displayForwardedFrom() until there are no animations for it.
-		if (const auto reply = Get<Reply>()) {
+		if (const auto reply = headerReply()) {
 			// See paintReplyInfo().
 			cut(reply->height());
 		}
@@ -6824,6 +5053,9 @@ QRect Message::countGeometry() const {
 }
 
 QRect Message::countGeometry(bool finalWidth, int layoutWidth) const {
+	if (bubbleless()) {
+		return bubblelessContentRect();
+	}
 	const auto item = data();
 	const auto centeredView = item->isFakeAboutView()
 		|| isCommentsRootView();
@@ -6910,6 +5142,9 @@ QRect Message::countGeometry(bool finalWidth, int layoutWidth) const {
 }
 
 Ui::BubbleRounding Message::countMessageRounding() const {
+	if (bubbleless()) {
+		return bubblelessRounding();
+	}
 	const auto smallTop = isBubbleAttachedToPrevious();
 	const auto smallBottom = isBubbleAttachedToNext();
 	const auto media = smallBottom ? nullptr : this->media();
@@ -6949,7 +5184,7 @@ Ui::BubbleRounding Message::countMessageRounding() const {
 
 Ui::BubbleRounding Message::countBubbleRounding(
 		Ui::BubbleRounding messageRounding) const {
-	if ([[maybe_unused]] const auto _ = inlineReplyKeyboard()) {
+	if (!bubbleless() && inlineReplyKeyboard()) {
 		messageRounding.bottomLeft
 			= messageRounding.bottomRight
 			= Ui::BubbleCornerRounding::Small;
@@ -7003,22 +5238,30 @@ int Message::resizeContentGetHeight(int newWidth) {
 		- (centeredView
 			? st::msgMargin.left()
 			: wideSkip + style::ConvertScale(kExtraOppositeMargin));
-	if (hasFromPhoto()) {
+	if (bubbleless()) {
+		contentWidth = bubblelessColumnWidth(newWidth);
+		layoutPlainLines(newWidth, contentWidth);
+	} else if (hasFromPhoto()) {
 		if (const auto size = rightActionSize()) {
 			contentWidth -= size->width() + (st::msgPhotoSkip - st::historyFastShareSize);
 		}
 	}
-	accumulate_min(contentWidth, maxWidth());
-	_bubbleWidthLimit = (UnlimitedMessageWidth.value() && !mediaDisplayed)
-		? 0x3FFFFFF
-		: std::max({
-			st::msgMaxWidth,
-			monospaceMaxWidth(),
-			mediaDisplayed ? media->bubbleWidthLimit() : 0,
-		});
-	accumulate_min(contentWidth, int(_bubbleWidthLimit));
-	const auto textualWidth = bubbleTextualWidth();
-	if (mediaDisplayed) {
+	const auto column = bubble && bubbleless();
+	if (column) {
+		resizeBubblelessMedia(contentWidth);
+	} else {
+		accumulate_min(contentWidth, maxWidth());
+		_bubbleWidthLimit = (UnlimitedMessageWidth.value() && !mediaDisplayed)
+			? 0x3FFFFFF
+			: std::max({
+				st::msgMaxWidth,
+				monospaceMaxWidth(),
+				mediaDisplayed ? media->bubbleWidthLimit() : 0,
+			});
+		accumulate_min(contentWidth, int(_bubbleWidthLimit));
+	}
+	const auto textualWidth = column ? 0 : bubbleTextualWidth();
+	if (mediaDisplayed && !column) {
 		media->resizeGetHeight(contentWidth);
 		if (media->width() < contentWidth) {
 			if (media->width() < textualWidth
@@ -7029,7 +5272,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 			}
 		}
 	}
-	if (!mediaDisplayed && bubble && hasVisibleText()) {
+	if (!mediaDisplayed && bubble && !column && hasVisibleText()) {
 		const auto probeTextWidth = bubbleTextWidth(contentWidth);
 		[[maybe_unused]] const auto probe = textHeightFor(probeTextWidth);
 		if (hasRichPage() || !Get<TextAppearing>()) {
@@ -7043,7 +5286,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 		}
 	}
 	const auto bottomInfoWidth = std::max(
-		contentWidth - st::msgPadding.left() - st::msgPadding.right(),
+		contentWidth - rect::m::sum::h(bubblePadding()),
 		1);
 	const auto textWidth = bubble
 		? bubbleTextWidth(contentWidth)
@@ -7056,6 +5299,8 @@ int Message::resizeContentGetHeight(int newWidth) {
 	if (appearing) {
 		if (appearing->textWidth != textWidth) {
 			appearing->geometryValid = false;
+			appearing->finishOnRecount = bubbleless()
+				&& (appearing->textWidth > 0);
 			appearing->textWidth = textWidth;
 		}
 		// This may invalidate composer structure: by removing TextAppearing,
@@ -7065,8 +5310,9 @@ int Message::resizeContentGetHeight(int newWidth) {
 	}
 
 	const auto reactionsInBubble = _reactions && embedReactionsInBubble();
-	const auto bottomInfoHeight = _bottomInfo.resizeGetHeight(
-		std::min(
+	const auto bottomInfoHeight = _bottomInfo.resizeGetHeight(bubbleless()
+		? _bottomInfo.fitNameLine(plainInfoMaxWidth(newWidth))
+		: std::min(
 			_bottomInfo.maxWidth(),
 			bottomInfoWidth - 2 * st::msgDateDelta.x()));
 
@@ -7081,7 +5327,6 @@ int Message::resizeContentGetHeight(int newWidth) {
 		: nullptr;
 	const auto ephemeralBadge = Get<EphemeralBadge>();
 	if (bubble) {
-		auto reply = Get<Reply>();
 		auto via = item->Get<HistoryMessageVia>();
 		const auto check = factcheckBlock();
 		const auto entry = logEntryOriginal();
@@ -7093,7 +5338,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 		if (reactionsInBubble) {
 			_reactions->resizeGetHeight(textWidth);
 		}
-		if (contentWidth == maxWidth() && !appearing) {
+		if (contentWidth == maxWidth() && !appearing && !column) {
 			if (mediaDisplayed) {
 				newHeight += media->height() - media->minHeight();
 				if (check) {
@@ -7125,8 +5370,11 @@ int Message::resizeContentGetHeight(int newWidth) {
 				}
 			}
 			if (!mediaOnBottom && (!_viewButton || !reactionsInBubble)) {
-				newHeight += st::msgPadding.bottom();
-				if (mediaDisplayed) {
+				newHeight += bubblePadding().bottom();
+				if (mediaDisplayed
+					&& (!bubbleless()
+						|| !reactionsInBubble
+						|| !mediaEndsContent())) {
 					newHeight += st::mediaInBubbleSkip;
 				}
 			}
@@ -7137,7 +5385,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 				newHeight += st::mediaInBubbleSkip;
 			}
 			if (!mediaOnTop) {
-				newHeight += st::msgPadding.top();
+				newHeight += bubblePadding().top();
 				if (mediaDisplayed) newHeight += st::mediaInBubbleSkip;
 				if (entry) newHeight += st::mediaInBubbleSkip;
 			}
@@ -7151,12 +5399,17 @@ int Message::resizeContentGetHeight(int newWidth) {
 				newHeight += entry->resizeGetHeight(contentWidth);
 			}
 			if (reactionsInBubble) {
+				if (column) {
+					newHeight += (_viewButton
+						? st::mediaInBubbleSkip
+						: reactionsSkip());
+				}
 				if (mediaDisplayed
 					&& !media->additionalInfoString().isEmpty()) {
 					// In round videos in a web page status text is painted
 					// in the bottom left corner, reactions should be below.
 					newHeight += st::msgDateFont->height;
-				} else {
+				} else if (!column) {
 					newHeight += st::mediaInBubbleSkip;
 				}
 				newHeight += _reactions->height();
@@ -7167,7 +5420,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 			fromNameUpdated(contentWidth);
 			newHeight += st::msgNameFont->height;
 		} else if (via && !displayForwardedFrom()) {
-			via->resize(contentWidth - st::msgPadding.left() - st::msgPadding.right());
+			via->resize(contentWidth - rect::m::sum::h(bubblePadding()));
 			newHeight += st::msgNameFont->height;
 		}
 
@@ -7188,26 +5441,27 @@ int Message::resizeContentGetHeight(int newWidth) {
 			const auto skip1 = forwarded->psaType.isEmpty()
 				? 0
 				: st::historyPsaIconSkip1;
-			const auto fwdheight = ((forwarded->text.maxWidth() > (contentWidth - st::msgPadding.left() - st::msgPadding.right() - skip1)) ? 2 : 1) * st::semiboldFont->height;
+			const auto fwdheight = ((forwarded->text.maxWidth() > (contentWidth - rect::m::sum::h(bubblePadding()) - skip1)) ? 2 : 1) * st::semiboldFont->height;
 			newHeight += fwdheight;
 		}
 
-		if (reply) {
-			newHeight += reply->resizeToWidth(contentWidth
-				- st::msgPadding.left()
-				- st::msgPadding.right());
+		if (const auto reply = headerReply()) {
+			newHeight += reply->resizeToWidth(
+				contentWidth - rect::m::sum::h(bubblePadding()));
 		}
 		if (const auto summaryHeader = Get<SummaryHeader>()) {
-			newHeight += summaryHeader->resizeToWidth(contentWidth
-				- st::msgPadding.left()
-				- st::msgPadding.right());
+			newHeight += summaryHeader->resizeToWidth(bubblelessHeaderWidth(
+				contentWidth - rect::m::sum::h(bubblePadding()),
+				summaryHeader->maxWidth()));
 		}
 		if (needInfoDisplay()) {
 			newHeight += (bottomInfoHeight - st::msgDateFont->height);
 		}
 
 		if (hasCommentsButton()) {
-			newHeight += st::historyCommentsButtonHeight;
+			if (!bubbleless()) {
+				newHeight += st::historyCommentsButtonHeight;
+			}
 		} else if (_comments) {
 			_comments = nullptr;
 			checkHeavyPart();
@@ -7222,7 +5476,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 		const auto reactionsWidth = (!bubble && mediaDisplayed)
 			? media->contentRectForReactions().width()
 			: contentWidth;
-		newHeight += st::mediaInBubbleSkip
+		newHeight += reactionsSkip()
 			+ _reactions->resizeGetHeight(reactionsWidth);
 		if (hasRightLayout()) {
 			_reactions->flipToRight();
@@ -7230,12 +5484,17 @@ int Message::resizeContentGetHeight(int newWidth) {
 	}
 
 	if (const auto keyboard = inlineReplyKeyboard()) {
-		const auto keyboardHeight = st::msgBotKbButton.margin + keyboard->naturalHeight();
-		newHeight += keyboardHeight;
-		keyboard->resize(contentWidth, keyboardHeight - st::msgBotKbButton.margin);
+		const auto keyboardHeight = keyboard->naturalHeight();
+		newHeight += keyboardSkip() + keyboardHeight;
+		keyboard->resize(
+			bubblelessKeyboardWidth(contentWidth),
+			keyboardHeight);
 	}
 
-	newHeight += marginTop() + marginBottom();
+	newHeight += marginTop()
+		+ plainHeaderHeight()
+		+ plainFooterHeight()
+		+ marginBottom();
 	return newHeight;
 }
 
@@ -7246,286 +5505,6 @@ void Message::invalidateTextDependentCache() {
 		rich->textualWidth = 0;
 		rich->demandedTextWidth = 0;
 	}
-}
-
-bool Message::textAppearValidate() {
-	while (true) {
-		if (!textAppearCheckLine()) {
-			return false;
-		}
-		// textAppearCheckLine() may have reallocated the composer block.
-		const auto appearing = Get<TextAppearing>();
-		if (!appearing) {
-			return false;
-		} else if (!appearing->use
-			|| appearing->widthAnimation.animating()
-			|| appearing->heightAnimation.animating()) {
-			return true;
-		}
-		++appearing->shownLine;
-		appearing->revealedLineWidth = 0;
-		appearing->startLineWidth = 0;
-		appearing->targetLineWidth = 0;
-	}
-}
-
-bool Message::textAppearCheckLine() {
-	auto appearing = Get<TextAppearing>();
-	if (!appearing) {
-		return false;
-	}
-	const auto recount = !appearing->geometryValid;
-	if (recount) {
-		appearing->geometryValid = true;
-
-		// validateText() can add or remove runtime components, which
-		// reallocates the composer data block and frees the old one, so
-		// every TextAppearing pointer taken before it is dangling after.
-		validateText();
-		appearing = Get<TextAppearing>();
-		if (!appearing) {
-			return false;
-		}
-		if (const auto rich = richpage()) {
-			const auto articleWidth = richPageWidthFor(appearing->textWidth);
-			appearing->lines = rich->article.countRevealLinesGeometry(
-				articleWidth);
-			if (appearing->lines.empty()) {
-				// textHeightFor() calls validateText() as well.
-				const auto height = textHeightFor(appearing->textWidth);
-				const auto width = std::max(textRealWidth(), 1);
-				appearing = Get<TextAppearing>();
-				if (!appearing) {
-					return false;
-				}
-				if (height > 0) {
-					appearing->lines.push_back({
-						.left = 0,
-						.width = width,
-						.bottom = height,
-						.rtl = false,
-						.baseline = height,
-					});
-				}
-			} else {
-				// Reveal heights are text-area based, article lines are not.
-				const auto skips = rich->edgeSkips();
-				for (auto &line : appearing->lines) {
-					line.bottom += skips.top();
-				}
-				if (rich->article.hasSkipBlock()) {
-					MergeTrailingSkipOnlyLine(
-						appearing->lines,
-						skipBlockWidth(),
-						skipBlockHeight());
-				}
-				auto &last = appearing->lines.back();
-				last.bottom = std::max(
-					last.bottom,
-					(skips.top()
-						+ rich->article.resizeGetHeight(articleWidth)
-						+ skips.bottom()));
-			}
-		} else {
-			appearing->lines = text().countLinesGeometry(
-				appearing->textWidth);
-			if (text().hasSkipBlock()) {
-				MergeTrailingSkipOnlyLine(
-					appearing->lines,
-					skipBlockWidth(),
-					skipBlockHeight());
-			}
-		}
-	}
-	const auto lines = int(appearing->lines.size());
-	const auto shown = appearing->shownLine;
-	const auto line = (shown < lines) ? &appearing->lines[shown] : nullptr;
-	const auto finalLineHeight = line
-		? (richPageInfoRow() && (shown + 1 == lines)
-			? line->bottom + skipBlockHeight()
-			: line->bottom)
-		: 0;
-	const auto use = appearing->use = !anim::Disabled()
-		&& line
-		&& ((shown + 1 < lines)
-			|| (shown + 1 == lines
-				&& ((appearing->revealedLineWidth < line->width)
-					|| (appearing->shownHeight < finalLineHeight))));
-	if (!use) {
-		if (!line) {
-			// 已到最后一行，宽度计算不能继续访问后续行。
-			appearing->widthAnimation.stop();
-			appearing->heightAnimation.stop();
-		}
-		if (data()->isRegular()) {
-			// We are inside these animations' tick, can't destroy them now.
-			crl::on_main(this, [=] {
-				if (Has<TextAppearing>() && !Get<TextAppearing>()->use) {
-					RemoveComponents(TextAppearing::Bit());
-				}
-			});
-			return false;
-		} else if (recount && lines) {
-			appearing->shownLine = lines - 1;
-			const auto &line = appearing->lines.back();
-			appearing->revealedLineWidth = line.width;
-			appearing->shownWidth = textRealWidth();
-			appearing->shownHeight = line.bottom
-				+ (richPageInfoRow() ? skipBlockHeight() : 0);
-			appearing->widthAnimation.stop();
-			appearing->heightAnimation.stop();
-		}
-		return true;
-	}
-	if (appearing->targetLineWidth != line->width) {
-		if (appearing->revealedLineWidth >= line->width) {
-			appearing->widthAnimation.stop();
-			appearing->revealedLineWidth
-				= appearing->targetLineWidth
-				= line->width;
-		} else {
-			textAppearStartWidthAnimation(appearing);
-		}
-	}
-	const auto targetHeight = textAppearTargetHeight(appearing);
-	if (appearing->targetHeight != targetHeight) {
-		if (!shown) {
-			appearing->shownHeight = appearing->lines.front().bottom
-				+ (appearing->lines.size() > 1 ? skipBlockHeight() : 0);
-		}
-		if (appearing->shownHeight >= targetHeight) {
-			appearing->heightAnimation.stop();
-			appearing->shownHeight = appearing->targetHeight = targetHeight;
-		} else {
-			const auto widthStart = appearing->startLineWidth;
-			const auto widthTarget = appearing->targetLineWidth;
-			const auto width = appearing->revealedLineWidth;
-			const auto progress = (width >= widthTarget)
-				? 1.
-				: (width - widthStart) / float64(widthTarget - widthStart);
-			const auto left = (1. - progress) * appearing->widthDuration;
-			const auto duration = appearing->finalizing
-				? kLineHeightAppearFinalDuration
-				: kLineHeightAppearDuration;
-			if (appearing->heightAnimation.animating()
-				|| !appearing->widthAnimation.animating()
-				|| left <= duration) {
-				textAppearStartHeightAnimation(appearing, targetHeight);
-			}
-		}
-	}
-	return true;
-}
-
-void Message::textAppearStartWidthAnimation(
-		not_null<TextAppearing*> appearing) {
-	Expects(appearing->use);
-
-	const auto shown = appearing->shownLine;
-	const auto lines = int(appearing->lines.size());
-	const auto lineWidth = appearing->lines[shown].width;
-	const auto lineDuration = appearing->finalizing
-		? kFullLineAppearFinalDuration
-		: kFullLineAppearDuration;
-	const auto computed = (shown + 1 == lines)
-		? lineDuration
-		: std::max(
-			lineDuration * lineWidth / st::msgMaxWidth,
-			crl::time(10));
-	const auto duration = std::exchange(appearing->startedForText, true)
-		? computed
-		: std::max(computed, kMinWidthAppearDuration);
-	appearing->widthDuration = duration;
-	const auto from
-		= appearing->startLineWidth
-		= appearing->revealedLineWidth;
-	const auto to = appearing->targetLineWidth = lineWidth;
-
-	Assert(from < to);
-	appearing->widthAnimation.start([=] {
-		textAppearWidthCallback();
-	}, from, to, duration, anim::linear);
-}
-
-void Message::textAppearStartHeightAnimation(
-		not_null<TextAppearing*> appearing,
-		int targetHeight) {
-	Expects(appearing->use);
-
-	const auto from = appearing->shownHeight;
-	const auto to = appearing->targetHeight = targetHeight;
-	const auto duration = appearing->finalizing
-		? kLineHeightAppearFinalDuration
-		: kLineHeightAppearDuration;
-	appearing->heightAnimation.start([=] {
-		textAppearHeightCallback();
-	}, from, to, duration, anim::easeOutCubic);
-}
-
-int Message::textAppearTargetHeight(
-		not_null<TextAppearing*> appearing) const {
-	const auto next = appearing->shownLine + 1;
-	const auto lines = int(appearing->lines.size());
-	if (next + 1 >= lines) {
-		return appearing->lines.back().bottom
-			+ (richPageInfoRow() ? skipBlockHeight() : 0);
-	}
-	const auto &line = appearing->lines[next];
-	const auto bottom = line.bottom;
-	const auto rich = hasRichPage();
-	const auto nextWidth = rich ? RevealLineRight(line) : line.width;
-	const auto available = std::max(
-		(rich
-			? RevealLineRight(appearing->lines[appearing->shownLine])
-			: appearing->lines[appearing->shownLine].width),
-		appearing->shownWidth);
-	if (nextWidth + skipBlockWidth() <= available && !line.rtl) {
-		return bottom;
-	}
-	return bottom + skipBlockHeight();
-}
-
-void Message::textAppearWidthCallback() {
-	const auto appearing = Get<TextAppearing>();
-	if (!appearing) {
-		return;
-	}
-	const auto now = int(base::SafeRound(
-		appearing->widthAnimation.value(appearing->targetLineWidth)));
-	if (now != appearing->revealedLineWidth) {
-		appearing->revealedLineWidth = now;
-		const auto &line = appearing->lines[appearing->shownLine];
-		if (line.rtl) {
-			appearing->shownWidth = textRealWidth();
-		} else {
-			const auto shownWidth = hasRichPage()
-				? line.left + now + skipBlockWidth()
-				: now + skipBlockWidth();
-			appearing->shownWidth = std::min(
-				std::max(
-					appearing->shownWidth,
-					shownWidth),
-				textRealWidth());
-		}
-		repaint();
-	}
-	textAppearValidate();
-}
-
-void Message::textAppearHeightCallback() {
-	const auto appearing = Get<TextAppearing>();
-	if (!appearing) {
-		return;
-	}
-	const auto now = int(base::SafeRound(
-		appearing->heightAnimation.value(appearing->targetHeight)));
-	if (const auto delta = now - appearing->shownHeight) {
-		appearing->shownHeight = now;
-		adjustHeight(delta);
-		history()->viewHeightAdjusted(this, delta);
-		repaint();
-	}
-	textAppearValidate();
 }
 
 int Message::bottomInfoHeight() const {
@@ -7603,163 +5582,6 @@ QSize Message::performCountCurrentSize(int newWidth) {
 	return { newWidth, bubbleTransitionHeight(newWidth, newHeight) };
 }
 
-bool Message::bubbleTransitionAllowed() const {
-	const auto media = this->media();
-	return !isHidden()
-		&& drawBubble()
-		&& (!(media && media->isDisplayed())
-			|| (_bubbleTransition && _bubbleTransition->includesContent()))
-		&& !hasRichPage()
-		&& !Has<TextAppearing>();
-}
-
-void Message::prepareBubbleTransition(Ui::Text::String &&previous) {
-	// 尚未开始的过渡保留最早的旧状态，连续刷新时旧文字已被清空。
-	if ((_bubbleTransition && !_bubbleTransition->started())
-		|| anim::Disabled()
-		|| width() < st::msgMinWidth
-		|| !bubbleTransitionAllowed()) {
-		return;
-	}
-	const auto geometry = countGeometry();
-	const auto includesContent = _bubbleTransition
-		&& _bubbleTransition->includesContent();
-	const auto movesReactions = _bubbleTransition
-		&& _bubbleTransition->movesReactions();
-	if (includesContent
-		&& (previous.isEmpty() || previous.toString() == data()->translatedText().text)) {
-		return;
-	}
-	_bubbleTransition = std::make_unique<ExtrasUi::BubbleTransition>(
-		height(),
-		geometry.width(),
-		std::move(previous),
-		geometry.width() - st::msgPadding.left() - st::msgPadding.right());
-	if (includesContent) {
-		_bubbleTransition->includeContent(movesReactions);
-	}
-}
-
-void Message::initBubbleTransition(not_null<Message*> was) {
-	_lastPaintedBubbleWidth = was->_lastPaintedBubbleWidth;
-	_lastPaintedHeight = was->_lastPaintedHeight;
-	_lastPaintedViewWidth = was->_lastPaintedViewWidth;
-	_lastWebPageSize = was->_lastWebPageSize;
-	_lastReactionsSize = was->_lastReactionsSize;
-	if (anim::Disabled() || !was->bubbleTransitionAllowed()) {
-		return;
-	}
-	const auto pending = was->_bubbleTransition.get();
-	if (dynamic_cast<WebPage*>(media())
-		|| dynamic_cast<WebPage*>(was->media())
-		|| (pending && pending->includesContent())) {
-		prepareBubbleSizeTransition(pending && pending->movesReactions());
-		return;
-	}
-	if (!pending
-		&& (was->pendingResize() || was->width() < st::msgMinWidth)) {
-		return;
-	}
-	// 旧视图可能已原地开始过渡，接手当前更显眼的那份文字。
-	const auto previous = (pending && pending->progress() < 0.5)
-		? pending->oldText()
-		: &was->text();
-	const auto prepared = pending && !pending->started();
-	const auto fromHeight = prepared ? pending->fromHeight() : was->height();
-	const auto fromWidth = prepared
-		? pending->fromWidth()
-		: was->countGeometry().width();
-	auto text = Ui::Text::String(st::msgMinWidth);
-	if (previous && !previous->isEmpty()) {
-		// 旧文字绑定到新视图重建，旧视图销毁后自定义表情仍能安全重绘。
-		text.setMarkedText(
-			st::messageTextStyle,
-			previous->toTextWithEntities(),
-			Ui::ItemTextOptions(data()),
-			Core::TextContext({
-				.session = &history()->session(),
-				.repaint = [=] { customEmojiRepaint(); },
-			}));
-		if (previous->hasSkipBlock()) {
-			text.updateSkipBlock(
-				was->skipBlockWidth(),
-				was->skipBlockHeight());
-		}
-	}
-	_bubbleTransition = std::make_unique<ExtrasUi::BubbleTransition>(
-		fromHeight,
-		fromWidth,
-		std::move(text),
-		fromWidth - st::msgPadding.left() - st::msgPadding.right());
-}
-
-void Message::prepareBubbleSizeTransition(bool moveReactions) {
-	if (anim::Disabled() || !_lastPaintedHeight
-		|| isHidden() || !drawBubble() || hasRichPage() || Has<TextAppearing>()) {
-		return;
-	}
-	moveReactions = _reactions && (moveReactions
-		|| (_bubbleTransition && _bubbleTransition->movesReactions()));
-	if (_bubbleTransition) {
-		_bubbleTransition->includeContent(moveReactions);
-		return;
-	}
-	_bubbleTransition = std::make_unique<ExtrasUi::BubbleTransition>(
-		_lastPaintedHeight, _lastPaintedBubbleWidth);
-	_bubbleTransition->includeContent(moveReactions);
-}
-
-int Message::bubbleContentHeightDelta() const {
-	return (_bubbleTransition && _bubbleTransition->started()
-		&& _bubbleTransition->includesContent())
-		? _bubbleTransition->finalHeight() - height()
-		: 0;
-}
-
-int Message::bubbleReactionsShift() const {
-	return (_bubbleTransition && _bubbleTransition->movesReactions())
-		? bubbleContentHeightDelta()
-		: 0;
-}
-
-int Message::bubbleTransitionHeight(int newWidth, int finalHeight) {
-	const auto transition = _bubbleTransition.get();
-	if (!transition) {
-		return finalHeight;
-	}
-	const auto keep = bubbleTransitionAllowed() && transition->update(
-		newWidth,
-		finalHeight,
-		countGeometry(true, newWidth).width(),
-		text(),
-		[=] {
-			bubbleTransitionCallback();
-		});
-	if (!keep) {
-		_bubbleTransition = nullptr;
-		return finalHeight;
-	}
-	return transition->height();
-}
-
-void Message::bubbleTransitionCallback() {
-	const auto transition = _bubbleTransition.get();
-	const auto finished = (transition->progress() >= 1.);
-	if (const auto delta = transition->height() - height()) {
-		adjustHeight(delta);
-		history()->viewHeightAdjusted(this, delta);
-	}
-	repaint();
-	if (finished) {
-		// 正处于过渡动画的回调中，延后释放。
-		crl::on_main(this, [=] {
-			if (_bubbleTransition && !_bubbleTransition->animating()) {
-				_bubbleTransition = nullptr;
-			}
-		});
-	}
-}
-
 void Message::refreshInfoSkipBlock(HistoryItem *textItem) {
 	const auto media = this->media();
 	const auto hasTextSkipBlock = [&] {
@@ -7830,11 +5652,15 @@ const HistoryMessageEdited *Message::displayedEditBadge() const {
 	return data()->Get<HistoryMessageEdited>();
 }
 
-void Message::ensureSummarizeButton() const {
-	if (data()->canBeSummarized()
+bool Message::hasSummarizeButton() const {
+	return data()->canBeSummarized()
 		&& (context() != Context::MediaEditor)
 		&& !unavailableReasonShown()
-		/*&& item->originalText().text.size() >= kSummarizeThreshold*/) {
+		/*&& item->originalText().text.size() >= kSummarizeThreshold*/;
+}
+
+void Message::ensureSummarizeButton() const {
+	if (hasSummarizeButton()) {
 		if (!_summarize) {
 			_summarize
 				= std::make_unique<TranscribeButton>(data(), false, true);
@@ -7842,32 +5668,6 @@ void Message::ensureSummarizeButton() const {
 	} else {
 		_summarize = nullptr;
 	}
-}
-
-void Message::paintSummarize(
-		QPainter &p,
-		int x,
-		int y,
-		bool right,
-		const PaintContext &context,
-		QRect g) const {
-	if (!_summarize) {
-		return;
-	}
-	const auto s = _summarize->size();
-	const auto bottomY = y - s.height() - st::msgDateImgDelta;
-	if (bottomY < g.top()) {
-		return;
-	}
-	const auto topY = g.top();
-	const auto buttonY = std::min(
-		std::max(topY, context.area.y() + st::msgDateImgDelta),
-		bottomY);
-	_summarize->paint(
-		p,
-		x - (right ? 0 : s.width()),
-		buttonY,
-		context);
 }
 
 } // namespace HistoryView

@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/background_box.h"
 #include "core/application.h"
 #include "base/timer.h"
+#include "data/data_document.h"
 #include "data/data_document_resolver.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
@@ -426,6 +427,25 @@ bool LoadTheme(
 	return true;
 }
 
+[[nodiscard]] bool ApplyEmbeddedTheme(
+		const QString &path,
+		const QByteArray &content) {
+	auto theme = Instance();
+	if (!LoadTheme(
+			content,
+			ColorizerForTheme(path),
+			std::nullopt,
+			nullptr,
+			&theme,
+			true)) {
+		return false;
+	}
+	style::main_palette::apply(theme.palette);
+	Background()->saveAdjustableColors();
+	Background()->setThemeData(std::move(theme.background), theme.tiled);
+	return true;
+}
+
 bool InitializeFromCache(
 		const QByteArray &content,
 		const Cached &cache) {
@@ -489,7 +509,14 @@ bool InitializeFromSaved(Saved &&saved) {
 		refreshEmbeddedContent(saved.object);
 	}
 	GlobalBackground.createIfNull();
-	if (!editing && InitializeFromCache(saved.object.content, saved.cache)) {
+	const auto &path = saved.object.pathAbsolute;
+	if (!editing
+		&& !saved.object.cloud.id
+		&& !path.isEmpty()
+		&& IsEmbeddedTheme(path)) {
+		return ApplyEmbeddedTheme(path, saved.object.content);
+	} else if (!editing
+		&& InitializeFromCache(saved.object.content, saved.cache)) {
 		return true;
 	}
 
@@ -507,7 +534,7 @@ bool InitializeFromSaved(Saved &&saved) {
 		}
 	}
 
-	const auto colorizer = ColorizerForTheme(saved.object.pathAbsolute);
+	const auto colorizer = ColorizerForTheme(path);
 	if (!LoadTheme(
 			saved.object.content,
 			colorizer,
@@ -586,7 +613,7 @@ void ChatBackground::initialRead() {
 		return;
 	}
 	if (_themeObject.pathAbsolute.isEmpty() && !nightMode()) {
-		applyDefaultThemeAccentColorizer();
+		applyAccentColor();
 	}
 	if (!Local::readBackground()) {
 		set(Data::ThemeWallPaper());
@@ -600,6 +627,9 @@ void ChatBackground::initialRead() {
 }
 
 void ChatBackground::start() {
+	if (_lifetime) {
+		return;
+	}
 	struct AccentRefresh {
 		base::Timer timer;
 		bool pending = false;
@@ -618,6 +648,7 @@ void ChatBackground::start() {
 		}
 	}, _lifetime);
 
+	_systemAccent = SystemAccentColor();
 	initialRead();
 
 	// 开关改变了染色前提,运行中切换时先还原调色板再按当前壁纸重算。
@@ -678,32 +709,9 @@ void ChatBackground::start() {
 			return;
 		}
 		accentRefresh->pending = false;
-		const auto &settings = Core::App().settings();
-		if (!settings.systemAccentColorEnabled()
-			|| _themeObject.cloud.id) {
-			return;
+		if (systemAccentChanged()) {
+			applyAccentColor();
 		}
-		const auto path = _themeObject.pathAbsolute;
-		if (!IsEmbeddedTheme(path)) {
-			return;
-		}
-		auto palette = style::palette();
-		if (path.isEmpty()) {
-			palette.reset(ColorizerForTheme(path));
-			ApplyAccentPalette(palette);
-			ApplyDefaultServicePalette(palette);
-		} else {
-			auto instance = Instance();
-			if (!LoadFromFile(path, &instance, nullptr, nullptr)) {
-				return;
-			}
-			palette = std::move(instance.palette);
-		}
-		// 只替换配色，保留当前壁纸与平铺方式。
-		style::main_palette::apply(palette);
-		saveAdjustableColors();
-		adjustPaletteUsingPaper(_prepared);
-		_updates.fire({ BackgroundUpdate::Type::New, tile() });
 	});
 #ifdef Q_OS_WIN
 	Platform::WindowsIntegration::Instance().systemAccentColorValue()
@@ -721,6 +729,12 @@ void ChatBackground::start() {
 		accentRefresh->pending = true;
 		accentRefresh->timer.callOnce(0);
 	}, _lifetime);
+}
+
+bool ChatBackground::systemAccentChanged() {
+	const auto accent = SystemAccentColor();
+	return std::exchange(_systemAccent, accent) != accent
+		&& Core::App().settings().systemAccentColorEnabled();
 }
 
 void ChatBackground::refreshThemeWatcher() {
@@ -762,7 +776,6 @@ void ChatBackground::checkUploadWallPaper() {
 	}
 
 	const auto ready = PrepareWallPaper(_session->mainDcId(), _original);
-	const auto documentId = ready->id;
 	_wallPaperUploadId = FullMsgId(
 		_session->userPeerId(),
 		_session->data().nextLocalMessageId());
@@ -775,6 +788,7 @@ void ChatBackground::checkUploadWallPaper() {
 		if (data.fullId != _wallPaperUploadId) {
 			return;
 		}
+		const auto documentId = data.id;
 		_wallPaperUploadId = FullMsgId();
 		_wallPaperRequestId = _session->api().request(
 			MTPaccount_UploadWallPaper(
@@ -921,11 +935,10 @@ void ChatBackground::setPrepared(
 	if (!prepared.isNull() && !_paper.isPattern() && _paper.isBlurred()) {
 		prepared = Ui::PrepareBlurredBackground(std::move(prepared));
 	}
-	adjustPaletteUsingPaper(prepared);
-
 	_original = std::move(original);
 	_prepared = std::move(prepared);
 	_gradient = std::move(gradient);
+	adjustPalette();
 	_imageMonoColor = _gradient.isNull()
 		? Ui::CalculateImageMonoColor(_prepared)
 		: std::nullopt;
@@ -934,6 +947,17 @@ void ChatBackground::setPrepared(
 
 void ChatBackground::setPaper(const Data::WallPaper &paper) {
 	_paper = paper.withoutImageData();
+	const auto document = _paper.document();
+	if (!document) {
+		// 预览回滚仍可能引用上一份文档，保留其会话清理订阅。
+		return;
+	}
+	_paperForRevert = _paperForRevert.withoutDocument();
+	_paperDocumentLifetime = document->owner().sessionDataAboutToBeCleared(
+	) | rpl::take(1) | rpl::on_next([=] {
+		_paper = _paper.withoutDocument();
+		_paperForRevert = _paperForRevert.withoutDocument();
+	});
 }
 
 bool ChatBackground::embeddedServicePalette() const {
@@ -1013,13 +1037,8 @@ void ChatBackground::clearEditingTheme(ClearEditing clear) {
 	refreshThemeWatcher();
 }
 
-void ChatBackground::adjustPaletteUsingBackground(const QImage &image) {
-	adjustPaletteUsingColor(Ui::CountAverageColor(image));
-}
-
-void ChatBackground::adjustPaletteUsingColors(
-		const std::vector<QColor> &colors) {
-	adjustPaletteUsingColor(Ui::CountAverageColor(colors));
+void ChatBackground::adjustPalette() {
+	adjustPaletteUsingPaper(_prepared);
 }
 
 void ChatBackground::adjustPaletteUsingPaper(const QImage &prepared) {
@@ -1032,9 +1051,9 @@ void ChatBackground::adjustPaletteUsingPaper(const QImage &prepared) {
 	}
 	if ((prepared.isNull() || _paper.isPattern())
 		&& !_paper.backgroundColors().empty()) {
-		adjustPaletteUsingColors(_paper.backgroundColors());
+		adjustPaletteUsingColor(Ui::CountAverageColor(_paper.backgroundColors()));
 	} else if (!prepared.isNull()) {
-		adjustPaletteUsingBackground(prepared);
+		adjustPaletteUsingColor(Ui::CountAverageColor(prepared));
 	}
 }
 
@@ -1173,6 +1192,29 @@ void ChatBackground::setTileNightValue(bool tile) {
 void ChatBackground::setThemeObject(const Object &object) {
 	_themeObject = object;
 	_themeObject.content = QByteArray();
+	_themeDocumentsLifetime.destroy();
+
+	const auto &cloud = _themeObject.cloud;
+	const auto hasDocument = [](const auto &entry) {
+		return entry.second.paper && entry.second.paper->document();
+	};
+	if (!ranges::any_of(cloud.settings, hasDocument)) {
+		return;
+	}
+	const auto clear = [=] {
+		for (auto &[type, settings] : _themeObject.cloud.settings) {
+			if (settings.paper) {
+				settings.paper = settings.paper->withoutDocument();
+			}
+		}
+	};
+	const auto owner = cloud.papersSession.get();
+	if (!owner || owner->account().maybeSession() != owner) {
+		clear();
+		return;
+	}
+	owner->data().sessionDataAboutToBeCleared(
+	) | rpl::take(1) | rpl::on_next(clear, _themeDocumentsLifetime);
 }
 
 const Object &ChatBackground::themeObject() const {
@@ -1270,6 +1312,34 @@ void ChatBackground::setTestingDefaultTheme() {
 	_updates.fire({ BackgroundUpdate::Type::TestingTheme, tile() });
 }
 
+void ChatBackground::applyAccentColor() {
+	if (refreshAccentColor()) {
+		_updates.fire({ BackgroundUpdate::Type::ApplyingTheme, tile() });
+	}
+}
+
+bool ChatBackground::refreshAccentColor() {
+	if (AreTestingTheme() || editingTheme() || !CurrentEmbeddedType()) {
+		return false;
+	}
+	const auto &path = _themeObject.pathAbsolute;
+	if (path.isEmpty()) {
+		applyDefaultThemeAccentColorizer();
+	} else if (!ApplyEmbeddedTheme(path, readThemeContent(path))) {
+		return false;
+	}
+	if (!started()) {
+		return false;
+	} else if (Data::IsThemeWallPaper(_paper)) {
+		setPrepared(_themeImage, _themeImage, QImage());
+		_updates.fire({ BackgroundUpdate::Type::New, tile() });
+	} else {
+		adjustPalette();
+		appliedEditedPalette();
+	}
+	return true;
+}
+
 void ChatBackground::applyDefaultThemeAccentColorizer() {
 	const auto colorizer = ColorizerForTheme(QString());
 	auto palette = style::palette();
@@ -1315,6 +1385,9 @@ void ChatBackground::keepApplied(const Object &object, bool write) {
 	// 日夜切换写回设置时仍需比较 _tileForRevert。
 	_paperForRevert = Data::details::UninitializedWallPaper();
 	_originalForRevert = QImage();
+	if (systemAccentChanged()) {
+		refreshAccentColor();
+	}
 	_updates.fire({ BackgroundUpdate::Type::ApplyingTheme, tile() });
 }
 
@@ -1361,6 +1434,9 @@ void ChatBackground::revert() {
 		set(_paper, std::move(_original));
 	}
 	_updates.fire({ BackgroundUpdate::Type::RevertingTheme, tile() });
+	if (systemAccentChanged()) {
+		applyAccentColor();
+	}
 }
 
 void ChatBackground::appliedEditedPalette() {
@@ -1520,6 +1596,10 @@ std::optional<EmbeddedType> CurrentEmbeddedType() {
 		object.pathAbsolute,
 		&EmbeddedScheme::path);
 	return (i != end(schemes)) ? std::make_optional(i->type) : std::nullopt;
+}
+
+bool IsClassicTheme() {
+	return CurrentEmbeddedType() == EmbeddedType::Default;
 }
 
 bool Initialize(Saved &&saved) {

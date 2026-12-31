@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_widget.h"
 
+#include "api/api_suggest_post.h"
+
 #include "history/view/controls/history_view_channel_bar.h"
 
 #include "api/api_compose_with_ai.h"
@@ -232,6 +234,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/abstract_box.h"
 #include "history/history_widget_internal.h"
 
+#include "history/view/controls/history_view_compose_ai_rewrite.h"
+#include "history/view/controls/history_view_compose_stash_hint.h"
+#include "history/view/controls/history_view_voice_live_text.h"
+
 using namespace HistoryWidgetDetails;
 
 void HistoryWidget::fieldChanged() {
@@ -285,9 +291,27 @@ void HistoryWidget::fieldChanged() {
 		return;
 	}
 
-	if (_draftHeldByRecording && !_voiceRecordBar->isActive()) {
-		_draftHeldByRecording = false;
-		_history->clearLocalDraft(MsgId(), PeerId());
+	if (_draftHeldByRecording
+		&& fieldHasSendText()
+		&& !_voiceRecordBar->isActive()) {
+		// The field can't be changed while it reports its own change.
+		Ui::PostponeCall(this, [=] {
+			if (!base::take(_draftHeldByRecording)) {
+				return;
+			}
+			if (const auto draft = HistoryView::Controls::TakeHeldDraft(
+					_history,
+					Data::DraftKey::Local(MsgId(), PeerId()),
+					_field)) {
+				setFieldText(
+					draft->textWithTags,
+					TextUpdateEvent::SaveDraft,
+					FieldHistoryAction::NewEntry);
+				if (_preview) {
+					_preview->apply(draft->webpage, true);
+				}
+			}
+		});
 	}
 	_saveDraftText = true;
 	saveDraft(true);
@@ -350,11 +374,13 @@ void HistoryWidget::saveFieldToHistoryLocalDraft() {
 	} else {
 		const auto suggest = suggestOptions();
 		if (_replyTo || suggest.exists || !_field->empty()) {
-			_history->setLocalDraft(std::make_unique<Data::Draft>(
+			auto draft = std::make_unique<Data::Draft>(
 				_field,
 				_replyTo,
 				suggest,
-				_preview->draft()));
+				_preview->draft());
+			draft->aiApplied = _aiRewrite->appliedFromEditor();
+			_history->setLocalDraft(std::move(draft));
 		} else {
 			_history->clearLocalDraft(topicRootId, monoforumPeerId);
 		}
@@ -394,12 +420,18 @@ bool HistoryWidget::bypassNormalDraftHandling() const {
 }
 
 bool HistoryWidget::localDraftHeld() const {
-	if (_draftHeldByRecording || shouldShowRichDraftPreview()) {
+	if (_draftHeldByRecording
+		|| (_draftHeldWithoutField && !_editMsgId)
+		|| shouldShowRichDraftPreview()) {
 		return true;
-	} else if (!_history || _editMsgId || !_field->empty()) {
+	} else if (!_history || _editMsgId) {
 		return false;
 	}
-	return session().changes().localDraftAwaitsField(_history);
+	const auto &changes = session().changes();
+	return isSearching()
+		? (changes.cloudDraftAwaitsField(_history)
+			|| changes.localDraftAwaitsField(_history))
+		: (_field->empty() && changes.localDraftAwaitsField(_history));
 }
 
 void HistoryWidget::applyLocalDraftAddition(
@@ -431,13 +463,18 @@ void HistoryWidget::restoreFieldText(
 		int anchor,
 		int position,
 		const QString &insertTextOnCancel) {
-	const auto pending = _history
+	const auto normal = _history
 		&& !_editMsgId
-		&& !bypassNormalDraftHandling()
+		&& !bypassNormalDraftHandling();
+	const auto held = normal && _draftHeldWithoutField;
+	const auto pending = normal
 		&& session().changes().cloudDraftAwaitsField(_history);
-	const auto stored = pending
+	const auto stored = (held || pending)
 		? _history->localDraft(MsgId(), PeerId())
 		: nullptr;
+	if (held && !stored) {
+		_draftHeldWithoutField = false;
+	}
 	const auto reload = (stored != nullptr);
 	const auto arrived = reload
 		? stored->textWithTags
@@ -454,7 +491,7 @@ void HistoryWidget::restoreFieldText(
 	if (pending && !reload && !restored) {
 		_field->setTextWithTags({});
 	}
-	if (restored && reload && !localDraftHeld()) {
+	if (restored && reload && (held || !localDraftHeld())) {
 		if (const auto draft = _history->localDraft(MsgId(), PeerId())) {
 			draft->textWithTags = _field->getTextWithTags();
 			draft->cursor = MessageCursor(_field);
@@ -525,6 +562,7 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 		}
 	} else if (_history) {
 		if (data.needsCaption) {
+			closeModesHidingComposer();
 			const auto document = data.document;
 			const auto from = data.messageSendingFrom;
 			Ui::SendGifWithCaption(
@@ -538,9 +576,11 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 						TextWithTags caption,
 						Ui::PreparedList &&edited) {
 					if (!edited.files.empty()) {
+						options.suggest = suggestOptions();
 						sendingFilesConfirmed(
 							Ui::MakeSingleFileBundle(std::move(edited)),
-							options);
+							options,
+							replyTo());
 						return;
 					}
 					const auto effectiveFrom = options.scheduled
@@ -730,6 +770,8 @@ void HistoryWidget::setupShortcuts() {
 			_topBar->showPeerMenu();
 			return true;
 		});
+		request->check(Command::StartCall, 1)
+			&& request->handle([=] { return _topBar->startCall(); });
 		_canSendMessages
 			&& request->check(Command::ShowScheduled, 1)
 			&& request->handle([=] {
@@ -774,10 +816,7 @@ void HistoryWidget::setupShortcuts() {
 				return true;
 			});
 		const auto record = recordMenuOptions();
-		if (showRecordButton()
-			&& _canSendMessages
-			&& _joinChannel->isHidden()
-			&& !_composeSearch) {
+		if (canWriteMessage() && _botStart->isHidden()) {
 			const auto isVoice = record.voice
 				&& request->check(Command::RecordVoice, 1);
 			const auto isRound = !isVoice
@@ -825,16 +864,21 @@ void HistoryWidget::setupComposeStash() {
 			applyComposeStash(std::move(stash));
 		},
 		.suggest = [=] { return suggestOptions(); },
+		.sendReply = [=] { return replyTo().messageId; },
 		.clearComposer = [=] {
+			invalidate_weak_ptrs(&_textSendGuard);
 			cancelReplyOrSuggest();
 			updateForwarding();
+			saveFieldToHistoryLocalDraft();
 			saveDraftWithTextNow();
 		},
-		.openFiles = [=](Ui::PreparedList &list) -> SendFilesBox* {
+		.openFiles = [=](
+				Ui::PreparedList &list,
+				const TextWithTags *caption) -> SendFilesBox* {
 			if (showSendingFilesError(list)) {
 				return nullptr;
 			}
-			return confirmSendingFiles(std::move(list), QString())
+			return confirmSendingFiles(std::move(list), QString(), caption)
 				? _sendFilesBox.data()
 				: nullptr;
 		},
@@ -842,7 +886,12 @@ void HistoryWidget::setupComposeStash() {
 			return showSendingFilesError(list);
 		},
 		.menuDetails = [=] { return sendMenuDetails(); },
-		.send = [=](Api::SendOptions options) { send(options, false); },
+		.send = [=](Api::SendOptions options) {
+			send(options, false);
+			if (readyToForward()) {
+				updateForwarding();
+			}
+		},
 	});
 }
 
@@ -865,6 +914,7 @@ bool HistoryWidget::hasStashableContent() const {
 std::unique_ptr<Data::ComposeStash> HistoryWidget::takeComposeStash() {
 	Expects(_history != nullptr);
 
+	invalidate_weak_ptrs(&_textSendGuard);
 	if (!hasStashableContent()) {
 		return nullptr;
 	}
@@ -879,6 +929,7 @@ std::unique_ptr<Data::ComposeStash> HistoryWidget::takeComposeStash() {
 			_replyTo,
 			suggestOptions(),
 			_preview ? _preview->draft() : Data::WebPageDraft());
+		result->draft.aiApplied = _aiRewrite->appliedFromEditor();
 		clearFieldText();
 		if (_preview) {
 			_preview->apply({ .removed = true });
@@ -913,10 +964,13 @@ void HistoryWidget::applyComposeStash(Data::ComposeStash &&stash) {
 		}
 	} else {
 		const auto reply = stash.draft.reply;
-		_history->setDraft(
-			Data::DraftKey::Local(MsgId(), PeerId()),
-			std::make_unique<Data::Draft>(std::move(stash.draft)));
-		if (!applyDraft() && reply) {
+		if (_canSendTexts || stash.hasText()) {
+			_history->setDraft(
+				Data::DraftKey::Local(MsgId(), PeerId()),
+				std::make_unique<Data::Draft>(std::move(stash.draft)));
+			applyDraft();
+		}
+		if (!_canSendTexts && reply) {
 			replyToMessage(reply);
 		}
 		saveDraftWithTextNow();
@@ -1062,6 +1116,7 @@ void HistoryWidget::fastShowAtEnd(not_null<History*> history) {
 bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	if (bypassNormalDraftHandling()) {
 		_draftHeldByRecording = false;
+		_draftHeldWithoutField = false;
 		clearFieldText(0, fieldHistoryAction);
 		if (_preview) {
 			_preview->apply({ .removed = true });
@@ -1088,7 +1143,14 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		: _history
 		? _history->localDraft(MsgId(), PeerId())
 		: nullptr;
-	auto fieldAvailable = canWriteMessage();
+	const auto fieldAvailable = _canSendTexts && canWriteMessage(true);
+	const auto wasHeld = _draftHeldWithoutField;
+	if (!editDraft) {
+		_draftHeldWithoutField = draft && !richDraft && !fieldAvailable;
+	}
+	if (_draftHeldWithoutField && !wasHeld) {
+		_replyAtFieldHold = _replyTo;
+	}
 	const auto editMsgId = editDraft ? editDraft->reply.messageId.msg : 0;
 	if (_voiceRecordBar->isActive()
 		|| (!_canSendTexts && !editMsgId && !richDraft)) {
@@ -1112,11 +1174,18 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 			_replyEditMsg = _replyTo
 				? session().data().message(_replyTo.messageId)
 				: nullptr;
+			if (_replyEditMsg && IsAnchoredEphemeral(_replyEditMsg)) {
+				_replyEditMsg = nullptr;
+				_replyTo = {
+					.topicRootId = _replyTo.topicRootId,
+					.monoforumPeerId = _replyTo.monoforumPeerId,
+				};
+			}
 			if (_replyEditMsg) {
 				updateReplyEditText(_replyEditMsg);
 				updateReplyToName();
-			} else if (_replyTo) {
-				requestMessageData(_replyTo.messageId.msg);
+			} else if (_replyTo.messageId) {
+				requestMessageData(_replyTo.messageId);
 			}
 		}
 		_processingReplyItem = nullptr;
@@ -1138,8 +1207,13 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		return true;
 	}
 
-	if (!draft || (!editDraft && !fieldAvailable)) {
-		const auto fieldWillBeHiddenAfterEdit = (!fieldAvailable
+	if (_editMsgId && !editDraft && draft
+		&& !draft->reply && !draft->suggest) {
+		_suggestOptions = nullptr;
+	}
+
+	if (!draft || (!editDraft && !fieldAvailable && !isBotStart())) {
+		const auto fieldWillBeHiddenAfterEdit = (!canWriteMessage()
 			&& _editMsgId != 0);
 		clearFieldText(0, fieldHistoryAction);
 		setInnerFocus();
@@ -1157,8 +1231,15 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		return true;
 	}
 
+	const auto chosen = (wasHeld
+		&& _replyTo.replying()
+		&& _replyTo != _replyAtFieldHold)
+		? _replyTo
+		: FullReplyTo();
+	const auto webpage = draft->webpage; // processReply() may drop the draft.
 	_textUpdateEvents = 0;
 	setFieldText(draft->textWithTags, 0, fieldHistoryAction);
+	_aiRewrite->setAppliedFromEditor(draft->aiApplied);
 	setInnerFocus();
 	draft->cursor.applyTo(_field);
 	_textUpdateEvents = TextUpdateEvent::SaveDraft
@@ -1172,20 +1253,20 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	updateControlsGeometry();
 	refreshTopBarActiveChat();
 	if (_editMsgId) {
-		updateReplyEditTexts();
-		if (!_replyEditMsg) {
-			requestMessageData(_editMsgId);
-		}
-		updateExpandButtonVisibility();
 		if (editDraft && editDraft->suggest) {
 			using namespace HistoryView;
 			applySuggestOptions(editDraft->suggest, SuggestMode::Change);
 		} else {
 			cancelSuggestPost();
 		}
+		updateReplyEditTexts();
+		if (!_replyEditMsg) {
+			requestMessageData(FullMsgId(_peer->id, _editMsgId));
+		}
+		updateExpandButtonVisibility();
 	} else {
 		const auto draft = _history->localDraft(MsgId(), PeerId());
-		_processingReplyTo = draft ? draft->reply : FullReplyTo();
+		_processingReplyTo = (draft && !chosen) ? draft->reply : chosen;
 		if (_processingReplyTo) {
 			_processingReplyItem = session().data().message(
 				_processingReplyTo.messageId);
@@ -1193,7 +1274,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 			using namespace HistoryView;
 			applySuggestOptions(draft->suggest, SuggestMode::New);
 		}
-		processReply();
+		processReply(isSearching());
 	}
 
 	if (_preview) {
@@ -1202,11 +1283,11 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 			&& _replyEditMsg->media()
 			&& !_replyEditMsg->media()->webpage());
 		if (!_editMsgId) {
-			_preview->apply(draft->webpage, true);
+			_preview->apply(webpage, true);
 		} else if (!_replyEditMsg
 			|| !_replyEditMsg->media()
 			|| _replyEditMsg->media()->webpage()) {
-			_preview->apply(draft->webpage, false);
+			_preview->apply(webpage, false);
 		}
 	}
 	return true;
@@ -1218,6 +1299,12 @@ void HistoryWidget::applyCloudDraft(History *history) {
 	if (_history == history
 		&& !_editMsgId
 		&& !bypassNormalDraftHandling()) {
+		if (_preview && _preview->draft().manual) {
+			const auto draft = _history->localDraft(MsgId(), PeerId());
+			if (draft && !draft->webpage.manual && !draft->webpage.removed) {
+				_preview->dropManual();
+			}
+		}
 		applyDraft(Ui::InputField::HistoryAction::NewEntry);
 
 		updateControlsVisibility();

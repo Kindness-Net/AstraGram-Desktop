@@ -668,7 +668,7 @@ void FieldAutocomplete::updateFiltered(bool resetScroll) {
 		}
 	} else if (_type == Type::Hashtags) {
 		const auto listAllSuggestions = _filter.isEmpty();
-		const auto &recent = cRecentWriteHashtags();
+		const auto &recent = _session->local().recentSentHashtags();
 		hrows.reserve(recent.size());
 		for (const auto &item : recent) {
 			const auto &tag = item.first;
@@ -1598,18 +1598,8 @@ void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
 			&& (_mrows->empty()
 				? (_sel >= 0 && _sel < _hrows->size())
 				: isRemovableMentionRow(_sel))) {
-			auto writeRecent = false;
 			if (_mrows->empty()) {
-				const auto toRemove = _hrows->at(_sel);
-				auto &recent = cRefRecentWriteHashtags();
-				for (auto i = recent.begin(); i != recent.cend();) {
-					if (i->first == toRemove) {
-						i = recent.erase(i);
-						writeRecent = true;
-					} else {
-						++i;
-					}
-				}
+				_session->local().removeRecentSentHashtag(_hrows->at(_sel));
 			} else {
 				const auto &row = _mrows->at(_sel);
 				switch (row.source) {
@@ -1622,9 +1612,6 @@ void FieldAutocomplete::Inner::mousePressEvent(QMouseEvent *e) {
 				case MentionRow::Source::MentionCandidate:
 					break;
 				}
-			}
-			if (writeRecent) {
-				_show->session().local().writeRecentHashtagsAndBots();
 			}
 			_parent->updateFiltered();
 

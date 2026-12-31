@@ -11,6 +11,7 @@
 未进入搜索索引的页面 `title` 和 `path` 为空。
 `page.open <key|id>` 优先按键名匹配，按手动路径先切换左侧分类再进入子页；
 不是键名时按 `page.list` 编号打开该入口所在页面并定位控件。
+`page.open language` 显示语言内容页，窄窗退回分类列表后可再次打开；`page.open language-dialog` 单独打开语言弹窗，以 `settings-language-dialog` 可见为准。
 索引随当前账号、功能开关和平台变化。
 
 页面按逻辑身份区分，窗口宽度只改变展示方式。设置区宽度达到 `wideThreshold` 时左右两栏同时显示；

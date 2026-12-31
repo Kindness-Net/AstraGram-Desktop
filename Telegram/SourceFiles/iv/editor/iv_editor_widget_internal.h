@@ -52,7 +52,6 @@ using PreparedSelectionKind = Markdown::PreparedEditSelectionKind;
 
 struct CommittedFieldSelectionCapture {
 	StateLeafPath leaf;
-	TextWithEntities text;
 	int anchorOffset = 0;
 	int cursorOffset = 0;
 };
@@ -64,20 +63,6 @@ struct CommittedFieldSelectionRestore {
 };
 
 void RemoveBlockLevelEntities(TextWithEntities *text);
-
-struct SplitCommittedFieldOffset {
-	int chunkIndex = -1;
-	int localOffset = 0;
-};
-
-[[nodiscard]] SplitCommittedFieldOffset SplitCommittedFieldOffsetAt(
-		const std::vector<TextWithEntities> &chunks,
-		int offset);
-
-[[nodiscard]] std::optional<StateLeafPath> SplitCommittedFieldLeafAt(
-		const RichPage &page,
-		const CommittedFieldSelectionCapture &capture,
-		int chunkIndex);
 
 [[nodiscard]] auto CaptureCommittedFieldSelection(
 		const Ui::InputField &field,

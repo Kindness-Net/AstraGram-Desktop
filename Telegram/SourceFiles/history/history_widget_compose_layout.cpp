@@ -323,12 +323,15 @@ bool HistoryWidget::searchInChatEmbedded(
 		PeerData *searchFrom) {
 	const auto peer = chat.history() ? chat.peer() : nullptr;
 	const auto type = controller()->windowId().type;
-	const auto archiveOrNews = (type == Window::SeparateType::Archive)
-		|| (type == Window::SeparateType::News);
+	const auto allowedInList = (type == Window::SeparateType::Archive)
+		|| (type == Window::SeparateType::News)
+		|| (type == Window::SeparateType::Forum
+			&& chat.history()
+			&& !searchFrom);
 	if (!peer
 		|| ((Window::SeparateId(peer) != controller()->windowId())
 			&& !controller()->isPrimary()
-			&& !archiveOrNews)) {
+			&& !allowedInList)) {
 		return false;
 	} else if (_peer != peer) {
 		const auto weak = base::make_weak(this);
@@ -340,11 +343,8 @@ bool HistoryWidget::searchInChatEmbedded(
 	if (_peer != peer) {
 		return false;
 	} else if (_composeSearch) {
-		if (searchFrom) {
-			_composeSearch->setFrom(searchFrom);
-		}
-		_composeSearch->setQuery(query);
 		_composeSearch->setInnerFocus();
+		_composeSearch->setQuery(query, searchFrom);
 		return true;
 	}
 	switchToSearch(query, searchFrom);
@@ -418,6 +418,9 @@ void HistoryWidget::switchToSearch(
 			_highlighter.clear();
 			_composeSearch = nullptr;
 
+			if (!_inlineBot && !parseInlineBotQuery().username.isEmpty()) {
+				updateInlineBotQuery();
+			}
 			update();
 			setInnerFocus();
 		}, _composeSearch->lifetime());
@@ -1101,15 +1104,19 @@ void HistoryWidget::updateFieldPlaceholder() {
 			return tr::lng_message_stars_ph(
 				lt_count,
 				rpl::single(stars * 1.));
-		} else if (const auto channel = peer->asChannel()) {
-			const auto topic = resolveReplyToTopic();
-			const auto topicRootId = topic
-				? topic->rootId()
-				: channel->forum()
+		} else if (const auto channel = peer->asChannel()
+			; channel
+			|| (peer->isForum() && Data::IsBotCreatesTopics(peer))) {
+			const auto topicRootId = peer->forum()
 				? resolveReplyToTopicRootId()
 				: MsgId();
-			if (topicRootId) {
-				auto title = rpl::single(topic
+			if (!channel
+				&& (!topicRootId
+					|| topicRootId == Data::ForumTopic::kGeneralId)) {
+				return tr::lng_bot_off_thread_ph();
+			} else if (topicRootId) {
+				const auto topic = peer->forumTopicFor(topicRootId);
+				auto title = rpl::single((topic && !topic->title().isEmpty())
 					? topic->title()
 					: (topicRootId == Data::ForumTopic::kGeneralId)
 					? u"General"_q
@@ -1117,7 +1124,7 @@ void HistoryWidget::updateFieldPlaceholder() {
 				) | rpl::then(session().changes().topicUpdates(
 					Data::TopicUpdate::Flag::Title
 				) | rpl::filter([=](const Data::TopicUpdate &update) {
-					return (update.topic->peer() == channel)
+					return (update.topic->peer() == peer)
 						&& (update.topic->rootId() == topicRootId);
 				}) | rpl::map([=](const Data::TopicUpdate &update) {
 					return update.topic->title();
@@ -1135,13 +1142,6 @@ void HistoryWidget::updateFieldPlaceholder() {
 			} else {
 				return tr::lng_message_ph();
 			}
-		} else if (const auto user = peer->asUser()) {
-			if (const auto &info = user->botInfo) {
-				if (info->forum() && !info->userCreatesTopics) {
-					return tr::lng_bot_off_thread_ph();
-				}
-			}
-			return tr::lng_message_ph();
 		} else {
 			return tr::lng_message_ph();
 		}

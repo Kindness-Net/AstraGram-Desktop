@@ -48,7 +48,7 @@ void Session::estimateFee(
 		? GiftDepositInputError(
 			args,
 			_collectibles,
-			(_collectiblesCompletedAt > 0) && !_collectiblesHasMore)
+			(_collectiblesCompletedAt > 0) && !collectiblesHasNext())
 		: transfersCollectible
 		? SendError::None
 		: (args.amountNano <= 0

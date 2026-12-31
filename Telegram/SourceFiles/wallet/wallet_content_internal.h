@@ -456,6 +456,7 @@ private:
 	Ui::SeparatePanel *_panel = nullptr;
 	object_ptr<Ui::ScrollArea> _scroll;
 	SingleQueuedInvokation _loadMoreCheck;
+	StakingCountdown *_staking = nullptr;
 	std::unique_ptr<BalanceInk> _ink;
 	std::unique_ptr<CardStickers> _cardStickers;
 	std::unique_ptr<CardForeground> _cardForeground;

@@ -24,6 +24,8 @@ from build_support.builder import (
 from build_support.console import header, utf8_output
 from build_support.help import MultilineHelpFormatter
 from build_support.paths import (
+    BUILD_SLOT,
+    CMAKE_OUT_DIR,
     DEFAULT_API_HASH,
     DEFAULT_API_ID,
     LIBRARIES_ARCH_DIR,
@@ -60,6 +62,8 @@ def print_environment(args: argparse.Namespace, environment: dict[str, str]) -> 
     print(f"  Platform       Windows {TARGET_SUFFIX}")
     print(f"  Toolset        {describe_toolset(environment)}")
     print(f"  Configuration  {configurations}")
+    print(f"  Build slot     {BUILD_SLOT or 'default'}")
+    print(f"  CMake output   {CMAKE_OUT_DIR.relative_to(ROOT)}")
     print(f"  Debug PDB      {'yes' if args.pdb else 'no'}")
     print(f"  Compile jobs   {args.jobs} (maximum: {MAX_BUILD_JOBS})")
     print(f"  CMake          {get_tool_version([cmake_executable(environment), '--version'])}")
@@ -85,7 +89,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Build AstraGram into versioned directories under build/.\n"
-            "Builds Release by default; no PDB unless --pdb is given."
+            "Builds Release by default; no PDB unless --pdb is given.\n"
+            "Set ASTRAGRAM_BUILD_SLOT to isolate build outputs and packages while sharing dependencies."
         ),
         formatter_class=MultilineHelpFormatter,
     )

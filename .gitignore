@@ -63,6 +63,7 @@
 !/Telegram/Resources/qrc/**/*.qrc
 !/Telegram/Resources/winrc/*.manifest
 !/Telegram/Resources/winrc/*.rc
+!/Telegram/Resources/art/version.bin
 !/Telegram/Resources/art/premium/*.obj
 !/Telegram/Resources/art/premium/diamond/*.bin
 !/Telegram/Resources/fonts/README.md

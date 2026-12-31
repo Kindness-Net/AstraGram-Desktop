@@ -82,7 +82,8 @@ std::optional<MTPMessageMedia> simulationVideoMedia(
 				MTP_int(size.height()),
 				MTPint(),
 				MTPdouble(),
-				MTPstring()),
+				MTPstring(),
+				MTPVideoMessageDisplayMetadata()),
 			MTP_documentAttributeFilename(MTP_string(file.fileName())),
 		}));
 	const auto data = session->data().processDocument(document);
@@ -162,7 +163,7 @@ MTPMessageMedia simulationMedia(
 		const auto encoded = image.save(&buffer, "PNG");
 		Expects(encoded);
 	}
-	if (kind == SimulationMedia::Photo) {
+	if (kind == SimulationMedia::Photo || kind == SimulationMedia::BurntPhoto) {
 		const auto photo = MTP_photo(MTP_flags(0), MTP_long(9100000000LL + id),
 			MTPlong(), MTP_bytes(), MTP_int(base::unixtime::now()),
 			MTP_vector<MTPPhotoSize>({ MTP_photoSize(MTP_string("y"),
@@ -174,8 +175,11 @@ MTPMessageMedia simulationMedia(
 		auto &view = *session->lifetime().make_state<std::shared_ptr<Data::PhotoMedia>>(
 			data->createMediaView());
 		view->set(Data::PhotoSize::Large, Data::PhotoSize::Large, image, bytes);
-		return MTP_messageMediaPhoto(MTP_flags(MTPDmessageMediaPhoto::Flag::f_photo),
-			photo, MTPint(), MTPDocument());
+		using Flag = MTPDmessageMediaPhoto::Flag;
+		const auto burnt = (kind == SimulationMedia::BurntPhoto);
+		return MTP_messageMediaPhoto(
+			MTP_flags(Flag::f_photo | (burnt ? Flag::f_ttl_seconds : Flag())),
+			photo, MTP_int(burnt ? 5 : 0), MTPDocument());
 	}
 	auto attributes = QVector<MTPDocumentAttribute>{
 		MTP_documentAttributeFilename(MTP_string(kind == SimulationMedia::File

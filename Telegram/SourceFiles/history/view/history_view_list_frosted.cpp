@@ -2,10 +2,9 @@
 
 #include "extras/ui/components/floating_surface_host.h"
 #include "history/view/history_view_list_widget.h"
-#include "mainwidget.h"
 #include "ui/painter.h"
+#include "window/section_background.h"
 #include "window/section_widget.h"
-#include "window/window_session_controller.h"
 
 namespace HistoryView {
 
@@ -60,18 +59,7 @@ Fn<bool(QPainter &p, QRect area)> SectionFrostedBackground(
 		if (!chatTheme || section->animatingShow()) {
 			return false;
 		}
-		const auto controller = section->controller();
-		const auto content = controller->content();
-		const auto fromY = content->backgroundFromY();
-		p.save();
-		p.translate(0, fromY);
-		Window::SectionWidget::PaintBackground(
-			p,
-			chatTheme,
-			QSize(section->width(), content->height()),
-			area.translated(0, -fromY),
-			controller->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
-		p.restore();
+		Window::PaintChatBackdrop(p, section, chatTheme, area);
 		return true;
 	};
 }

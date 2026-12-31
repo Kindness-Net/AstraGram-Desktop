@@ -46,6 +46,12 @@ struct ComposeSearchState {
 };
 
 // 查找栏占用输入区胶囊的位置，宿主需按 height() 预留底部空间。
+void SetupSearchResultMenuShortcut(
+	not_null<Ui::RpWidget*> field,
+	not_null<Window::SessionController*> window,
+	rpl::producer<bool> focused,
+	rpl::producer<> queryChanges);
+
 class ComposeSearch final {
 public:
 	using LocalSource = Api::MessagesSearchMerged::LocalSource;
@@ -64,7 +70,7 @@ public:
 
 	void hideAnimated();
 	void setInnerFocus();
-	void setQuery(const QString &query);
+	void setQuery(const QString &query, PeerData *from = nullptr);
 	void setFrom(PeerData *from);
 	void raise();
 

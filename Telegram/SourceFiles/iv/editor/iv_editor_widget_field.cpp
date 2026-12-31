@@ -253,7 +253,7 @@ void Widget::setupInlineField() {
 			&& !_inlineFieldExternalInteractionActive) {
 			const auto committed = recordMutationTransaction([=] {
 				return commitInlineField();
-			});
+			}, AutosaveEventType::FieldCommit);
 			if (committed == ApplyResult::Changed) {
 				refreshAfterInlineFieldCommit(committed);
 			}
@@ -280,6 +280,7 @@ void Widget::setupInlineField() {
 			if (!_restoringHistory && !_performingUndoRedo && !_settingField) {
 				refreshInlineFieldTextEmptyOverride();
 				clearFieldUndoRedoNoopState();
+				_fieldEdit.pending = true;
 				_autosaveEvents.fire({
 					.type = AutosaveEventType::TextIdle,
 				});
@@ -406,6 +407,7 @@ void Widget::setInlineFieldFromActiveState(int selectionFrom, int selectionTo) {
 	const auto finishWithRetainedField = [&] {
 		_fieldLeaf = activeLeaf;
 		_settingField = false;
+		_fieldEdit.pending |= base::take(_fieldEdit.unrecordedCommit);
 		_fieldUndoAvailable = _field->isUndoAvailable();
 		_fieldRedoAvailable = _field->isRedoAvailable();
 	};
@@ -480,6 +482,8 @@ void Widget::setInlineFieldFromActiveState(int selectionFrom, int selectionTo) {
 	_field->setTextCursor(cursor);
 	_fieldLeaf = _state->activeLeafPath();
 	_settingField = false;
+	_fieldEdit.pending = false;
+	_fieldEdit.unrecordedCommit &= !resetFieldHistory;
 	_fieldUndoAvailable = _field->isUndoAvailable();
 	_fieldRedoAvailable = _field->isRedoAvailable();
 	clearFieldUndoRedoNoopState();
@@ -567,7 +571,9 @@ void Widget::activateTextOrdinal(
 		revealActiveInlineField();
 	}
 	_field->raise();
-	_field->setFocusFast();
+	if (!_restoringHistory || !isLayerShown()) {
+		_field->setFocusFast();
+	}
 	notifyToolbarStateChanged();
 }
 
@@ -734,22 +740,22 @@ void Widget::rememberInlineFieldTrim(
 		const QString &full,
 		int left,
 		int length) {
-	_fieldTrimmedLeft = full.mid(0, left);
-	_fieldTrimmedRight = full.mid(left + length);
-	_fieldTrimmedLeaf = _state->activeLeafPath();
+	_fieldEdit.trimLeft = full.mid(0, left);
+	_fieldEdit.trimRight = full.mid(left + length);
+	_fieldEdit.trimLeaf = _state->activeLeafPath();
 }
 
 QString Widget::inlineFieldTrimmedLeft() const {
 	const auto active = _state->activeLeafPath();
-	return (_fieldTrimmedLeaf && active && (*_fieldTrimmedLeaf == *active))
-		? _fieldTrimmedLeft
+	return (_fieldEdit.trimLeaf && active && (*_fieldEdit.trimLeaf == *active))
+		? _fieldEdit.trimLeft
 		: QString();
 }
 
 QString Widget::inlineFieldTrimmedRight() const {
 	const auto active = _state->activeLeafPath();
-	return (_fieldTrimmedLeaf && active && (*_fieldTrimmedLeaf == *active))
-		? _fieldTrimmedRight
+	return (_fieldEdit.trimLeaf && active && (*_fieldEdit.trimLeaf == *active))
+		? _fieldEdit.trimRight
 		: QString();
 }
 
@@ -771,15 +777,19 @@ int Widget::richOffsetForFieldOffset(
 		int(text.text.size()));
 }
 
-ApplyResult Widget::applyFieldTextToState() {
+bool Widget::inlineFieldHasPendingEdit() const {
+	return !_settingField && !_field->isHidden() && _fieldEdit.pending;
+}
+
+ApplyResult Widget::applyFieldTextToState(State &target) const {
 	if (_settingField || _field->isHidden()) {
 		return ApplyResult::Unchanged;
 	}
 	const auto left = inlineFieldTrimmedLeft();
 	const auto right = inlineFieldTrimmedRight();
-	if (_state->activeFieldMode() == State::FieldMode::Raw) {
+	if (target.activeFieldMode() == State::FieldMode::Raw) {
 		const auto raw = _field->getLastText();
-		return _state->applyActiveRawText(raw.isEmpty()
+		return target.applyActiveRawText(raw.isEmpty()
 			? raw
 			: (left + raw + right));
 	}
@@ -787,7 +797,7 @@ ApplyResult Widget::applyFieldTextToState() {
 		_field->getTextWithAppliedMarkdown(),
 		left,
 		right);
-	return _state->applyActiveText(ConvertEditorTagsToRichText(text));
+	return target.applyActiveText(ConvertEditorTagsToRichText(text));
 }
 
 void Widget::hideInlineField() {

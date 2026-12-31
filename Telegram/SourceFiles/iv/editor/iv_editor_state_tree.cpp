@@ -269,7 +269,7 @@ bool State::leafMutationKeepsTextNodes(
 
 bool State::updatePreparedActiveLeaf(
 		const TextNodeDescriptor &descriptor) {
-	if (DetermineRichPageRtl(*_richPage) != _richPage->rtl) {
+	if (_draftOnly || DetermineRichPageRtl(*_richPage) != _richPage->rtl) {
 		return false;
 	}
 	const auto source = convertPreparedLeafSource(descriptor);
@@ -295,6 +295,9 @@ void State::rebuild() {
 void State::rebuildPrepared() {
 	_lastPreparedMutationKind = PreparedMutationKind::FullRebuild;
 	_richPage->rtl = DetermineRichPageRtl(*_richPage);
+	if (_draftOnly) {
+		return;
+	}
 	_prepared = Markdown::TryPrepareNativeInstantView({
 		.richPage = _richPage,
 		.mediaRuntime = _mediaRuntime,

@@ -67,6 +67,7 @@ struct GifsListDescriptor {
 	const style::EmojiPan *st = nullptr;
 	PeerData *inlineQueryPeer = nullptr;
 	bool chooseBeforeLoad = false;
+	bool onlyRemoteGifs = false;
 };
 
 class GifsListWidget final
@@ -181,6 +182,8 @@ private:
 
 	const std::shared_ptr<Show> _show;
 	const bool _chooseBeforeLoad;
+	const bool _onlyRemoteGifs;
+	Ui::CornersPixmaps _gifCorners;
 	std::unique_ptr<Ui::TabbedSearch> _search;
 
 	MTP::Sender _api;

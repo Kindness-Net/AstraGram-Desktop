@@ -101,7 +101,7 @@ constexpr auto kScenarios = std::array{
 	Scenario{ "restricted", u"群组 · 发送限制", Kind::Restricted, Category::Groups, "restricted" },
 	Scenario{ "requests", u"群组 · 管理与申请", Kind::Requests, Category::Groups, "requests,pinned,video-chat" },
 	Scenario{ "slow", u"群组 · 慢速模式", Kind::Slow, Category::Groups, "slowmode" },
-	Scenario{ "protected-group", u"群组 · 内容保护", Kind::ProtectedGroup, Category::Groups, "protected,pinned" },
+	Scenario{ "protected-group", u"群组 · 内容保护", Kind::ProtectedGroup, Category::Groups, "protected,pinned,burnt-photo" },
 	Scenario{ "channel", u"频道 · 公告与置顶", Kind::Broadcast, Category::Channels, "pinned,views,sending,live-stream" },
 	Scenario{ "discussion", u"频道 · 评论讨论", Kind::Discussion, Category::Channels, "discussion,pinned" },
 	Scenario{ "join", u"频道 · 尚未加入", Kind::Join, Category::Channels, "join,pinned-dialog" },
@@ -325,7 +325,8 @@ void initialiseUser(
 			MTPint(), MTPstring()) : MTPMessageFwdHeader(),
 		MTPlong(), MTPlong(), MTPPeer(), reply,
 		MTP_int(date ? date : base::unixtime::now() - 300 + (id % 100)),
-		MTP_string(text), media.value_or(MTPMessageMedia()), markup,
+		MTP_string(text), MTPVector<MTPTranscriptionTimestamp>(),
+		media.value_or(MTPMessageMedia()), markup,
 		MTP_vector<MTPMessageEntity>(entities), MTP_int(128), MTP_int(3),
 		discussion ? MTP_messageReplies(
 			MTP_flags(MTPDmessageReplies::Flag::f_comments), MTP_int(3), MTP_int(1),
@@ -532,7 +533,10 @@ void fillHistory(not_null<Main::Session*> session, not_null<PeerData*> peer, int
 					: scenarioPeerId(findScenario(sourceIndex == 1 ? u"private"_q : u"channel"_q)))
 				: (rich && i == 8) ? scenarioPeerId(findScenario(u"channel"_q)) : PeerId();
 			auto media = std::optional<MTPMessageMedia>();
-			if (i >= 9) {
+			if (kind == Kind::ProtectedGroup && i == 4) {
+				// 已读媒体不带未读标志，由正式 TTL 规则决定是否显示烧毁标记。
+				media = simulationMedia(session, SimulationMedia::BurntPhoto, id);
+			} else if (i >= 9) {
 				const auto kinds = std::array{
 					SimulationMedia::Photo, SimulationMedia::File, SimulationMedia::Contact,
 					SimulationMedia::Poll, SimulationMedia::Photo, SimulationMedia::Photo,
