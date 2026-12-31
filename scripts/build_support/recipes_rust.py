@@ -5,7 +5,7 @@ from build_support.recipe import Stage
 
 TLOTTIE_REVISION = "92df98dc209bc39b1e567ec74a8c86a0af5239de"
 WALLET_ENGINE_REVISION = "e59e0d89d7ee90c388bf36e3334c5b276f396697"
-TINYASR_REVISION = "e034289132667fa8e87dd8d474a4dc59d447b2dc"
+TINYASR_REVISION = "bd8e59900de75a18ce1dc0041d6afb703a53c117"
 TINYLID_REVISION = "dc720ee2289ff0cbf5959a888294be1b928ac072"
 TMATH_REVISION = "07d318749f99f6fb876d94191fb816595eb32eb3"
 TMARKDOWN_REVISION = "dd7cf4866be733acc1e22becc257143f4720c198"
@@ -40,6 +40,7 @@ git apply ../patches/wallet-engine.patch
     Stage(
         name="tinyasr",
         location="Libraries",
+        version="2",
         commands=f"""git init tinyasr
 cd tinyasr
 git remote add origin https://github.com/dkaraush/tinyasr.git
@@ -52,6 +53,7 @@ git checkout FETCH_HEAD
         Stage(
             name=name,
             location="Libraries",
+            version="2" if name == "tinylid" else "0",
             commands=f"""git init {name}
 cd {name}
 git remote add origin https://github.com/{owner}/{name}.git

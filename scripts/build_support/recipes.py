@@ -50,7 +50,7 @@ STAGES: list[Stage] = [
         dependencies=[],
         commands=r"""git clone https://github.com/desktop-app/patches.git
 cd patches
-git checkout 9fe617ab53d7699e9f7d39c6f6f4104b1b48e50b
+git checkout 0d3c64f3fc7703e7f54379b178bf8568ba6dda77
 """,
     ),
     Stage(
@@ -421,14 +421,6 @@ deactivate
 """,
     ),
     Stage(
-        name="regex",
-        location="Libraries",
-        version="0",
-        dependencies=[],
-        commands=r"""git clone -b boost-1.92.0 https://github.com/boostorg/regex.git
-""",
-    ),
-    Stage(
         name="ffmpeg",
         location="Libraries",
         version="0",
@@ -439,7 +431,7 @@ deactivate
         ],
         commands=r"""git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
 cd ffmpeg
-git checkout b591b1fc0f69af869a2462963b96ef8aeeb456b6
+git checkout ffe6cbcbb34c2e352d18ca16b998e4887354a418
 for /f "delims=" %%i in ('dir /b /a-d /on ..\patches\ffmpeg\*.patch') do (git apply "..\patches\ffmpeg\%%i" || exit /b 1)
 git apply ../patches/ffmpeg.patch
 SET PATH=%THIRDPARTY_DIR%\msys64\usr\bin;%PATH%
@@ -664,7 +656,7 @@ cmake --install .
         ],
         commands=r"""git clone https://github.com/desktop-app/tg_owt.git
 cd tg_owt
-git checkout b0f60203a4348eb4062346a18276170a499f9234
+git checkout 6ead2b16525ec47a88c5fabce5169c5267577df7
 git submodule update --init --recursive
 SET MOZJPEG_PATH=$LIBS_DIR/mozjpeg
 SET OPUS_PATH=$USED_PREFIX/include/opus
