@@ -75,6 +75,7 @@ using json = nlohmann::json;
 	auto &filters = session->data().chatsFilters();
 	auto result = json{
 		{ "available", stats.available },
+		{ "clearedLayer", stats.clearedLayer },
 		{ "restoredDialogs", stats.restoredDialogs },
 		{ "cachedHistories", stats.histories },
 		{ "loadedMessages", stats.loadedMessages },

@@ -15,6 +15,11 @@ struct MediaCacheIndexResult {
 	Storage::Cache::Error error;
 };
 
+[[nodiscard]] MediaCacheIndexResult readCacheBinlog(
+	const QString &binlogPath,
+	const Storage::EncryptionKey &key,
+	const Storage::Cache::details::Settings &settings,
+	Fn<void(const Storage::Cache::details::Store &)> visit = nullptr);
 [[nodiscard]] MediaCacheIndexResult readMediaCacheIndex(
 	const QString &path,
 	const Storage::EncryptionKey &key,

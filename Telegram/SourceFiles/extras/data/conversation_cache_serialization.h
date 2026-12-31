@@ -9,7 +9,6 @@ inline constexpr auto kFormat = quint32(1);
 inline constexpr auto kMaxDialogs = 1000;
 inline constexpr auto kMaxHistoryMessages = 10000;
 inline constexpr auto kMaxCacheBytes = 256 * 1024 * 1024;
-inline constexpr auto kSnapshotPref = "conversation-cache";
 
 template <typename Type, typename Owner, typename Callback>
 [[nodiscard]] auto onMain(not_null<Owner*> owner, Callback callback) {
@@ -50,16 +49,25 @@ inline void writeHeader(QDataStream &stream, UserId user) {
 		<< quint64(user.bare);
 }
 
-[[nodiscard]] inline bool readHeader(QDataStream &stream, UserId user) {
+[[nodiscard]] inline quint32 readLayer(QDataStream &stream, UserId user) {
 	stream.setVersion(QDataStream::Qt_5_1);
 	auto format = quint32();
 	auto layer = quint32();
 	auto account = quint64();
 	stream >> format >> layer >> account;
-	return stream.status() == QDataStream::Ok
+	return (stream.status() == QDataStream::Ok
 		&& format == kFormat
-		&& layer == MTP::details::kCurrentLayer
-		&& account == user.bare;
+		&& account == user.bare) ? layer : 0;
+}
+
+[[nodiscard]] inline quint32 outdatedLayer(const QByteArray &bytes, UserId user) {
+	auto stream = QDataStream(bytes);
+	const auto layer = readLayer(stream, user);
+	return (layer < MTP::details::kCurrentLayer) ? layer : 0;
+}
+
+[[nodiscard]] inline bool readHeader(QDataStream &stream, UserId user) {
+	return readLayer(stream, user) == MTP::details::kCurrentLayer;
 }
 
 } // namespace Extras::CacheSerialization

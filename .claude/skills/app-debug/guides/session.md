@@ -5,6 +5,7 @@
 - `cache.memory-stats`：查询历史协议缓存的常驻会话数、消息数、协议字节数、淘汰次数、磁盘读取次数及限制；`messageBytes` 统计序列化字节数。正在使用、读取或保存的条目受保护，可暂时超过预算；闲置项每 30 秒检查，超过 2 分钟可释放，磁盘缓存保留。
 
 - `cache.state [peerId]`：查询恢复的会话数、缓存命中次数、当前分组、连接状态；指定会话时附带已显示消息范围。
+- `available=true` 后，`clearedLayer` 表示本次启动清理的本账号旧会话列表、索引、历史或偏好的协议层。只清理缺页记录时仍为 0。升级验证使用旧数据的独立离线副本，核对首次启动和重启的清理量。
 - 其中 `history` 还返回 `inboxReadTillKnown`、`inboxReadTillId`、`outboxReadTillId`、`unreadCountKnown` 和 `unreadCount`。已读编号表示本地已知的接收/发送阅读进度；接收进度和未读数需结合对应的 `Known` 字段判断。
 - `cache.layout <peerId>`：只查询旧、新聊天视图的可见消息编号、纵坐标、尺寸、媒体尺寸、气泡区域 `bubble`（消息内 x、y、宽、高）、出现透明度 `opacity`（0 至 1）、入场进度 `revealProgress`、位移 `revealShift`、实际纵坐标 `visualY`（含折叠和动画位移）、无气泡状态 `bubbleless`、姓名行 `plainNameLine`、消息内头像矩形 `plainUserpic`（无姓名行时为空）、删除／烧毁状态 `deleted` / `burnt`、连缀项的独立标记矩形 `plainMark` 和中心命中 `plainMarkHit`（消息内区域与列表归属均命中；实际悬停另验）、按视觉中心查询的 `visualHitId`（未命中为 0，不代表实际点击）、贴纸当前帧及总帧数 `stickerFrame` / `stickerFrames`（未加载为 -1）、滚动位置、首屏及缓存刷新覆盖动画；采样只读取已排版内容。时间为进程单调毫秒，纵坐标相对滚动区，底部可能被悬浮输入区遮挡；统计只含可见的相册子项。
 - `plainMarkDateHover` 在未横移的标记区域内，比较列表当前指针位置和正式日期提示内容，不返回提示文本。用 `control.pointer` 移入、移出对照，单独核对提示窗口是否显示。切换 `replaceBottomInfoWithIcons`、`deletedMark` 或 `editedMark` 后先检查当前列表重绘和正文位置，再复挂对照。
@@ -21,7 +22,10 @@
 - `cache.read <peerId> [offsetId] [addOffset] [limit]`：只查询缓存，返回任务编号；用 `job.status` 获取消息编号和内容摘要。
 - `cache.flush`：安排保存缓存，返回只说明已安排；正常退出会等待磁盘写入完成。
 - `cache.trace-history <peerId|off>`：跟踪当前账号指定会话的读写、查询参数与旧/新视图网络交付；诊断记录限于最近 120 条事件的编号、数量与状态。切换目标清空旧事件，重启后关闭。
-- `cache.history-info <peerId> [topicRootId sublistPeer]`：异步返回实际连续区间、区间内数量、当前及缓存顶部、临时摘要编号和诊断事件；用 `job.status` 读取结果，查询只走缓存。
+- `cache.disk-stats`：用 `job.status` 读取会话专库的键表条目数 `entries`、分页目录数 `directories`、逻辑字节 `bytes`、索引头协议层 `indexLayer` 和当前层索引声明的历史数 `indexedHistories`。层号 0 表示无可识别的本账号索引头；`matchedEntries` 是日志键与实时键表的交集数量，-1 表示日志读取失败。仅当它等于 `entries` 时覆盖完整；`presentFiles` 为有对应文件的键数，`missingBytes` 为未找到文件的逻辑字节。`pageKeys` 和 `pageFiles` 统计其中的分页键及有文件的分页键，文件存在不代表内容可读。
+- `startupScanned` 表示启动时已完整核对专库。`removedSingles`、`removedMissingPages` 分别统计清理的旧单文件历史、已确认缺文件且没有保留目录引用的分页键。删除日志延迟写入，重启确认无需清理后才记录本层完成；后续启动跳过扫描。`queryPlaceholders` 统计旧统计查询键中无标签且长度为 1 的条目。
+- `uniqueFiles` 统计去重后的引用文件，`singleFiles` 统计未带目录标签的历史文件，其中 `oldSingleFiles`、`currentSingleFiles` 只按 16 字节头核对账号和层号。仅当键表覆盖完整时，`orphanFiles` 统计当前代未引用的块；`retiredPages`、`retiredHistories`、`retiredSnapshots` 按最后一次日志写入分类，`unloggedFiles` 表示无对应写入记录。不能用无引用或无日志单独判定协议层。
+- `cache.history-info <peerId> [topicRootId sublistPeer]`：异步返回实际连续区间、区间内数量、当前及缓存顶部、临时摘要编号和诊断事件；用 `job.status` 读取结果，查询只走缓存。仅独立离线模拟配置可按尚未载入资料的模拟用户编号检查重启后的历史。
 - `cache.special-stickers`：按需加载六类骰子及两类礼物贴纸的官方名单，返回本地缓存和实际映射；只读取名单。联网首次返回可能仍在加载，离线模式只恢复本地名单。
 - `cache.sticker-pack <shortName> [--open]`：查询完整贴纸包缓存，未命中时联网获取，离线只查询本地；返回任务编号。`--open` 仅打开原生包预览。
 - `cache.custom-emoji <documentId>`：查询完整自定义表情资料缓存，未命中时联网获取，离线只查询本地；任务结果的 `cached` 代表协议资料解析通过，与动画文件是否存在分开检查。
