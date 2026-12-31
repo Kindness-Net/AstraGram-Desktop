@@ -4,6 +4,7 @@
 
 #include <QtCore/QRect>
 
+class QPainter;
 class QWidget;
 
 namespace Ui {
@@ -20,5 +21,17 @@ void PaintSectionBackground(
 	not_null<Ui::ChatTheme*> theme,
 	not_null<QWidget*> target,
 	QRect clip);
+
+// 仅聊天列表使用控制器选择的页面色或壁纸。
+void PaintChatBackground(
+	not_null<AbstractSectionWidget*> section,
+	not_null<Ui::ChatTheme*> theme,
+	not_null<QWidget*> target,
+	QRect clip);
+void PaintChatBackdrop(
+	QPainter &p,
+	not_null<AbstractSectionWidget*> section,
+	not_null<Ui::ChatTheme*> theme,
+	QRect area);
 
 } // namespace Window

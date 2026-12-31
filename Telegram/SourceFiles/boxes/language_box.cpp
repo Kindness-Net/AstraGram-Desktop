@@ -9,9 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "boxes/abstract_box.h"
+#include "boxes/language_list_loader.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/translate_box.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_peer_values.h"
 #include "lang/lang_cloud_manager.h"
 #include "lang/lang_instance.h"
@@ -99,7 +101,12 @@ public:
 	int accessibilityChildColumnCount(int row) const override;
 	QAccessible::Role accessibilityChildSubItemRole() const override;
 	QString accessibilityChildSubItemName(int row, int column) const override;
-	QString accessibilityChildSubItemValue(int row, int column) const override;
+	QString accessibilityChildSubItemDescription(
+		int row,
+		int column) const override;
+	QString accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
 	int accessibilityChildIndexByIdentity(quintptr identity) const override;
@@ -235,36 +242,6 @@ private:
 	}
 	return true;
 }
-
-class Content : public Ui::RpWidget {
-public:
-	Content(
-		QWidget *parent,
-		const Languages &recent,
-		const Languages &official,
-		bool boxPadding);
-
-	Ui::ScrollToRequest jump(int rows);
-	void filter(const QString &query);
-	rpl::producer<Language> activations() const;
-	void changeChosen(const QString &chosen);
-	void activateBySubmit();
-	[[nodiscard]] rpl::producer<Ui::ScrollToRequest> mustScrollTo() const;
-
-private:
-	void setupContent(
-		const Languages &recent,
-		const Languages &official,
-		bool boxPadding);
-
-	Fn<Ui::ScrollToRequest(int rows)> _jump;
-	Fn<void(const QString &query)> _filter;
-	Fn<rpl::producer<Language>()> _activations;
-	Fn<void(const QString &chosen)> _changeChosen;
-	Fn<void()> _activateBySubmit;
-	rpl::event_stream<Ui::ScrollToRequest> _mustScrollTo;
-
-};
 
 std::pair<Languages, Languages> PrepareLists() {
 	const auto projId = [](const Language &language) {
@@ -1089,7 +1066,9 @@ QAccessible::Role Rows::accessibilityChildSubItemRole() const {
 	return QAccessible::Cell;
 }
 
-QString Rows::accessibilityChildSubItemName(int row, int column) const {
+QString Rows::accessibilityChildSubItemDescription(
+		int row,
+		int column) const {
 	if (column == 0) {
 		return tr::lng_sr_languages_column_native(tr::now);
 	} else if (column == 1) {
@@ -1098,7 +1077,18 @@ QString Rows::accessibilityChildSubItemName(int row, int column) const {
 	return {};
 }
 
-QString Rows::accessibilityChildSubItemValue(int row, int column) const {
+QString Rows::accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const {
+	if (column == 0) {
+		return u"native_name"_q;
+	} else if (column == 1) {
+		return u"name"_q;
+	}
+	return {};
+}
+
+QString Rows::accessibilityChildSubItemName(int row, int column) const {
 	if (row < 0 || row >= count()) {
 		return {};
 	}
@@ -1198,21 +1188,17 @@ void Rows::accessibilityChildActivate(quintptr identity) {
 	});
 }
 
-Content::Content(
-	QWidget *parent,
-	const Languages &recent,
-	const Languages &official,
-	bool boxPadding)
-: RpWidget(parent) {
-	setupContent(recent, official, boxPadding);
+} // namespace
+
+int LanguageList::RowHeight() {
+	return Rows::DefaultRowHeight();
 }
 
-void Content::setupContent(
-		const Languages &recent,
-		const Languages &official,
-		bool boxPadding) {
+LanguageList::LanguageList(QWidget *parent, bool boxPadding)
+: RpWidget(parent) {
 	using namespace rpl::mappers;
 
+	const auto [recent, official] = PrepareLists();
 	const auto current = Lang::LanguageIdOrDefault(Lang::Id());
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 	const auto add = [&](const Languages &list, bool areOfficial) {
@@ -1384,7 +1370,7 @@ void Content::setupContent(
 		filter(main, query);
 		filter(other, query);
 	};
-	_activations = [=] {
+	auto activations = [=] {
 		if (!main && !other) {
 			return rpl::never<Language>() | rpl::type_erased;
 		} else if (!main) {
@@ -1396,8 +1382,8 @@ void Content::setupContent(
 			main->activations(),
 			other->activations()
 		) | rpl::type_erased;
-	};
-	_changeChosen = [=](const QString &chosen) {
+	}();
+	const auto changeChosen = [=](const QString &chosen) {
 		if (main) {
 			main->changeChosen(chosen);
 		}
@@ -1431,64 +1417,48 @@ void Content::setupContent(
 	};
 	forwardScrollRequests(main);
 	forwardScrollRequests(other);
+
+	std::move(activations) | rpl::on_next([=](const Language &language) {
+		// "#custom" is applied each time it's passed to switchToLanguage().
+		// So we check that the language really has changed.
+		const auto currentId = [] {
+			return Lang::LanguageIdOrDefault(Lang::Id());
+		};
+		if (language.id != currentId()) {
+			const auto weak = base::make_weak(this);
+			Lang::CurrentCloudManager().switchToLanguage(language);
+			if (weak) {
+				changeChosen(currentId());
+			}
+		}
+	}, lifetime());
+	Lang::GetInstance().idChanges(
+	) | rpl::on_next([=] {
+		changeChosen(Lang::LanguageIdOrDefault(Lang::Id()));
+	}, lifetime());
 }
 
-void Content::filter(const QString &query) {
+void LanguageList::filter(const QString &query) {
 	_filter(query);
 }
 
-rpl::producer<Language> Content::activations() const {
-	return _activations();
-}
-
-void Content::changeChosen(const QString &chosen) {
-	_changeChosen(chosen);
-}
-
-void Content::activateBySubmit() {
+void LanguageList::activateBySubmit() {
 	_activateBySubmit();
 }
 
-Ui::ScrollToRequest Content::jump(int rows) {
-	return _jump(rows);
+Ui::ScrollToRequest LanguageList::navigate(int key, int pageHeight) {
+	const auto rows = std::max(pageHeight / RowHeight(), 1);
+	switch (key) {
+	case Qt::Key_Up: return _jump(-1);
+	case Qt::Key_Down: return _jump(1);
+	case Qt::Key_PageUp: return _jump(-rows);
+	case Qt::Key_PageDown: return _jump(rows);
+	}
+	return Ui::ScrollToRequest(-1, -1);
 }
 
-rpl::producer<Ui::ScrollToRequest> Content::mustScrollTo() const {
+rpl::producer<Ui::ScrollToRequest> LanguageList::mustScrollTo() const {
 	return _mustScrollTo.events();
-}
-
-} // namespace
-
-LanguageListContent CreateLanguageList(QWidget *parent, bool boxPadding) {
-	const auto &[recent, official] = PrepareLists();
-	auto widget = object_ptr<Content>(parent, recent, official, boxPadding);
-	const auto inner = QPointer<Content>(widget.data());
-	const auto currentId = [] {
-		return Lang::LanguageIdOrDefault(Lang::Id());
-	};
-	inner->activations(
-	) | rpl::on_next([=](const Language &language) {
-		// 自定义语言包每次切换都会重新应用，只处理实际变化。
-		if (language.id == currentId()) {
-			return;
-		}
-		Lang::CurrentCloudManager().switchToLanguage(language);
-		if (inner) {
-			inner->changeChosen(currentId());
-		}
-	}, inner->lifetime());
-	Lang::GetInstance().idChanges(
-	) | rpl::on_next([=] {
-		inner->changeChosen(currentId());
-	}, inner->lifetime());
-	return {
-		.widget = std::move(widget),
-		.filter = [=](const QString &query) { inner->filter(query); },
-		.submit = [=] { inner->activateBySubmit(); },
-		.jump = [=](int rows) { return inner->jump(rows); },
-		.scrollRequests = inner->mustScrollTo(),
-		.rowHeight = Rows::DefaultRowHeight(),
-	};
 }
 
 LanguageBox::LanguageBox(
@@ -1505,7 +1475,12 @@ void LanguageBox::prepare() {
 	setTitle(tr::lng_languages());
 
 	const auto topContainer = Ui::CreateChild<Ui::VerticalLayout>(this);
-	setupTop(topContainer);
+	if (_controller) {
+		_controls = SetupTranslationControls(
+			topContainer,
+			_controller,
+			uiShow());
+	}
 	const auto select = topContainer->add(
 		object_ptr<Ui::MultiSelect>(
 			topContainer,
@@ -1515,9 +1490,8 @@ void LanguageBox::prepare() {
 
 	using namespace rpl::mappers;
 
-	auto list = CreateLanguageList(this);
 	const auto inner = setInnerWidget(
-		std::move(list.widget),
+		object_ptr<Ui::VerticalLayout>(this),
 		st::boxScroll,
 		topContainer->height());
 	inner->resizeToWidth(st::boxWidth);
@@ -1536,43 +1510,176 @@ void LanguageBox::prepare() {
 		setInnerTopSkip(height);
 	}, inner->lifetime());
 
-	select->setSubmittedCallback([
-		submit = std::move(list.submit)
-	](Qt::KeyboardModifiers) {
-		submit();
+	select->setSubmittedCallback([=](Qt::KeyboardModifiers) {
+		if (_list) {
+			_list->activateBySubmit();
+		}
 	});
-	select->setQueryChangedCallback(std::move(list.filter));
+	select->setQueryChangedCallback([=](const QString &query) {
+		if (_list) {
+			_list->filter(query);
+		}
+	});
 	select->setCancelledCallback([=] {
 		select->clearQuery();
 	});
 
-	std::move(list.scrollRequests
-	) | rpl::on_next([=](Ui::ScrollToRequest request) {
-		scrollToY(request.ymin, request.ymax);
-	}, inner->lifetime());
-
 	_setInnerFocus = [=] {
 		select->setInnerFocus();
 	};
-	_jump = std::move(list.jump);
+	auto available = topContainer->heightValue() | rpl::map([](int height) {
+		return std::max(st::boxMaxListHeight - height, 0);
+	});
+	const auto ready = [=](not_null<LanguageList*> list) {
+		_list = list.get();
+		list->mustScrollTo() | rpl::on_next([=](Ui::ScrollToRequest request) {
+			scrollToY(request.ymin, request.ymax);
+		}, list->lifetime());
+		list->filter(select->getQuery());
+	};
+	LoadLanguageList(inner.data(), std::move(available), ready);
 }
 
 void LanguageBox::showFinished() {
 	if (_controller && !_highlightId.isEmpty()) {
-		_showFinished.fire({});
+		if (const auto window = Core::App().findWindow(this)) {
+			_controls.checkHighlight(window);
+		}
 	}
 }
 
-void LanguageBox::setupTop(not_null<Ui::VerticalLayout*> container) {
-	if (!_controller) {
-		return;
+void TranslationControls::checkHighlight(
+		not_null<Window::Controller*> window) const {
+	window->checkHighlightControl(
+		u"language/show-button"_q,
+		showButton.data());
+	window->checkHighlightControl(
+		u"language/translate-chats"_q,
+		translateChats.data());
+	window->checkHighlightControl(
+		u"language/do-not-translate"_q,
+		skipLanguages.data());
+	window->checkHighlightControl(u"language/platform"_q, platform.data());
+}
+
+TranslationControls SetupTranslationControls(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		std::shared_ptr<Ui::Show> show) {
+	const auto translateEnabled = container->add(
+		object_ptr<Ui::SettingsButton>(
+			container,
+			tr::lng_translate_settings_show(),
+			st::settingsButtonNoIcon))->toggleOn(
+				rpl::single(
+					Ui::TranslateButtonEnabled(&controller->session())));
+
+	translateEnabled->toggledChanges(
+	) | rpl::on_next([=](bool checked) {
+		auto &settings = Core::App().settings();
+		settings.setTranslateButtonEnabled(checked);
+		settings.writePref<bool>(Core::kTranslateButtonChosenKey, true);
+		Core::App().saveSettingsDelayed();
+	}, translateEnabled->lifetime());
+
+	auto platform = (Ui::SettingsButton*)nullptr;
+	if (Platform::IsTranslateProviderAvailable()) {
+		const auto platformTranslateWrap = container->add(
+			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+				container,
+				object_ptr<Ui::VerticalLayout>(container)));
+		platformTranslateWrap->toggle(
+			translateEnabled->toggled(),
+			anim::type::instant);
+		platformTranslateWrap->toggleOn(translateEnabled->toggledValue());
+		const auto platformTranslateEnabled = platformTranslateWrap->entity()->add(
+			object_ptr<Ui::SettingsButton>(
+				platformTranslateWrap->entity(),
+				tr::extras_UseSystemTranslation(),
+				st::settingsButtonNoIcon))->toggleOn(
+					rpl::single(
+						Core::App().settings().usePlatformTranslation()));
+		platform = platformTranslateEnabled;
+		platformTranslateEnabled->toggledValue(
+		) | rpl::filter([](bool checked) {
+			return (checked
+				!= Core::App().settings().usePlatformTranslation());
+		}) | rpl::on_next([=](bool checked) {
+			Core::App().settings().setUsePlatformTranslation(checked);
+			Core::App().saveSettingsDelayed();
+		}, platformTranslateEnabled->lifetime());
+		if (Platform::IsMac()) {
+			Ui::AddSkip(platformTranslateWrap->entity());
+			Ui::AddDividerText(
+				platformTranslateWrap->entity(),
+				tr::lng_translate_settings_use_platform_mac_about());
+			Ui::AddSkip(platformTranslateWrap->entity());
+		}
 	}
-	Settings::SetupLanguageTranslationControls(
-		container->add(
-			object_ptr<Ui::VerticalLayout>(container),
-			st::settingsCardBoxPadding),
-		_controller,
-		_showFinished.events());
+
+	using namespace rpl::mappers;
+	const auto turnOff = container->lifetime()
+		.make_state<rpl::event_stream<bool>>();
+	auto premium = Data::AmPremiumValue(&controller->session());
+	const auto translateChat = container->add(object_ptr<Ui::SettingsButton>(
+		container,
+		tr::lng_translate_settings_chat(),
+		st::settingsButtonNoIconLocked
+	))->toggleOn(rpl::merge(
+		rpl::combine(
+			Core::App().settings().translateChatEnabledValue(),
+			rpl::duplicate(premium),
+			_1 && _2),
+		turnOff->events()));
+	std::move(premium) | rpl::on_next([=](bool value) {
+		translateChat->setToggleLocked(!value);
+	}, translateChat->lifetime());
+
+	translateChat->toggledValue(
+	) | rpl::filter([=](bool checked) {
+		const auto premium = controller->session().premium();
+		if (checked && !premium) {
+			ShowPremiumPreviewToBuy(
+				controller,
+				PremiumFeature::RealTimeTranslation);
+			turnOff->fire(false);
+		}
+		return premium
+			&& (checked != Core::App().settings().translateChatEnabled());
+	}) | rpl::on_next([=](bool checked) {
+		Core::App().settings().setTranslateChatEnabled(checked);
+		Core::App().saveSettingsDelayed();
+	}, translateChat->lifetime());
+
+	using Languages = std::vector<LanguageId>;
+	const auto translateSkipWrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+	translateSkipWrap->toggle(
+		translateEnabled->toggled(),
+		anim::type::normal);
+	translateSkipWrap->toggleOn(rpl::combine(
+		translateEnabled->toggledValue(),
+		translateChat->toggledValue(),
+		rpl::mappers::_1 || rpl::mappers::_2));
+	const auto translateSkip = Settings::AddButtonWithLabel(
+		translateSkipWrap->entity(),
+		tr::lng_translate_settings_choose(),
+		Core::App().settings().skipTranslationLanguagesValue(
+		) | rpl::map([](const Languages &list) {
+			return (list.size() > 1)
+				? tr::lng_languages_count(tr::now, lt_count, list.size())
+				: Ui::LanguageName(list.front());
+		}),
+		st::settingsButtonNoIcon);
+
+	translateSkip->setClickedCallback([=] {
+		show->showBox(Ui::EditSkipTranslationLanguages());
+	});
+	Ui::AddSkip(container);
+	Ui::AddDividerText(container, tr::lng_translate_settings_about());
+	return { translateEnabled, translateChat, translateSkip.get(), platform };
 }
 
 void LanguageBox::keyPressEvent(QKeyEvent *e) {
@@ -1581,25 +1688,13 @@ void LanguageBox::keyPressEvent(QKeyEvent *e) {
 		closeBox();
 		return;
 	}
-	const auto selected = [&] {
-		if (key == Qt::Key_Up) {
-			return _jump(-1);
-		} else if (key == Qt::Key_Down) {
-			return _jump(1);
-		} else if (key == Qt::Key_PageUp) {
-			return _jump(-rowsInPage());
-		} else if (key == Qt::Key_PageDown) {
-			return _jump(rowsInPage());
-		}
-		return Ui::ScrollToRequest(-1, -1);
-	}();
+	if (!_list) {
+		return;
+	}
+	const auto selected = _list->navigate(key, height());
 	if (selected.ymin >= 0 && selected.ymax >= 0) {
 		scrollToY(selected.ymin, selected.ymax);
 	}
-}
-
-int LanguageBox::rowsInPage() const {
-	return std::max(height() / Rows::DefaultRowHeight(), 1);
 }
 
 void LanguageBox::setInnerFocus() {
@@ -1611,32 +1706,8 @@ base::binary_guard LanguageBox::Show(
 		const QString &highlightId) {
 	if (controller) {
 		Settings::ShowLanguageSettings(controller, highlightId);
-		return {};
-	}
-	auto result = base::binary_guard();
-
-	auto &manager = Lang::CurrentCloudManager();
-	if (manager.languageList().empty()) {
-		const auto weak = base::make_weak(controller);
-		auto guard = std::make_shared<base::binary_guard>(
-			result.make_guard());
-		auto lifetime = std::make_shared<rpl::lifetime>();
-		manager.languageListChanged(
-		) | rpl::take(
-			1
-		) | rpl::on_next([=]() mutable {
-			const auto show = guard->alive();
-			if (lifetime) {
-				base::take(lifetime)->destroy();
-			}
-			if (show) {
-				Ui::show(Box<LanguageBox>(weak.get(), highlightId));
-			}
-		}, *lifetime);
 	} else {
-		Ui::show(Box<LanguageBox>(controller, highlightId));
+		Ui::show(Box<LanguageBox>(nullptr, highlightId));
 	}
-	manager.requestLanguageList();
-
-	return result;
+	return {};
 }

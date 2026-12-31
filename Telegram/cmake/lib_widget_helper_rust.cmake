@@ -4,9 +4,7 @@
 # For license and copyright information please follow this link:
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
-# The widget helper's serving in Rust (ThirdParty/twidget, rust/crates/helper_ffi) with Nova (ThirdParty/nova-safe)
-# inside, built by cargo: TelegramWidgetHelper's one Rust library. It is not a part of tdesktop_rust: Telegram runs no
-# widget script.
+# helper 独立承载 Nova 脚本和 libprisma 高亮，不把 Rust 引擎链接进主应用。
 
 set(widget_helper_rust_loc ${third_party_loc}/twidget/rust)
 if (NOT EXISTS ${widget_helper_rust_loc}/crates/helper_ffi/Cargo.toml)
@@ -14,6 +12,9 @@ if (NOT EXISTS ${widget_helper_rust_loc}/crates/helper_ffi/Cargo.toml)
 endif()
 if (NOT EXISTS ${third_party_loc}/nova-safe/nova_meter/Cargo.toml)
     message(FATAL_ERROR "nova-safe sources are missing, run 'git submodule update --init --recursive'.")
+endif()
+if (NOT EXISTS ${third_party_loc}/libprisma/rust/Cargo.toml)
+    message(FATAL_ERROR "libprisma sources are missing, run 'git submodule update --init --recursive'.")
 endif()
 
 # 构建脚本显式提供统一的 Rust 工具目录，其他平台沿用官方布局。
@@ -91,6 +92,7 @@ else()
         "${widget_helper_rust_loc}/Cargo.toml"
         "${third_party_loc}/widget-sandbox/packages/rust/Cargo.toml"
         "${third_party_loc}/nova-safe/Cargo.toml"
+        "${third_party_loc}/libprisma/rust/Cargo.toml"
     )
     add_custom_command(
         OUTPUT ${widget_helper_rust_stamp}
@@ -109,6 +111,7 @@ else()
             ${TDESKTOP_CARGO}
             ${widget_helper_rust_loc}/Cargo.lock
             ${widget_helper_rust_manifests}
+            ${widget_helper_rust_loc}/memchr/src/lib.rs
         DEPFILE ${widget_helper_rust_out}/build.d
         BYPRODUCTS
             ${widget_helper_rust_library}

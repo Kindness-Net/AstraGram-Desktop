@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
+#include "history/history_item_transcription.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_message.h"
 #include "history/view/history_view_transcribe_button.h"
@@ -70,7 +71,8 @@ int Document::nameWrapExtraHeight(
 		return 0;
 	}
 	const auto available = std::max(
-		width - rect::m::sum::h(st.padding) - st.thumbSize - st.thumbSkip,
+		controlsWidth(width) - rect::m::sum::h(st.padding)
+			- st.thumbSize - st.thumbSkip,
 		1);
 	return std::max(
 		named->name.countHeight(available) - st::semiboldFont->height,
@@ -79,15 +81,55 @@ int Document::nameWrapExtraHeight(
 
 QSize Document::countOptimalSize() {
 	auto hasTranscribe = false;
+	auto timedTranscribe = false;
 	const auto voice = Get<HistoryDocumentVoice>();
 	if (voice) {
 		const auto history = _realParent->history();
 		const auto session = &history->session();
 		const auto transcribes = &session->api().transcribes();
+		const auto saved = _realParent->Get<HistoryMessageTranscription>();
+		const auto savedShown = transcribes->savedShown(_realParent);
 		const auto media = _parent->data()->media();
 		const auto restricted = !session->premium()
 			&& !transcribes->onDevice(_realParent);
-		if ((media && media->ttlSeconds())
+		const auto setTranscribeText = [&](
+				const TextWithEntities &text,
+				const Ui::Text::MarkedContext &context) {
+			const auto minResizeWidth = st::minPhotoSize
+				- rect::m::sum::h(_parent->bubblePadding());
+			voice->transcribeText = Ui::Text::String(minResizeWidth);
+			voice->transcribeText.setMarkedText(
+				st::messageTextStyle,
+				text,
+				kMarkupTextOptions,
+				context);
+			hasTranscribe = true;
+			if (const auto skipBlockWidth = (_parent->hasVisibleText()
+					|| !isBubbleBottom())
+				? 0
+				: _parent->skipBlockWidth()) {
+				voice->transcribeText.updateSkipBlock(
+					skipBlockWidth,
+					_parent->skipBlockHeight());
+			}
+		};
+		voice->transcribeCollapsed = saved && !savedShown;
+		voice->transcribeLayoutWidth = 0;
+		if (!voice->transcribeCollapsed
+			|| !transcribes->entry(_realParent).searched) {
+			voice->transcribeQuery = QString();
+		}
+		if (saved) {
+			if (!voice->transcribe) {
+				voice->transcribe = std::make_unique<TranscribeButton>(
+					_realParent,
+					false);
+			}
+			voice->transcribe->setLoading(false);
+			voice->transcribe->setOpened(true, nullptr);
+			setTranscribeText(tr::marked(saved->text), {});
+			timedTranscribe = !saved->units.empty();
+		} else if ((media && media->ttlSeconds())
 			|| IsHostedInstantViewMedia(_parent)
 			|| _realParent->isScheduled()
 			|| _realParent->isAdminLogEntry()
@@ -136,34 +178,19 @@ QSize Document::countOptimalSize() {
 			if (text.empty()) {
 				voice->transcribeText = {};
 			} else {
-				const auto minResizeWidth = st::minPhotoSize
-					- st::msgPadding.left()
-					- st::msgPadding.right();
-				voice->transcribeText = Ui::Text::String(minResizeWidth);
-				voice->transcribeText.setMarkedText(
-					st::messageTextStyle,
+				setTranscribeText(
 					text,
-					kMarkupTextOptions,
-					pending
+					(pending
 						? Ui::Text::LottieEmojiContext(std::move(descriptor))
-						: Ui::Text::MarkedContext());
-				hasTranscribe = true;
-				if (const auto skipBlockWidth = _parent->hasVisibleText()
-					? 0
-					: _parent->skipBlockWidth()) {
-					voice->transcribeText.updateSkipBlock(
-						skipBlockWidth,
-						_parent->skipBlockHeight());
-				}
+						: Ui::Text::MarkedContext()));
+				timedTranscribe = !entry.units.empty() && !entry.failed;
 			}
 		}
-		if (voice->playback) {
-			voice->playback->transcribeUnit = -1;
-		}
+		resetTranscribeHighlight(timedTranscribe);
 	}
 
 	auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
+	const auto &st = fileLayout(thumbed != nullptr);
 	if (thumbed) {
 		const auto &location = _data->thumbnailLocation();
 		auto tw = style::ConvertScale(location.width());
@@ -185,7 +212,7 @@ QSize Document::countOptimalSize() {
 		auto unread = (_data->isVoiceMessage() || _transcribedRound)
 			? (st::mediaUnreadSkip + st::mediaUnreadSize)
 			: 0;
-		accumulate_max(maxWidth, tleft + MaxStatusWidth(_data) + unread + _parent->skipBlockWidth() + st::msgPadding.right());
+		accumulate_max(maxWidth, tleft + MaxStatusWidth(_data) + unread + _parent->skipBlockWidth() + _parent->bubblePadding().right());
 	}
 
 	if (const auto named = Get<HistoryDocumentNamed>()) {
@@ -195,8 +222,11 @@ QSize Document::countOptimalSize() {
 	if (voice) {
 		const auto maxWaveformWidth = ::Media::Player::kWaveformSamplesCount *
 			(st::msgWaveformBar + st::msgWaveformSkip);
-		const auto transcribeWidth = voice->transcribe
-			? (voice->transcribe->size().width() + st::historyTranscribeSkip)
+		const auto button = voice->transcribeCollapsed
+			? nullptr
+			: voice->transcribe.get();
+		const auto transcribeWidth = button
+			? (button->size().width() + st::historyTranscribeSkip)
 			: 0;
 		accumulate_max(
 			maxWidth,
@@ -219,17 +249,15 @@ QSize Document::countOptimalSize() {
 					+ tright));
 		}
 	}
-	if (!isBubbleTop()) {
-		minHeight -= st::msgFileTopMinus;
-	}
+	minHeight -= countTopMinus();
 
 	if (hasTranscribe) {
-		auto captionw = maxWidth
-			- st::msgPadding.left()
-			- st::msgPadding.right();
-		minHeight += voice->transcribeText.countHeight(captionw);
+		const auto &padding = _parent->bubblePadding();
+		auto captionw = maxWidth - rect::m::sum::h(padding);
+		validateTranscribeLayout(voice, captionw);
+		minHeight += transcribeSkip() + voice->transcribeHeight;
 		if (isBubbleBottom()) {
-			minHeight += st::msgPadding.bottom();
+			minHeight += padding.bottom();
 		}
 	}
 	return { maxWidth, minHeight + nameWrapExtraHeight(maxWidth, st) };
@@ -240,14 +268,13 @@ QSize Document::countCurrentSize(int newWidth) {
 	const auto voice = Get<HistoryDocumentVoice>();
 	const auto hasTranscribe = voice && !voice->transcribeText.isEmpty();
 	const auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
+	const auto &st = fileLayout(thumbed != nullptr);
 	const auto hostedInstantView = IsHostedInstantViewMedia(_parent);
 	if (!captioned && !hasTranscribe) {
 		auto result = File::countCurrentSize(newWidth);
 		if (hostedInstantView) {
 			result.setWidth(std::max(newWidth, result.width()));
 		}
-		// 最小高度已包含最佳宽度下的换行，只补实际宽度带来的差值。
 		result.setHeight(result.height()
 			+ nameWrapExtraHeight(result.width(), st)
 			- nameWrapExtraHeight(maxWidth(), st));
@@ -280,45 +307,47 @@ QSize Document::countCurrentSize(int newWidth) {
 	}
 
 	if (!hostedInstantView) {
-		accumulate_min(newWidth, maxWidth());
+		accumulate_min(newWidth, std::max(maxWidth(), bubbleWidthLimit()));
 	}
 	auto newHeight = st.padding.top()
 		+ st.thumbSize
 		+ st.padding.bottom()
 		+ nameWrapExtraHeight(newWidth, st);
-	if (!isBubbleTop()) {
-		newHeight -= st::msgFileTopMinus;
-	}
-	auto captionw = newWidth - st::msgPadding.left() - st::msgPadding.right();
+	newHeight -= countTopMinus();
+	const auto &padding = _parent->bubblePadding();
+	auto captionw = newWidth - rect::m::sum::h(padding);
 	if (hasTranscribe) {
-		newHeight += voice->transcribeText.countHeight(captionw);
+		validateTranscribeLayout(voice, captionw);
+		newHeight += transcribeSkip() + voice->transcribeHeight;
 		if (captioned) {
 			newHeight += st::mediaCaptionSkip;
 		} else if (isBubbleBottom()) {
-			newHeight += st::msgPadding.bottom();
+			newHeight += padding.bottom();
 		}
 	}
 	if (captioned) {
 		newHeight += captioned->caption.countHeight(captionw);
 		if (isBubbleBottom()) {
-			newHeight += st::msgPadding.bottom();
+			newHeight += padding.bottom();
 		}
 	}
 
 	return { newWidth, newHeight };
 }
 
+QMargins Document::paddingForGrouping() const {
+	const auto thumbed = Has<HistoryDocumentThumbed>();
+	return fileLayout(thumbed, LayoutMode::Grouped).padding;
+}
+
 QSize Document::sizeForGroupingOptimal(int maxWidth, bool last) const {
 	const auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = (thumbed ? st::msgFileThumbLayoutGrouped : st::msgFileLayoutGrouped);
-	auto height = st.padding.top()
-		+ st.thumbSize
-		+ st.padding.bottom()
+	const auto &st = fileLayout(thumbed != nullptr, LayoutMode::Grouped);
+	auto height = st.padding.top() + st.thumbSize + st.padding.bottom()
 		+ nameWrapExtraHeight(maxWidth, st);
 	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		auto captionw = maxWidth
-			- st::msgPadding.left()
-			- st::msgPadding.right();
+			- rect::m::sum::h(_parent->bubblePadding());
 		height += captioned->caption.countHeight(captionw);
 	}
 	return { maxWidth, height };
@@ -326,15 +355,12 @@ QSize Document::sizeForGroupingOptimal(int maxWidth, bool last) const {
 
 QSize Document::sizeForGrouping(int width) const {
 	const auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = (thumbed ? st::msgFileThumbLayoutGrouped : st::msgFileLayoutGrouped);
-	auto height = st.padding.top()
-		+ st.thumbSize
-		+ st.padding.bottom()
+	const auto &st = fileLayout(thumbed != nullptr, LayoutMode::Grouped);
+	auto height = st.padding.top() + st.thumbSize + st.padding.bottom()
 		+ nameWrapExtraHeight(width, st);
 	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		auto captionw = width
-			- st::msgPadding.left()
-			- st::msgPadding.right();
+			- rect::m::sum::h(_parent->bubblePadding());
 		height += captioned->caption.countHeight(captionw);
 	}
 	return { maxWidth(), height };

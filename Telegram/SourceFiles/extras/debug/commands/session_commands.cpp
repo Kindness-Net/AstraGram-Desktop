@@ -21,6 +21,8 @@
 #include "history/view/media/history_view_media_unwrapped.h"
 #include "history/view/media/history_view_sticker.h"
 #include "history/view/history_view_chat_section.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
 #include "history/view/history_view_list_widget.h"
 #include "history/view/history_view_message.h"
 #include "history/view/history_view_item_animation.h"
@@ -276,6 +278,9 @@ using json = nlohmann::json;
 		if (!scroll) {
 			continue;
 		}
+		const auto hover = widget->mapFromGlobal(legacy
+			? legacy->tooltipPos()
+			: list->tooltipPos());
 		const auto append = [&](not_null<HistoryView::Element*> view, int top) {
 			if (top < 0 || view->height() <= 0 || view->data()->history() != history) {
 				return;
@@ -284,7 +289,10 @@ using json = nlohmann::json;
 			const auto reveal = legacy
 				? legacy->itemRevealState(view->data())
 				: list->itemRevealState(view);
-			const auto visualY = y + reveal.shift;
+			const auto visual = legacy
+				? float64(legacy->itemVisualTop(view))
+				: list->itemVisualTop(view);
+			const auto visualY = visual - scroll->scrollTop();
 			if (visualY + view->height() <= 0 || visualY >= scroll->height()) {
 				return;
 			}
@@ -298,10 +306,24 @@ using json = nlohmann::json;
 			const auto center = bubble.isEmpty()
 				? QPoint(view->width() / 2, view->height() / 2)
 				: bubble.center();
-			const auto visualTop = top + int(std::round(reveal.shift));
-			const auto hit = list
-				? list->lookupItemByVisualPoint(center + QPoint(0, visualTop))
-				: nullptr;
+			const auto hitAt = [&](QPoint local) {
+				const auto point = local + QPoint(0, int(std::round(visual)));
+				return list
+					? list->lookupItemByVisualPoint(point)
+					: legacy->lookupItemByVisualPoint(point);
+			};
+			const auto hit = hitAt(center);
+			const auto mark = message ? message->debugPlainMarkGeometry() : QRect();
+			const auto markHit = !mark.isEmpty()
+				&& view->pointState(mark.center()) == HistoryView::PointState::Inside
+				&& hitAt(mark.center()) == view.get();
+			const auto markHovered = markHit
+				&& mark.contains(hover - QPoint(0, int(std::round(visual))))
+				&& (legacy ? legacy->tooltipText() : list->tooltipText())
+					== HistoryView::DateTooltipText(view);
+			const auto userpic = view->hasPlainNameLine()
+				? view->plainUserpicGeometry()
+				: QRect();
 			const auto highlight = list
 				? list->debugItemHighlight(view)
 				: Ui::ChatPaintHighlight();
@@ -312,6 +334,14 @@ using json = nlohmann::json;
 				{ "viewDate", view->dateTime().toSecsSinceEpoch() },
 				{ "dateBadge", badge ? badge->text.toStdString() : "" },
 				{ "attachedToPrevious", view->isAttachedToPrevious() },
+				{ "bubbleless", view->bubbleless() },
+				{ "plainNameLine", view->hasPlainNameLine() },
+				{ "deleted", view->data()->isDeleted() },
+				{ "burnt", view->data()->isBurnt() },
+				{ "plainMark", { mark.x(), mark.y(), mark.width(), mark.height() } },
+				{ "plainMarkHit", markHit },
+				{ "plainMarkDateHover", markHovered },
+				{ "plainUserpic", { userpic.x(), userpic.y(), userpic.width(), userpic.height() } },
 				{ "y", y }, { "top", top },
 				{ "revealProgress", reveal.progress },
 				{ "revealShift", reveal.shift },

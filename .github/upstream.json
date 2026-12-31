@@ -58,7 +58,13 @@
     "Telegram/Resources/icons/**/*.png": "本地已改用同名 svg 图标，样式生成器优先读取 svg；官方重绘了图形时按需对照更新 svg。"
   },
   "notes": {
-    "Telegram/lib_ui/ui/widgets/popup_menu.cpp": "保留嵌入宿主、原生材质文字层及窗口／子控件坐标区分；上游焦点恢复与本地子菜单清选逻辑联动，键盘展开不清除选中项，嵌入菜单的可访问性焦点按自身滚动内容识别。",
+    "Telegram/SourceFiles/history/history_widget*.cpp": "经典列表重新挂载阶段保持阅读锚点，并恢复嵌套保护状态；顶部栏高度由实际重叠与滚动区几何统一补偿，height 订阅不再重复叠加已处理的高度变化。保留 compose 的独立几何补偿。",
+    "Telegram/SourceFiles/data/data_session.cpp": "消息标记样式由会话订阅，删除或显示编辑日期的已注册视图通过弱引用快照刷新。尺寸通知可能同步移除视图，不能在遍历视图表时更新。",
+    "Telegram/SourceFiles/history/view/history_view_plain_*.cpp": "Plain 连缀消息没有姓名行和气泡底栏。删除与烧毁标记复用 BottomInfo 的格式，按头像列与可用宽度排版，绘制、命中和消息截图日期抑制必须一致。",
+    "Telegram/SourceFiles/history/history_inner_widget.cpp": "经典列表的主视图随 History 缓存，Plain 切换需同步当前和迁移历史、重算连缀及尺寸。两套列表共用 PlainRun；头像绘制、命中和入场位移使用同一几何，正文背景和磨砂采样保持相同表面。",
+    "Telegram/SourceFiles/boxes/send_files_box.cpp": "附件撤销提示由弹窗承载，通过 UndoAction::overlayBottom 跟随预览底边；单行滚动区容不下提示与边距，勿将其直接用作宿主。预览列表只在初测时使用样式宽度，弹窗缩放、重建和切换分组后跟随实际宽度，避免横向滚动条覆盖文件信息。",
+    "Telegram/lib_ui/ui/widgets/popup_menu.cpp": "保留嵌入宿主、原生材质文字层及窗口／子控件坐标区分；上游焦点恢复与本地子菜单清选逻辑联动，键盘展开不清除选中项，嵌入菜单的可访问性焦点按自身滚动内容识别。淡出结束时仅在焦点仍属当前菜单链或为空时还焦，不覆盖操作已聚焦的控件。",
+    "Telegram/SourceFiles/dialogs/dialogs_news_section.cpp": "透明固定页签与阅读视口分开布局，列表、滚动条、新帖按钮和浮动播放不重复扣除页签高度；搜索结果直接从顶栏下开始。推荐列表可跨页面停放，重新绑定时不要留下指向原页面的回调。",
     "Telegram/lib_ui/ui/text/text_quote.h": "QuotePaintCache 的本地 bg2 供消息回复、网页及游戏等波纹绘制使用；上游迁移引用绘制实现时保留此字段与消费者。",
     "Telegram/CMakeLists.txt": "保留本项目自维护的测试入口，不恢复官方 tests.cmake、更新、编辑器和钱包测试入口。",
     "Telegram/cmake/telegram_widget_helper.cmake": "版本文件的 CMAKE_CONFIGURE_DEPENDS 由根目录 extras_override_version 统一登记；不再用含 ../ 的路径重复登记，避免 Ninja 生成同名规则。",
@@ -74,7 +80,7 @@
     "Telegram/SourceFiles/history/view/history_view_subsection_tabs.cpp": "已改写为顶栏话题切换按钮与下拉面板，只保留单一布局；官方对话题标签的行为改动按需移植到 extras/features/topic_switcher，不恢复顶部、左侧、底部标签。",
     "Telegram/SourceFiles/history/view/history_view_subsection_tabs.h": "已改写为顶栏话题切换按钮与下拉面板，只保留单一布局；官方对话题标签的行为改动按需移植到 extras/features/topic_switcher，不恢复顶部、左侧、底部标签。",
     "Telegram/SourceFiles/core/": "已移除官方 test 运行器、-testagent 启动参数及沙箱测试调度接口；同步功能改动时不恢复测试接线，保留本项目 -debugprofile。",
-    "Telegram/SourceFiles/platform/": "已移除官方测试运行器的启动拦截及专用崩溃处理；文件接口直接调用各平台实现，独立调试配置继续使用 cDebugProfile。",
+    "Telegram/SourceFiles/platform/": "已移除官方测试运行器的启动拦截及专用崩溃处理；文件接口直接调用各平台实现，独立调试配置继续使用 cDebugProfile。跳过 platform_file_utilities.cpp 时需核对新增的非测试逻辑，外部应用链接由 core/file_utilities.cpp 在打开前复查白名单。",
     "Telegram/SourceFiles/data/data_document_loader.cpp": "已移除官方 test 目录的下载观测回调，不恢复 test_transfer 引用。",
     "Telegram/SourceFiles/mtproto/mtp_instance.cpp": "已移除官方 test 目录的重试记录回调，不恢复 test_rpc_retry 引用。",
     "Telegram/SourceFiles/chat_helpers/spellchecker_locale_ids.h": "本地 7.3.1 期间同时存在 Qt 5、Qt 6 数据，只有明确早于 7.3.1 的 Windows x64 数据才可凭版本判断 Qt 5。",

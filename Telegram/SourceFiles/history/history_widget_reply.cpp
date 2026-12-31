@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_global_privacy.h"
 #include "api/api_report.h"
 #include "api/api_sending.h"
+#include "api/api_suggest_post.h"
 #include "api/api_send_progress.h"
 #include "api/api_unread_things.h"
 #include "base/random.h"
@@ -260,7 +261,9 @@ void HistoryWidget::clearFieldText(
 
 void HistoryWidget::replyToMessage(FullReplyTo id) {
 	if (const auto item = session().data().message(id.messageId)) {
-		if (CanSendReply(item) && !base::IsCtrlPressed()) {
+		if (IsAnchoredEphemeral(item)) {
+			return;
+		} else if (CanSendReply(item) && !base::IsCtrlPressed()) {
 			replyToMessage(item, id);
 		} else if (item->allowsForward()) {
 			const auto show = controller()->uiShow();
@@ -284,39 +287,53 @@ void HistoryWidget::replyToMessage(
 	processReply();
 }
 
-void HistoryWidget::processReply() {
-	const auto processContinue = [=] {
-		return crl::guard(_list, [=] {
-			if (!_peer || !_processingReplyTo) {
-				return;
-			} else if (!_processingReplyItem) {
-				_processingReplyItem = _peer->owner().message(
-					_processingReplyTo.messageId);
-				if (!_processingReplyItem) {
-					_processingReplyTo = {};
-				} else {
-					processReply();
-				}
-			}
-		});
-	};
+void HistoryWidget::processReply(bool passive) {
 	const auto processCancel = [=] {
 		_processingReplyTo = {};
 		_processingReplyItem = nullptr;
 	};
 
-	if (!_peer || !_processingReplyTo) {
+	if (!_peer
+		|| (!_processingReplyItem
+			&& !IsServerMsgId(_processingReplyTo.messageId.msg))) {
 		return processCancel();
 	}
-	cancelSuggestPost();
 	if (!_processingReplyItem) {
+		_replyTo = base::take(_processingReplyTo);
+		_pendingReplyPassive = passive;
+		const auto id = _replyTo.messageId;
+		const auto callback = crl::guard(_list, [=] {
+			const auto draft = _history->localDraft({}, {});
+			if (_replyTo.messageId != id
+				|| _replyEditMsg
+				|| _draftHeldByRecording
+				|| session().changes().cloudDraftAwaitsField(_history)
+				|| (draft && draft->reply != _replyTo)) {
+				return;
+			}
+			const auto passiveCompletion = _pendingReplyPassive;
+			_processingReplyItem = session().data().message(id);
+			if (_processingReplyItem) {
+				_processingReplyTo = _replyTo;
+				processReply(passiveCompletion);
+			}
+			if (!passiveCompletion && !_replyEditMsg) {
+				cancelReply();
+			}
+		});
 		session().api().requestMessageData(
-			session().data().peer(_processingReplyTo.messageId.peer),
-			_processingReplyTo.messageId.msg,
-			processContinue());
+			session().data().peer(id.peer),
+			id.msg,
+			callback);
+		cancelSuggestPost();
+		updateCanSendMessage();
+		updateBotKeyboard();
+		updateControlsVisibility();
+		refreshTopBarActiveChat();
 		return;
-	} else if (!_processingReplyItem->isRegular()
-		&& !CanReplyToEphemeral(_processingReplyItem)) {
+	}
+	cancelSuggestPost();
+	if (!CanReplyToItem(_processingReplyItem)) {
 		return processCancel();
 	} else if (const auto forum = _peer->forum()
 		; forum && _processingReplyItem->history() == _history) {
@@ -329,22 +346,25 @@ void HistoryWidget::processReply() {
 			if (!Data::CanSendAnything(topic)) {
 				return processCancel();
 			}
-		} else {
-			forum->requestTopic(topicRootId, processContinue());
+		} else if (!passive) {
+			forum->requestTopic(topicRootId);
 		}
 	} else if (!Data::CanSendAnything(_peer)) {
 		return processCancel();
 	}
+	if (!passive && _composeSearch) {
+		_composeSearch->hideAnimated();
+	}
 	setReplyFieldsFromProcessing();
+	if (!passive) {
+		saveDraftWithTextNow();
+		setInnerFocus();
+	}
 }
 
 void HistoryWidget::setReplyFieldsFromProcessing() {
 	if (!_processingReplyTo || !_processingReplyItem) {
 		return;
-	}
-
-	if (_composeSearch) {
-		_composeSearch->hideAnimated();
 	}
 
 	const auto id = base::take(_processingReplyTo);
@@ -387,9 +407,6 @@ void HistoryWidget::setReplyFieldsFromProcessing() {
 		updateField();
 		refreshTopBarActiveChat();
 	}
-
-	saveDraftWithTextNow();
-	setInnerFocus();
 }
 
 void HistoryWidget::editMessage(
@@ -424,11 +441,13 @@ void HistoryWidget::editMessage(
 	if (!_editMsgId && !localDraftHeld()) {
 		const auto suggest = suggestOptions();
 		if (_replyTo || suggest.exists || !_field->empty()) {
-			_history->setLocalDraft(std::make_unique<Data::Draft>(
+			auto draft = std::make_unique<Data::Draft>(
 				_field,
 				_replyTo,
 				suggest,
-				_preview->draft()));
+				_preview->draft());
+			draft->aiApplied = _aiRewrite->appliedFromEditor();
+			_history->setLocalDraft(std::move(draft));
 		} else {
 			_history->clearLocalDraft(MsgId(), PeerId());
 		}
@@ -450,6 +469,12 @@ void HistoryWidget::editMessage(
 		cursor,
 		previewDraft));
 	applyDraft();
+	if (_preview
+		&& _preview->draft().manual
+		&& !previewDraft.manual
+		&& !previewDraft.removed) {
+		_preview->replaceManual(previewDraft);
+	}
 
 	updateBotKeyboard();
 
@@ -517,14 +542,6 @@ bool HistoryWidget::lastForceReplyReplied(const FullMsgId &replyTo) const {
 		&& _keyboard->forMsgId().msg == replyTo.msg;
 }
 
-bool HistoryWidget::lastForceReplyReplied() const {
-	return _peer
-		&& _keyboard->forceReply()
-		&& _keyboard->forMsgId() == replyTo().messageId
-		&& (_keyboard->forMsgId()
-			== FullMsgId(_peer->id, _history->lastKeyboardId));
-}
-
 bool HistoryWidget::cancelReplyOrSuggest(bool lastKeyboardUsed) {
 	const auto ok1 = cancelReply(lastKeyboardUsed);
 	const auto ok2 = cancelSuggestPost();
@@ -553,9 +570,10 @@ bool HistoryWidget::cancelReply(bool lastKeyboardUsed) {
 		updateControlsGeometry();
 		update();
 	}
-	if (const auto localDraft
-			= (_history ? _history->localDraft({}, {}) : nullptr)) {
-		if (localDraft->reply) {
+	if (const auto localDraft = (_history && !_draftHeldWithoutField)
+			? _history->localDraft({}, {})
+			: nullptr) {
+		if (localDraft->reply && !shouldShowRichDraftPreview()) {
 			if (localDraft->textWithTags.text.isEmpty()) {
 				_history->clearLocalDraft(MsgId(), PeerId());
 			} else {
@@ -613,6 +631,12 @@ void HistoryWidget::cancelEdit() {
 	setEditMsgId(0);
 	_history->clearLocalEditDraft(MsgId(), PeerId());
 	cancelSuggestPost();
+	if (_preview && _preview->draft().manual) {
+		const auto draft = _history->localDraft(MsgId(), PeerId());
+		if (draft && !draft->webpage.manual && !draft->webpage.removed) {
+			_preview->dropManual();
+		}
+	}
 	applyDraft();
 
 	if (_saveEditMsgRequestId) {
@@ -762,6 +786,7 @@ bool HistoryWidget::updateCanSendMessage() {
 		return false;
 	}
 	const auto topic = resolveReplyToTopic();
+	const auto forbidInForums = !_replyTo.messageId || _replyEditMsg;
 	const auto allWithoutPolls = Data::AllSendRestrictions()
 		& ~ChatRestriction::SendPolls;
 	const auto onlyReplies = _peer->amMonoforumAdmin();
@@ -771,12 +796,12 @@ bool HistoryWidget::updateCanSendMessage() {
 		? false
 		: topic
 		? Data::CanSendAnyOf(topic, allWithoutPolls)
-		: Data::CanSendAnyOf(_peer, allWithoutPolls);
+		: Data::CanSendAnyOf(_peer, allWithoutPolls, forbidInForums);
 	const auto newCanSendTexts = restrictedOnlyReplies
 		? false
 		: topic
 		? Data::CanSend(topic, ChatRestriction::SendOther)
-		: Data::CanSend(_peer, ChatRestriction::SendOther);
+		: Data::CanSend(_peer, ChatRestriction::SendOther, forbidInForums);
 	if (_canSendMessages == newCanSendMessages
 		&& _canSendTexts == newCanSendTexts) {
 		return false;
@@ -793,15 +818,13 @@ bool HistoryWidget::updateCanSendMessage() {
 	return true;
 }
 
-void HistoryWidget::messageDataReceived(
-		not_null<PeerData*> peer,
-		MsgId msgId) {
-	if (!_peer || _peer != peer || !msgId) {
+void HistoryWidget::messageDataReceived(FullMsgId id) {
+	if (!_peer) {
 		return;
-	} else if (_editMsgId == msgId
-		|| (_replyTo.messageId == FullMsgId(peer->id, msgId))) {
+	} else if (id == FullMsgId(_peer->id, _editMsgId)
+		|| (id == _replyTo.messageId && shouldShowRichDraftPreview())) {
 		updateReplyEditTexts(true);
-		if (_editMsgId == msgId) {
+		if (_editMsgId == id.msg) {
 			_preview->setDisabled(_editMsgId
 				&& _replyEditMsg
 				&& _replyEditMsg->media()
@@ -900,7 +923,16 @@ void HistoryWidget::updateReplyEditTexts(bool force) {
 				Data::PhotoSize::Large,
 				_replyEditMsg->fullId());
 		}
-		if (updateReplaceMediaButton()) {
+		const auto restoreSuggest = _editMsgId
+			&& !_suggestOptions
+			&& (_replyEditMsg->computeSuggestionActions()
+				== SuggestionActions::AcceptAndDecline);
+		if (restoreSuggest) {
+			applySuggestOptions(
+				Api::SuggestOptionsFromItem(_replyEditMsg),
+				HistoryView::SuggestMode::Change);
+		}
+		if (updateReplaceMediaButton() || restoreSuggest) {
 			updateControlsVisibility();
 			updateControlsGeometry();
 		}

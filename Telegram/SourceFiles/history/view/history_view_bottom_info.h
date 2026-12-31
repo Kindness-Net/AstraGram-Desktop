@@ -28,6 +28,7 @@ namespace HistoryView {
 
 using PaintContext = Ui::ChatPaintContext;
 
+class Element;
 class Message;
 struct TextState;
 enum class InfoDisplayType : char;
@@ -50,9 +51,10 @@ public:
 			EditedPrimary  = 0x800,
 			Ephemeral      = 0x1000,
 			Updated        = 0x2000,
-			ExtrasDeleted     = 0x4000,
-			ExtrasBurnt       = 0x8000,
+			ExtrasDeleted  = 0x4000,
+			ExtrasBurnt    = 0x8000,
 			FullDate       = 0x10000,
+			NameLine       = 0x20000,
 			//Unread, // We don't want to pass and update it in Date for now.
 		};
 		friend inline constexpr bool is_flag_type(Flag) { return true; };
@@ -70,18 +72,27 @@ public:
 		std::optional<int> forwardsCount;
 		MsgId messageId = 0;
 		Flags flags;
+
+		[[nodiscard]] bool showsEditedDate() const;
+		[[nodiscard]] bool showsLongDate() const;
+		[[nodiscard]] int64 shownMinute() const;
 	};
 	BottomInfo(not_null<::Data::Reactions*> reactionsOwner, Data &&data);
 	~BottomInfo();
 
 	void update(Data &&data, int availableWidth);
+	int fitNameLine(int availableWidth);
 
+	[[nodiscard]] const Ui::Text::String *plainMark() const {
+		return _plainMark.get();
+	}
 	[[nodiscard]] int firstLineWidth() const;
 	[[nodiscard]] bool isWide() const;
 	[[nodiscard]] TextState textState(
 		not_null<const Message*> view,
 		QPoint position) const;
 	[[nodiscard]] bool isSignedAuthorElided() const;
+	[[nodiscard]] int64 shownMinute() const;
 
 	void paint(
 		QPainter &p,
@@ -103,6 +114,8 @@ private:
 
 	void layout();
 	void layoutDateText();
+	void fitDateText();
+	[[nodiscard]] QString dateText(bool compact) const;
 	void layoutViewsText();
 	void layoutRepliesText();
 	void layoutEffectText();
@@ -130,16 +143,24 @@ private:
 	const not_null<::Data::Reactions*> _reactionsOwner;
 	Data _data;
 	Ui::Text::String _authorEditedDate;
+	std::unique_ptr<Ui::Text::String> _plainMark;
 	Ui::Text::String _views;
 	Ui::Text::String _replies;
 	std::unique_ptr<Effect> _effect;
 	mutable ClickHandlerPtr _replayLink;
 	int _effectMaxWidth = 0;
-	bool _authorElided = false;
+	QString _shownAuthor;
+	int _shownAuthorLimit = 0;
+	int _nameLineWidth = 0;
+	int _fullWidth = 0;
+	int _fullAuthorWidth = 0;
+	int _compactDateSaves = 0;
+	bool _compactDate = false;
 
 };
 
 [[nodiscard]] BottomInfo::Data BottomInfoDataFromMessage(
 	not_null<Message*> message);
+[[nodiscard]] int64 BottomInfoMinuteFromView(not_null<const Element*> view);
 
 } // namespace HistoryView

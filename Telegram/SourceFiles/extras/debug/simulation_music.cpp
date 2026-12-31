@@ -119,7 +119,8 @@ Result simulateMusic(const QStringList &args) {
 			attributes.push_back(MTP_documentAttributeVideo(
 				MTP_flags(MTPDdocumentAttributeVideo::Flag::f_round_message
 					| MTPDdocumentAttributeVideo::Flag::f_supports_streaming),
-				MTP_double(12.), MTP_int(320), MTP_int(320), MTPint(), MTPdouble(), MTPstring()));
+				MTP_double(12.), MTP_int(320), MTP_int(320), MTPint(), MTPdouble(),
+				MTPstring(), MTPVideoMessageDisplayMetadata()));
 		} else {
 			attributes.push_back(MTP_documentAttributeAudio(
 				MTP_flags(voice ? Flag::f_voice : Flag::f_title | Flag::f_performer),

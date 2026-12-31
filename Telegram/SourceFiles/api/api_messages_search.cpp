@@ -241,6 +241,12 @@ constexpr auto kRefillDelay = crl::time(300);
 
 MessagesSearch::MessagesSearch(not_null<History*> history)
 : _history(history) {
+	_history->owner().itemRemoved(
+	) | rpl::filter([=](not_null<const HistoryItem*> item) {
+		return item->isRegular() && (item->history() == _history);
+	}) | rpl::on_next([=] {
+		_cacheOutdated = true;
+	}, _lifetime);
 }
 
 MessagesSearch::~MessagesSearch() {
@@ -268,6 +274,9 @@ void MessagesSearch::cancel() {
 void MessagesSearch::searchMessages(Request request) {
 	++_generation;
 	cancelCurrentRequests();
+	if (base::take(_cacheOutdated)) {
+		_cacheOfStartByToken.clear();
+	}
 	_request = std::move(request);
 	_mode = Mode::Normal;
 	_candidateFrom = false;
@@ -307,7 +316,8 @@ void MessagesSearch::searchMessages(Request request) {
 }
 
 void MessagesSearch::searchMore() {
-	if (_searchInHistoryRequest || _requestId || _finished
+	if ((_mode == Mode::Normal && !_offsetId)
+		|| _searchInHistoryRequest || _requestId || _finished
 		|| _probeRequestA || _probeRequestB || _refillTimer.isActive()
 		|| _failed) {
 		return;
@@ -384,13 +394,18 @@ void MessagesSearch::searchReceived(
 	if (requestId != _requestId) {
 		return;
 	}
+	const auto weak = base::make_weak(this);
+	const auto peer = _history->peer;
 	auto &owner = _history->owner();
 	auto found = ParseFoundMessages(
 		&owner,
-		_history->peer,
+		peer,
 		requestId != 0,
 		result,
 		nextToken);
+	if (!weak) {
+		return;
+	}
 	if (!_offsetId) {
 		_cacheOfStartByToken.emplace(nextToken, result);
 	}

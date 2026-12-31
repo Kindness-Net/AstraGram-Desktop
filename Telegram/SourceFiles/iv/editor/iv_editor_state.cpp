@@ -29,15 +29,19 @@ State::State()
 State::State(
 	std::shared_ptr<RichPage> richPage,
 	std::shared_ptr<Markdown::MediaRuntime> mediaRuntime,
-	RichMessageLimits limits)
+	RichMessageLimits limits,
+	bool draftOnly)
 : _richPage(richPage ? std::move(richPage) : std::make_shared<RichPage>())
 , _mediaRuntime(std::move(mediaRuntime))
-, _limits(std::move(limits)) {
+, _limits(std::move(limits))
+, _draftOnly(draftOnly) {
 	if (_richPage->blocks.empty()) {
 		_richPage->blocks.push_back(MakeParagraphBlock());
 	}
-	StripEditModeWrapperEntities(_richPage->blocks);
-	DegradeEditModeButtons(_richPage->blocks);
+	if (!_draftOnly) {
+		StripEditModeWrapperEntities(_richPage->blocks);
+		DegradeEditModeButtons(_richPage->blocks);
+	}
 	rebuild();
 }
 
@@ -236,7 +240,7 @@ ApplyResult State::applyActiveText(TextWithEntities text) {
 			DegradeBlockOnlyEntities(text);
 		}
 	}
-	return applyActiveTextWithLocalLimit(std::move(text));
+	return applyActiveTextUnchecked(std::move(text));
 }
 
 ApplyResult State::applyActiveTextUnchecked(TextWithEntities text) {
@@ -282,26 +286,6 @@ ApplyResult State::applyActiveTextUnchecked(TextWithEntities text) {
 		return ApplyResult::Changed;
 	}
 	return ApplyResult::Failed;
-}
-
-ApplyResult State::applyActiveTextWithLocalLimit(TextWithEntities text) {
-	const auto descriptor = textNode(_activeTextOrdinal);
-	if (!descriptor) {
-		return ApplyResult::Failed;
-	}
-	auto chunks = SplitFieldText(std::move(text));
-	if (chunks.size() <= 1) {
-		return applyActiveTextUnchecked(chunks.empty()
-			? TextWithEntities()
-			: std::move(chunks.front()));
-	}
-	auto first = chunks.front();
-	if (const auto result = applySplitParagraphText(
-			*descriptor,
-			std::move(chunks)); result != ApplyResult::Failed) {
-		return result;
-	}
-	return applyActiveTextUnchecked(std::move(first));
 }
 
 FieldMode State::activeFieldMode() const {
@@ -378,10 +362,6 @@ QString State::activePlaceholderText() const {
 ApplyResult State::applyActiveRawText(QString text) {
 	_lastLimitError = std::nullopt;
 	_lastPreparedMutationKind = PreparedMutationKind::None;
-	return applyActiveRawTextWithLocalLimit(std::move(text));
-}
-
-ApplyResult State::applyActiveRawTextUnchecked(QString text) {
 	const auto descriptor = textNode(_activeTextOrdinal);
 	if (!descriptor) {
 		return ApplyResult::Failed;
@@ -425,13 +405,6 @@ ApplyResult State::applyActiveRawTextUnchecked(QString text) {
 		return ApplyResult::Changed;
 	}
 	return ApplyResult::Failed;
-}
-
-ApplyResult State::applyActiveRawTextWithLocalLimit(QString text) {
-	auto chunks = SplitFieldText(MakeText(std::move(text)));
-	return applyActiveRawTextUnchecked(chunks.empty()
-		? QString()
-		: std::move(chunks.front().text));
 }
 
 } // namespace Iv::Editor

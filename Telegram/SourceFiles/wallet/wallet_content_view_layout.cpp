@@ -305,7 +305,8 @@ void Content::setupBalance() {
 		_ink.get(),
 		&_show->session(),
 		repaintBalance,
-		this);
+		this,
+		TotalBalanceNanoValue(&_show->session(), _staking));
 
 	style::PaletteChanged() | rpl::on_next([=] {
 		const auto scope = WindowPaletteScope(this);

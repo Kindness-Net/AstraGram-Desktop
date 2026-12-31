@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_report.h"
 #include "api/api_send_progress.h"
 #include "api/api_sending.h"
+#include "api/api_suggest_post.h"
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -160,6 +161,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "mainwidget.h"
 #include "media/audio/media_audio.h"
 #include "media/audio/media_audio_capture.h"
 #include "media/player/media_player_instance.h"
@@ -563,6 +565,7 @@ HistoryWidget::HistoryWidget(
 	}
 	_field->changes(
 	) | rpl::on_next([=] {
+		_aiRewrite->clearAppliedFromEditor();
 		fieldChanged();
 	}, _field->lifetime());
 	Data::AmPremiumValue(&session()) | rpl::on_next([=] {
@@ -842,6 +845,9 @@ HistoryWidget::HistoryWidget(
 		const auto history = item->history();
 		if (item->mainView() == view
 			&& (history == _history || history == _migrated)) {
+			if (view->block() && view->bubbleless()) {
+				history->delegateMixin()->invalidateAttachments(view);
+			}
 			updateHistoryGeometry();
 		}
 	}, lifetime());
@@ -1391,9 +1397,22 @@ HistoryWidget::HistoryWidget(
 	}) | rpl::on_next([=](const Api::SendAction &action) {
 		const auto lastKeyboardUsed = lastForceReplyReplied(
 			action.replyTo.messageId);
+		const auto cancelSent = [&] {
+			const auto draft = _history->localDraft({}, {});
+			const auto shown = (_replyTo || !draft) ? _replyTo : draft->reply;
+			const auto matches = (shown.messageId == action.replyTo.messageId);
+			const auto cancelledReply = (matches || lastKeyboardUsed)
+				&& cancelReply(lastKeyboardUsed);
+			const auto cancelledSuggest
+				= (action.options.suggest == suggestOptions())
+				&& cancelSuggestPost();
+			return cancelledReply || cancelledSuggest;
+		};
 		if (action.replaceMediaOf) {
 		} else if (action.options.scheduled) {
-			cancelReplyOrSuggest(lastKeyboardUsed);
+			if (!action.keepReply) {
+				cancelSent();
+			}
 			const auto &ghost = ExtrasSettings::ghost(&controller->session());
 			if (!ghost.isUseScheduledMessages()) {
 				crl::on_main(this, [=, history = action.history]
@@ -1405,8 +1424,10 @@ HistoryWidget::HistoryWidget(
 		} else {
 			fastShowAtEnd(action.history);
 			if (!_justMarkingAsRead
+				&& !action.options.skipComposerCleanup
+				&& !action.keepReply
 				&& !action.replyTo.storyId
-				&& cancelReplyOrSuggest(lastKeyboardUsed)
+				&& cancelSent()
 				&& !action.clearDraft) {
 				saveCloudDraft();
 			}

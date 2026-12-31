@@ -222,7 +222,7 @@ bool Widget::handleUndoRedoShortcutOverride(QKeyEvent *e) {
 	} else if (e == QKeySequence::Redo) {
 		redo = true;
 	}
-	if (!redo || searchBlockedByLayer()) {
+	if (!redo || isLayerShown()) {
 		return false;
 	}
 	const auto focused = QApplication::focusWidget();
@@ -315,8 +315,12 @@ bool Widget::performFieldUndoRedo(bool redo) {
 		|| _field->isRedoAvailable();
 	const auto after = _field->getTextWithTags();
 	if (after != before) {
+		_fieldEdit.pending = true;
 		clearFieldUndoRedoNoopState();
 		notifyToolbarStateChanged();
+		_autosaveEvents.fire({
+			.type = AutosaveEventType::TextIdle,
+		});
 		return true;
 	}
 	if (redo) {
@@ -360,6 +364,7 @@ void Widget::performUndoRedo(bool redo, bool allowFieldLocal) {
 		_restoringHistoryRedo = wasRestoringHistoryRedo;
 	});
 	restoreHistoryEntry(_history[_historyIndex]);
+	_fieldEdit.unrecordedCommit = false;
 	_fieldUndoAvailable = !_field->isHidden()
 		? _field->isUndoAvailable()
 		: false;
@@ -368,9 +373,7 @@ void Widget::performUndoRedo(bool redo, bool allowFieldLocal) {
 		: false;
 	clearFieldUndoRedoNoopState();
 	notifyToolbarStateChanged();
-	_autosaveEvents.fire({
-		.type = AutosaveEventType::StructuralMutation,
-	});
+	_autosaveEvents.fire({ .type = AutosaveEventType::HistoryRestore });
 }
 
 Widget::HistoryViewState Widget::captureHistoryViewState() const {
@@ -507,7 +510,8 @@ void Widget::finishMutationTransaction(
 		const HistoryEntry &before,
 		bool changed,
 		int beforeHistoryIndex,
-		uint64 beforeRetainToken) {
+		uint64 beforeRetainToken,
+		AutosaveEventType autosave) {
 	// Some transactions commit and bail out without refreshing the article.
 	if (_preparedContentStaleAfterCommit) {
 		refreshPreparedContent();
@@ -531,6 +535,7 @@ void Widget::finishMutationTransaction(
 	truncateHistoryRedo();
 	_history.push_back(after);
 	_historyIndex = int(_history.size()) - 1;
+	_fieldEdit.unrecordedCommit = false;
 	moveRetainedLeafFields(
 		beforeHistoryIndex,
 		_historyIndex,
@@ -539,9 +544,7 @@ void Widget::finishMutationTransaction(
 	if (snapshotChanged
 		&& (_state->lastPreparedMutationKind()
 			!= PreparedMutationKind::LeafOnly)) {
-		_autosaveEvents.fire({
-			.type = AutosaveEventType::StructuralMutation,
-		});
+		_autosaveEvents.fire({ .type = autosave });
 	}
 }
 
@@ -579,6 +582,7 @@ void Widget::retainActiveLeafField(
 		.leaf = leaf,
 		.mode = _fieldMode,
 		.styleKey = _activeFieldStyleKey,
+		.edit = base::take(_fieldEdit),
 	};
 	retained.field = std::move(_field);
 	retained.suggestions = _fieldSuggestions;
@@ -615,6 +619,7 @@ base::unique_qptr<Ui::InputField> Widget::reviveRetainedLeafField(
 			&& (*_retainedLeafFields[i].styleKey == styleKey)) {
 			auto result = std::move(_retainedLeafFields[i].field);
 			_fieldSuggestions = _retainedLeafFields[i].suggestions;
+			_fieldEdit = std::move(_retainedLeafFields[i].edit);
 			_retainedLeafFields.erase(_retainedLeafFields.begin() + i);
 			return result;
 		}
@@ -698,6 +703,7 @@ void Widget::moveRetainedLeafFields(
 		if ((retained.historyIndex == fromHistoryIndex)
 			&& (retained.retainToken > afterRetainToken)) {
 			retained.historyIndex = toHistoryIndex;
+			retained.edit.unrecordedCommit = false;
 		}
 	}
 }

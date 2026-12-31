@@ -57,7 +57,10 @@ void FillAccounts(not_null<ListWrap*> section) {
 		wrap->toggle(!wrap->toggled(), anim::type::normal);
 	});
 	toggle->setClickedCallback([=, &notifications] {
-		notifications.selectAccounts(nullptr, !check->checked());
+		const auto enabled = !check->checked();
+		notifications.selectAccounts([=](not_null<Main::Session*>) {
+			return enabled;
+		});
 	});
 
 	const auto list = wrap->entity();

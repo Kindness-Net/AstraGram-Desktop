@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 
 #include "extras/features/secret_chats/secret_chat_peer.h"
-#include "extras/data/sticker_set_cache.h"
 #include "extras/data/conversation_cache.h"
 #include "api/api_bot.h"
 #include "api/api_chat_participants.h"
@@ -90,11 +89,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h" // instance()->play()
 #include "mtproto/mtproto_config.h"
 #include "passport/passport_form_controller.h"
+#include "rpl/map.h"
+#include "rpl/merge.h"
 #include "spellcheck/spellcheck_highlight_syntax.h"
 #include "storage/storage_account.h"
 #include "storage/storage_encrypted_file.h"
 #include "tgw/tgw_storage.h"
-#include "ui/image/image_location_factory.h" // Images::FromPhotoSize
 #include "ui/text/format_values.h" // Ui::FormatPhone
 #include "ui/color_int_conversion.h"
 #include "wallet/wallet_session.h"
@@ -132,22 +132,9 @@ namespace {
 
 constexpr auto kNextForUpgradeGiftTimeout = 5 * crl::time(1000);
 constexpr auto kMaxServiceNotificationMessageSize = 4096;
+constexpr auto kUnloadHeavyPartsPages = 2;
 
 using ViewElement = HistoryView::Element;
-
-// s: box 100x100
-// m: box 320x320
-// x: box 800x800
-// y: box 1280x1280
-// w: box 2560x2560 // if loading this fix HistoryPhoto::updateFrom
-// a: crop 160x160
-// b: crop 320x320
-// c: crop 640x640
-// d: crop 1280x1280
-const auto InlineLevels = "i"_q;
-const auto SmallLevels = "sa"_q;
-const auto ThumbnailLevels = "mbsa"_q;
-const auto LargeLevels = "ydxcwmbsa"_q;
 
 void CheckForSwitchInlineButton(not_null<HistoryItem*> item) {
 	if (item->out() || !item->hasSwitchInlineButton()) {
@@ -175,87 +162,6 @@ void CheckForSwitchInlineButton(not_null<HistoryItem*> item) {
 			}
 		}
 	}
-}
-
-[[nodiscard]] InlineImageLocation FindInlineThumbnail(
-		const QVector<MTPPhotoSize> &sizes) {
-	const auto i = ranges::find(
-		sizes,
-		mtpc_photoStrippedSize,
-		&MTPPhotoSize::type);
-	const auto j = ranges::find(
-		sizes,
-		mtpc_photoPathSize,
-		&MTPPhotoSize::type);
-	return (i != sizes.end())
-		? InlineImageLocation{ i->c_photoStrippedSize().vbytes().v, false }
-		: (j != sizes.end())
-		? InlineImageLocation{ j->c_photoPathSize().vbytes().v, true }
-		: InlineImageLocation();
-}
-
-[[nodiscard]] InlineImageLocation FindDocumentInlineThumbnail(
-		const MTPDdocument &data) {
-	return FindInlineThumbnail(data.vthumbs().value_or_empty());
-}
-
-[[nodiscard]] MTPPhotoSize FindDocumentThumbnail(const MTPDdocument &data) {
-	const auto area = [](const MTPPhotoSize &size) {
-		static constexpr auto kInvalid = 0;
-		return size.match([](const MTPDphotoSizeEmpty &) {
-			return kInvalid;
-		}, [](const MTPDphotoStrippedSize &) {
-			return kInvalid;
-		}, [](const MTPDphotoPathSize &) {
-			return kInvalid;
-		}, [](const auto &data) {
-			return (data.vw().v * data.vh().v);
-		});
-	};
-	const auto thumbs = data.vthumbs();
-	if (!thumbs) {
-		return MTP_photoSizeEmpty(MTP_string());
-	}
-	const auto &list = thumbs->v;
-	const auto i = ranges::max_element(list, std::less<>(), area);
-	return (i != list.end() && area(*i) > 0)
-		? (*i)
-		: MTPPhotoSize(MTP_photoSizeEmpty(MTP_string()));
-}
-
-[[nodiscard]] std::optional<MTPVideoSize> FindDocumentVideoThumbnail(
-		const MTPDdocument &data) {
-	const auto area = [](const MTPVideoSize &size) {
-		return size.match([](const MTPDvideoSize &data) {
-			return (data.vw().v * data.vh().v);
-		}, [](const MTPDvideoSizeEmojiMarkup &) {
-			return 0;
-		}, [](const MTPDvideoSizeStickerMarkup &) {
-			return 0;
-		});
-	};
-	const auto thumbs = data.vvideo_thumbs();
-	if (!thumbs) {
-		return std::nullopt;
-	}
-	const auto &list = thumbs->v;
-	const auto i = ranges::max_element(list, std::less<>(), area);
-	return (i != list.end() && area(*i) > 0)
-		? std::make_optional(*i)
-		: std::nullopt;
-}
-
-[[nodiscard]] QByteArray FindPhotoInlineThumbnail(const MTPDphoto &data) {
-	const auto thumbnail = FindInlineThumbnail(data.vsizes().v);
-	return !thumbnail.isPath ? thumbnail.bytes : QByteArray();
-}
-
-[[nodiscard]] int VideoStartTime(const MTPDvideoSize &data) {
-	return int(
-		std::clamp(
-			std::floor(data.vvideo_start_ts().value_or_empty() * 1000),
-			0.,
-			double(std::numeric_limits<int>::max())));
 }
 
 template <typename Callback>
@@ -340,6 +246,27 @@ void EnumerateStaticMediaPhotos(
 	}
 }
 
+[[nodiscard]] Dialogs::UnreadState VisibleBadgeState(
+		not_null<const Session*> session,
+		Dialogs::Key ignore = {}) {
+	auto result = session->chatsList()->visibleUnreadState();
+	if (ignore) {
+		const auto entry = ignore.entry();
+		if (entry->inChatList()
+			&& !entry->pendingRemoval()
+			&& !entry->pendingClear()) {
+			auto state = entry->chatListUnreadState();
+			if (entry->folder()) {
+				state.messagesMuted = state.messages;
+				state.chatsMuted = state.chats;
+				state.marksMuted = state.marks;
+			}
+			result -= state;
+		}
+	}
+	return result;
+}
+
 } // namespace
 
 Session::Session(not_null<Main::Session*> session)
@@ -410,8 +337,9 @@ Session::Session(not_null<Main::Session*> session)
 		for (const auto &[item, views] : _views) {
 			for (const auto &view : views) {
 				if (view->displayFrom() == update.peer
-					&& view->displayFromName()
-					&& view->hasBubble()) {
+					&& (view->hasPlainNameLine()
+						|| (view->displayFromName()
+							&& view->hasBubble()))) {
 					view->setPendingResize();
 					affected.push_back(base::make_weak(view.get()));
 				}
@@ -467,6 +395,28 @@ Session::Session(not_null<Main::Session*> session)
 	}, _lifetime);
 
 	subscribeForTopicRepliesLists();
+
+	const auto &extrasSettings = ExtrasSettings::getInstance();
+	rpl::merge(
+		extrasSettings.replaceBottomInfoWithIconsChanges() | rpl::to_empty,
+		extrasSettings.deletedMarkChanges() | rpl::to_empty,
+		extrasSettings.editedMarkChanges() | rpl::to_empty
+	) | rpl::on_next([=] {
+		auto affected = std::vector<base::weak_ptr<ViewElement>>();
+		for (const auto &[item, views] : _views) {
+			for (const auto &view : views) {
+				if (item->isDeleted() || view->displayedEditDate()) {
+					affected.push_back(base::make_weak(view.get()));
+				}
+			}
+		}
+		// 尺寸通知可同步移除视图，刷新前先保存弱引用快照。
+		for (const auto &weak : affected) {
+			if (const auto view = weak.get()) {
+				view->itemDataChanged();
+			}
+		}
+	}, _lifetime);
 
 	crl::on_main(_session, [=] {
 		AmPremiumValue(
@@ -629,6 +579,7 @@ void Session::clear() {
 	cSetRecentStickers(RecentStickerPack());
 	HistoryView::Element::ClearGlobal();
 	_contactsNoChatsList.clear();
+	_pendingContactRemovals.clear();
 	_contactsList.clear();
 	for (const auto &[id, folder] : _folders) {
 		folder->clearChatsList();
@@ -909,10 +860,6 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 			const auto phone = minimal
 				? result->phone()
 				: qs(data.vphone().value_or_empty());
-			const auto uname = minimal
-				? result->editableUsername()
-				: TextUtilities::SingleLine(
-					qs(data.vusername().value_or_empty()));
 
 			const auto phoneChanged = (result->phone() != phone);
 			if (phoneChanged) {
@@ -949,17 +896,9 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 					: QString())
 				: result->nameOrPhone;
 
-			result->setName(fname, lname, pname, uname);
-			if (!minimal || result->applyMinPhoto()) {
-				if (const auto photo = data.vphoto()) {
-					result->setPhoto(*photo);
-				} else {
-					result->setPhoto(MTP_userProfilePhotoEmpty());
-				}
-			}
-			status = data.vstatus();
 			if (!minimal) {
-				const auto newUsername = uname;
+				const auto newUsername = TextUtilities::SingleLine(
+					qs(data.vusername().value_or_empty()));
 				if (data.vusernames()) {
 					result->setUsernames(
 						Api::Usernames::FromTL(*data.vusernames()));
@@ -969,6 +908,15 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 					result->setUsernames({});
 				}
 			}
+			result->setName(fname, lname, pname, result->editableUsername());
+			if (!minimal || result->applyMinPhoto()) {
+				if (const auto photo = data.vphoto()) {
+					result->setPhoto(*photo);
+				} else {
+					result->setPhoto(MTP_userProfilePhotoEmpty());
+				}
+			}
+			status = data.vstatus();
 		}
 		if (const auto &status = data.vemoji_status()) {
 			result->setEmojiStatus(*status);
@@ -1146,6 +1094,9 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
 		channel->updateLevelHint(data.vlevel().value_or_empty());
 		channel->updateSubscriptionUntilDate(
 			data.vsubscription_until_date().value_or_empty());
+		if (const auto pinned = data.vpinned_msg_id()) {
+			channel->updatePinnedMsgIdHint(pinned->v);
+		}
 		if (const auto count = data.vparticipants_count()) {
 			channel->setMembersCount(count->v);
 		}
@@ -1177,10 +1128,8 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
 		}
 
 		{
-			const auto newUsername = qs(data.vusername().value_or_empty());
-			channel->setName(
-				qs(data.vtitle()),
-				TextUtilities::SingleLine(newUsername));
+			const auto newUsername = TextUtilities::SingleLine(
+				qs(data.vusername().value_or_empty()));
 			if (data.vusernames()) {
 				channel->setUsernames(
 					Api::Usernames::FromTL(*data.vusernames()));
@@ -1189,6 +1138,7 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
 			} else {
 				channel->setUsernames({});
 			}
+			channel->setName(qs(data.vtitle()), channel->editableUsername());
 		}
 		const auto hasUsername = !channel->username().isEmpty();
 		const auto inNews = !minimal
@@ -1290,6 +1240,11 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
 						: Flag()))
 				: Flag::StarsPerMessageKnown);
 		channel->setFlags((channel->flags() & ~flagsMask) | flagsSet);
+		if (!minimal
+			&& hasStarsPerMessage
+			&& (channel->hasAdminRights() || channel->amCreator())) {
+			session().local().clearPeerTrustedPayForMessage(channel->id);
+		}
 		channel->setBotVerifyDetailsIcon(
 			data.vbot_verification_icon().value_or_empty());
 		if (!minimal && storiesState) {
@@ -1830,6 +1785,7 @@ void Session::deleteConversationLocally(not_null<PeerData*> peer) {
 		history->clear(peer->isChannel()
 			? History::ClearType::Unload
 			: History::ClearType::DeleteChat);
+		history->setPendingRemoval(false);
 	} else {
 		markLeft();
 	}
@@ -2786,18 +2742,32 @@ void Session::unloadHeavyViewParts(
 }
 
 void Session::unloadHeavyViewParts(
-		not_null<HistoryView::ElementDelegate*> delegate,
-		int from,
-		int till) {
+		HistoryView::ElementDelegate *delegate,
+		HistoryView::ElementDelegate *textLayoutsDelegate,
+		int visibleTop,
+		int visibleBottom) {
 	if (_heavyViewParts.empty()) {
 		return;
 	}
+	const auto height = visibleBottom - visibleTop;
+	const auto from = visibleTop - kUnloadHeavyPartsPages * height;
+	const auto till = visibleBottom + kUnloadHeavyPartsPages * height;
 	auto remove = std::vector<not_null<ViewElement*>>();
+	auto removeTextLayouts = std::vector<not_null<ViewElement*>>();
 	for (const auto &view : _heavyViewParts) {
-		if (view->delegate() == delegate
-			&& !delegate->elementIntersectsRange(view, from, till)) {
-			remove.push_back(view);
+		const auto viewDelegate = view->delegate().get();
+		if (viewDelegate == delegate) {
+			if (!viewDelegate->elementIntersectsRange(view, from, till)) {
+				remove.push_back(view);
+			}
+		} else if (viewDelegate == textLayoutsDelegate
+			&& view->hasTextLayout()
+			&& !viewDelegate->elementIntersectsRange(view, from, till)) {
+			removeTextLayouts.push_back(view);
 		}
+	}
+	for (const auto &view : removeTextLayouts) {
+		view->unloadTextLayout();
 	}
 	for (const auto &view : remove) {
 		view->unloadHeavyPart();
@@ -3732,6 +3702,9 @@ void Session::unregisterDependentMessage(
 
 void Session::registerMessageRandomId(uint64 randomId, FullMsgId itemId) {
 	_messageByRandomId.emplace(randomId, itemId);
+	if (const auto batch = _histories->collectingPaidSend(itemId.peer)) {
+		batch->track(randomId, itemId);
+	}
 }
 
 void Session::unregisterMessageRandomId(uint64 randomId) {
@@ -3816,11 +3789,11 @@ HistoryItem *Session::addNewMessage(
 }
 
 int Session::unreadBadge() const {
-	return computeUnreadBadge(_chatsList.unreadState());
+	return computeUnreadBadge(VisibleBadgeState(this));
 }
 
 int Session::unreadWithMentionsBadge() const {
-	auto state = _chatsList.unreadState();
+	auto state = VisibleBadgeState(this);
 	if (state.mentions) {
 		state.messages -= state.mentions;
 	}
@@ -3828,29 +3801,23 @@ int Session::unreadWithMentionsBadge() const {
 }
 
 bool Session::unreadBadgeMuted() const {
-	return computeUnreadBadgeMuted(_chatsList.unreadState());
+	return computeUnreadBadgeMuted(VisibleBadgeState(this));
 }
 
 bool Session::unreadWithMentionsBadgeMuted() const {
-	const auto state = _chatsList.unreadState();
+	const auto state = VisibleBadgeState(this);
 	return !state.mentions && computeUnreadBadgeMuted(state);
 }
 
 int Session::unreadBadgeIgnoreOne(Dialogs::Key key) const {
-	const auto remove = (key && key.entry()->inChatList())
-		? key.entry()->chatListUnreadState()
-		: Dialogs::UnreadState();
-	return computeUnreadBadge(_chatsList.unreadState() - remove);
+	return computeUnreadBadge(VisibleBadgeState(this, key));
 }
 
 bool Session::unreadBadgeMutedIgnoreOne(Dialogs::Key key) const {
 	if (!Core::App().settings().includeMutedCounter()) {
 		return false;
 	}
-	const auto remove = (key && key.entry()->inChatList())
-		? key.entry()->chatListUnreadState()
-		: Dialogs::UnreadState();
-	return computeUnreadBadgeMuted(_chatsList.unreadState() - remove);
+	return computeUnreadBadgeMuted(VisibleBadgeState(this, key));
 }
 
 rpl::producer<> Session::unreadBadgeChanges() const {
@@ -3896,562 +3863,6 @@ bool Session::computeUnreadBadgeMuted(
 		&& (Core::App().settings().countUnreadMessages()
 			? (state.messagesMuted >= state.messages)
 			: (state.chatsMuted >= state.chats));
-}
-
-not_null<PhotoData*> Session::photo(PhotoId id) {
-	auto i = _photos.find(id);
-	if (i == _photos.end()) {
-		i = _photos.emplace(
-			id,
-			std::make_unique<PhotoData>(this, id)).first;
-	}
-	return i->second.get();
-}
-
-not_null<PhotoData*> Session::processPhoto(const MTPPhoto &data) {
-	return data.match([&](const MTPDphoto &data) {
-		return processPhoto(data);
-	}, [&](const MTPDphotoEmpty &data) {
-		return photo(data.vid().v);
-	});
-}
-
-not_null<PhotoData*> Session::processPhoto(const MTPDphoto &data) {
-	const auto result = photo(data.vid().v);
-	photoApplyFields(result, data);
-	return result;
-}
-
-not_null<PhotoData*> Session::processPhoto(
-		const MTPPhoto &data,
-		const PreparedPhotoThumbs &thumbs) {
-	Expects(!thumbs.empty());
-
-	const auto find = [&](const QByteArray &levels) {
-		const auto kInvalidIndex = int(levels.size());
-		const auto level = [&](const auto &pair) {
-			const auto letter = pair.first;
-			const auto index = levels.indexOf(letter);
-			return (index >= 0) ? index : kInvalidIndex;
-		};
-		const auto result = ranges::max_element(
-			thumbs,
-			std::greater<>(),
-			level);
-		return (level(*result) == kInvalidIndex) ? thumbs.end() : result;
-	};
-	const auto image = [&](const QByteArray &levels) {
-		const auto i = find(levels);
-		return (i == thumbs.end())
-			? ImageWithLocation()
-			: Images::FromImageInMemory(
-				i->second.image,
-				"JPG",
-				i->second.bytes);
-	};
-	const auto small = image(SmallLevels);
-	const auto thumbnail = image(ThumbnailLevels);
-	const auto large = image(LargeLevels);
-	return data.match([&](const MTPDphoto &data) {
-		return photo(
-			data.vid().v,
-			data.vaccess_hash().v,
-			data.vfile_reference().v,
-			data.vdate().v,
-			data.vdc_id().v,
-			data.is_has_stickers(),
-			QByteArray(),
-			small,
-			thumbnail,
-			large,
-			ImageWithLocation{},
-			ImageWithLocation{},
-			crl::time(0));
-	}, [&](const MTPDphotoEmpty &data) {
-		return photo(data.vid().v);
-	});
-}
-
-not_null<PhotoData*> Session::photo(
-		PhotoId id,
-		const uint64 &access,
-		const QByteArray &fileReference,
-		TimeId date,
-		int32 dc,
-		bool hasStickers,
-		const QByteArray &inlineThumbnailBytes,
-		const ImageWithLocation &small,
-		const ImageWithLocation &thumbnail,
-		const ImageWithLocation &large,
-		const ImageWithLocation &videoSmall,
-		const ImageWithLocation &videoLarge,
-		crl::time videoStartTime) {
-	const auto result = photo(id);
-	photoApplyFields(
-		result,
-		access,
-		fileReference,
-		date,
-		dc,
-		hasStickers,
-		inlineThumbnailBytes,
-		small,
-		thumbnail,
-		large,
-		videoSmall,
-		videoLarge,
-		videoStartTime);
-	return result;
-}
-
-void Session::photoConvert(
-		not_null<PhotoData*> original,
-		const MTPPhoto &data) {
-	const auto id = data.match([](const auto &data) {
-		return data.vid().v;
-	});
-	const auto idChanged = (original->id != id);
-	if (idChanged) {
-		auto i = _photos.find(id);
-		if (i == _photos.end()) {
-			const auto j = _photos.find(original->id);
-			Assert(j != _photos.end());
-			auto owned = std::move(j->second);
-			_photos.erase(j);
-			i = _photos.emplace(id, std::move(owned)).first;
-		}
-
-		original->id = id;
-		original->uploadingData = nullptr;
-
-		if (i->second.get() != original) {
-			photoApplyFields(i->second.get(), data);
-		}
-	}
-	photoApplyFields(original, data);
-}
-
-PhotoData *Session::photoFromWeb(
-		const MTPWebDocument &data,
-		const ImageLocation &thumbnailLocation) {
-	const auto large = Images::FromWebDocument(data);
-	if (!large.valid()) {
-		return nullptr;
-	}
-	return photo(
-		base::RandomValue<PhotoId>(),
-		uint64(0),
-		QByteArray(),
-		base::unixtime::now(),
-		0,
-		false,
-		QByteArray(),
-		ImageWithLocation{},
-		ImageWithLocation{ .location = thumbnailLocation },
-		ImageWithLocation{ .location = large },
-		ImageWithLocation{},
-		ImageWithLocation{},
-		crl::time(0));
-}
-
-void Session::photoApplyFields(
-		not_null<PhotoData*> photo,
-		const MTPPhoto &data) {
-	if (data.type() == mtpc_photo) {
-		photoApplyFields(photo, data.c_photo());
-	}
-}
-
-void Session::photoApplyFields(
-		not_null<PhotoData*> photo,
-		const MTPDphoto &data) {
-	const auto &sizes = data.vsizes().v;
-	const auto progressive = [&] {
-		const auto area = [&](const MTPPhotoSize &size) {
-			return size.match([](const MTPDphotoSizeProgressive &data) {
-				return data.vw().v * data.vh().v;
-			}, [](const auto &) {
-				return 0;
-			});
-		};
-		const auto found = ranges::max_element(sizes, std::less<>(), area);
-		return (found == sizes.end()
-			|| found->type() != mtpc_photoSizeProgressive)
-			? sizes.end()
-			: found;
-	}();
-	const auto find = [&](const QByteArray &levels) {
-		const auto kInvalidIndex = int(levels.size());
-		const auto level = [&](const MTPPhotoSize &size) {
-			const auto letter = size.match([](const MTPDphotoSizeEmpty &) {
-				return char(0);
-			}, [](const auto &size) {
-				return size.vtype().v.isEmpty() ? char(0) : size.vtype().v[0];
-			});
-			const auto index = levels.indexOf(letter);
-			return (index >= 0) ? index : kInvalidIndex;
-		};
-		const auto result = ranges::max_element(
-			sizes,
-			std::greater<>(),
-			level);
-		return (result == sizes.end() || level(*result) == kInvalidIndex)
-			? sizes.end()
-			: result;
-	};
-	const auto image = [&](const QByteArray &levels) {
-		const auto i = find(levels);
-		return (i == sizes.end())
-			? ImageWithLocation()
-			: Images::FromPhotoSize(_session, data, *i);
-	};
-	const auto findVideoSize = [&](PhotoSize size)
-	-> std::optional<MTPVideoSize> {
-		const auto sizes = data.vvideo_sizes();
-		if (!sizes) {
-			return std::nullopt;
-		}
-		const auto area = [](const MTPVideoSize &size) {
-			return size.match([](const MTPDvideoSize &data) {
-				return (data.vsize().v > 0)
-					? (data.vw().v * data.vh().v)
-					: 0;
-			}, [](const MTPDvideoSizeEmojiMarkup &) {
-				return 0;
-			}, [](const MTPDvideoSizeStickerMarkup &) {
-				return 0;
-			});
-		};
-		const auto type = [](const MTPVideoSize &size) {
-			return size.match([](const MTPDvideoSize &data) {
-				return data.vtype().v.isEmpty()
-					? char(0)
-					: data.vtype().v.front();
-			}, [](const auto &) {
-				return char(0);
-			});
-		};
-		const auto result = (size == PhotoSize::Small)
-			? ranges::find(sizes->v, 'p', type)
-			: ranges::max_element(sizes->v, std::less<>(), area);
-		if (result == sizes->v.end() || area(*result) <= 0) {
-			return std::nullopt;
-		}
-		return std::make_optional(*result);
-	};
-	const auto useProgressive = (progressive != sizes.end());
-	const auto large = useProgressive
-		? Images::FromPhotoSize(_session, data, *progressive)
-		: image(LargeLevels);
-	if (large.location.valid()) {
-		const auto videoSmall = findVideoSize(PhotoSize::Small);
-		const auto videoLarge = findVideoSize(PhotoSize::Large);
-		photoApplyFields(
-			photo,
-			data.vaccess_hash().v,
-			data.vfile_reference().v,
-			data.vdate().v,
-			data.vdc_id().v,
-			data.is_has_stickers(),
-			FindPhotoInlineThumbnail(data),
-			(useProgressive
-				? ImageWithLocation()
-				: image(SmallLevels)),
-			(useProgressive
-				? Images::FromProgressiveSize(_session, *progressive, 1)
-				: image(ThumbnailLevels)),
-			large,
-			(videoSmall
-				? Images::FromVideoSize(_session, data, *videoSmall)
-				: ImageWithLocation()),
-			(videoLarge
-				? Images::FromVideoSize(_session, data, *videoLarge)
-				: ImageWithLocation()),
-			(videoLarge
-				? videoLarge->match([](const MTPDvideoSize &data) {
-					return VideoStartTime(data);
-				}, [](const MTPDvideoSizeEmojiMarkup &) { return 0;
-				}, [](const MTPDvideoSizeStickerMarkup &) { return 0; })
-				: 0));
-	}
-}
-
-void Session::photoApplyFields(
-		not_null<PhotoData*> photo,
-		const uint64 &access,
-		const QByteArray &fileReference,
-		TimeId date,
-		int32 dc,
-		bool hasStickers,
-		const QByteArray &inlineThumbnailBytes,
-		const ImageWithLocation &small,
-		const ImageWithLocation &thumbnail,
-		const ImageWithLocation &large,
-		const ImageWithLocation &videoSmall,
-		const ImageWithLocation &videoLarge,
-		crl::time videoStartTime) {
-	if (!date) {
-		return;
-	}
-	photo->setRemoteLocation(dc, access, fileReference);
-	photo->setFields(date, hasStickers);
-	photo->updateImages(
-		inlineThumbnailBytes,
-		small,
-		thumbnail,
-		large,
-		videoSmall,
-		videoLarge,
-		videoStartTime);
-}
-
-not_null<DocumentData*> Session::document(DocumentId id) {
-	auto i = _documents.find(id);
-	if (i == _documents.cend()) {
-		i = _documents.emplace(
-			id,
-			std::make_unique<DocumentData>(this, id)).first;
-	}
-	return i->second.get();
-}
-
-not_null<DocumentData*> Session::processDocument(
-		const MTPDocument &data,
-		const MTPVector<MTPDocument> *qualities) {
-	return data.match([&](const MTPDdocument &data) {
-		return processDocument(data, qualities);
-	}, [&](const MTPDdocumentEmpty &data) {
-		return document(data.vid().v);
-	});
-}
-
-not_null<DocumentData*> Session::processDocument(
-		const MTPDdocument &data,
-		const MTPVector<MTPDocument> *qualities) {
-	const auto result = document(data.vid().v);
-	documentApplyFields(result, data);
-	if (qualities) {
-		result->setVideoQualities(qualities->v);
-	}
-	return result;
-}
-
-not_null<DocumentData*> Session::processDocument(
-		const MTPdocument &data,
-		const ImageWithLocation &thumbnail) {
-	return data.match([&](const MTPDdocument &data) {
-		Extras::cacheCustomEmoji(&session(), data);
-		return document(
-			data.vid().v,
-			data.vaccess_hash().v,
-			data.vfile_reference().v,
-			data.vdate().v,
-			data.vattributes().v,
-			qs(data.vmime_type()),
-			InlineImageLocation(),
-			thumbnail,
-			ImageWithLocation(), // videoThumbnail
-			false, // isPremiumSticker
-			data.vdc_id().v,
-			data.vsize().v);
-	}, [&](const MTPDdocumentEmpty &data) {
-		return document(data.vid().v);
-	});
-}
-
-not_null<DocumentData*> Session::document(
-		DocumentId id,
-		const uint64 &access,
-		const QByteArray &fileReference,
-		TimeId date,
-		const QVector<MTPDocumentAttribute> &attributes,
-		const QString &mime,
-		const InlineImageLocation &inlineThumbnail,
-		const ImageWithLocation &thumbnail,
-		const ImageWithLocation &videoThumbnail,
-		bool isPremiumSticker,
-		int32 dc,
-		int64 size) {
-	const auto result = document(id);
-	documentApplyFields(
-		result,
-		access,
-		fileReference,
-		date,
-		attributes,
-		mime,
-		inlineThumbnail,
-		thumbnail,
-		videoThumbnail,
-		isPremiumSticker,
-		dc,
-		size);
-	return result;
-}
-
-void Session::documentConvert(
-		not_null<DocumentData*> original,
-		const MTPDocument &data) {
-	const auto id = data.match([](const auto &data) {
-		return data.vid().v;
-	});
-	const auto oldCacheKey = original->cacheKey();
-	const auto oldGoodKey = original->goodThumbnailCacheKey();
-	const auto idChanged = (original->id != id);
-	if (idChanged) {
-		auto i = _documents.find(id);
-		if (i == _documents.end()) {
-			const auto j = _documents.find(original->id);
-			Assert(j != _documents.end());
-			auto owned = std::move(j->second);
-			_documents.erase(j);
-			i = _documents.emplace(id, std::move(owned)).first;
-		}
-
-		original->id = id;
-		original->status = FileReady;
-		original->uploadingData = nullptr;
-
-		if (i->second.get() != original) {
-			documentApplyFields(i->second.get(), data);
-		}
-	}
-	documentApplyFields(original, data);
-	if (idChanged) {
-		cache().moveIfEmpty(oldCacheKey, original->cacheKey());
-		cache().moveIfEmpty(oldGoodKey, original->goodThumbnailCacheKey());
-		if (stickers().savedGifs().indexOf(original) >= 0) {
-			_session->local().writeSavedGifs();
-		}
-	}
-}
-
-DocumentData *Session::documentFromWeb(
-		const MTPWebDocument &data,
-		const ImageLocation &thumbnailLocation,
-		const ImageLocation &videoThumbnailLocation) {
-	return data.match([&](const auto &data) {
-		return documentFromWeb(
-			data,
-			thumbnailLocation,
-			videoThumbnailLocation);
-	});
-}
-
-DocumentData *Session::documentFromWeb(
-		const MTPDwebDocument &data,
-		const ImageLocation &thumbnailLocation,
-		const ImageLocation &videoThumbnailLocation) {
-	const auto result = document(
-		base::RandomValue<DocumentId>(),
-		uint64(0),
-		QByteArray(),
-		base::unixtime::now(),
-		data.vattributes().v,
-		data.vmime_type().v,
-		InlineImageLocation(),
-		ImageWithLocation{ .location = thumbnailLocation },
-		ImageWithLocation{ .location = videoThumbnailLocation },
-		false, // isPremiumSticker
-		session().mainDcId(),
-		int64(0)); // data.vsize().v
-	result->setWebLocation(WebFileLocation(
-		data.vurl().v,
-		data.vaccess_hash().v));
-	return result;
-}
-
-DocumentData *Session::documentFromWeb(
-		const MTPDwebDocumentNoProxy &data,
-		const ImageLocation &thumbnailLocation,
-		const ImageLocation &videoThumbnailLocation) {
-	const auto result = document(
-		base::RandomValue<DocumentId>(),
-		uint64(0),
-		QByteArray(),
-		base::unixtime::now(),
-		data.vattributes().v,
-		data.vmime_type().v,
-		InlineImageLocation(),
-		ImageWithLocation{ .location = thumbnailLocation },
-		ImageWithLocation{ .location = videoThumbnailLocation },
-		false, // isPremiumSticker
-		session().mainDcId(),
-		int64(0)); // data.vsize().v
-	result->setContentUrl(qs(data.vurl()));
-	return result;
-}
-
-void Session::documentApplyFields(
-		not_null<DocumentData*> document,
-		const MTPDocument &data) {
-	if (data.type() == mtpc_document) {
-		documentApplyFields(document, data.c_document());
-	}
-}
-
-void Session::documentApplyFields(
-		not_null<DocumentData*> document,
-		const MTPDdocument &data) {
-	Extras::cacheCustomEmoji(&session(), data);
-	const auto inlineThumbnail = FindDocumentInlineThumbnail(data);
-	const auto thumbnailSize = FindDocumentThumbnail(data);
-	const auto videoThumbnailSize = FindDocumentVideoThumbnail(data);
-	const auto prepared = Images::FromPhotoSize(
-		_session,
-		data,
-		thumbnailSize);
-	const auto videoThumbnail = videoThumbnailSize
-		? Images::FromVideoSize(_session, data, *videoThumbnailSize)
-		: ImageWithLocation();
-	const auto isPremiumSticker = videoThumbnailSize
-		&& (videoThumbnailSize->c_videoSize().vtype().v == "f");
-	documentApplyFields(
-		document,
-		data.vaccess_hash().v,
-		data.vfile_reference().v,
-		data.vdate().v,
-		data.vattributes().v,
-		qs(data.vmime_type()),
-		inlineThumbnail,
-		prepared,
-		videoThumbnail,
-		isPremiumSticker,
-		data.vdc_id().v,
-		data.vsize().v);
-}
-
-void Session::documentApplyFields(
-		not_null<DocumentData*> document,
-		const uint64 &access,
-		const QByteArray &fileReference,
-		TimeId date,
-		const QVector<MTPDocumentAttribute> &attributes,
-		const QString &mime,
-		const InlineImageLocation &inlineThumbnail,
-		const ImageWithLocation &thumbnail,
-		const ImageWithLocation &videoThumbnail,
-		bool isPremiumSticker,
-		int32 dc,
-		int64 size) {
-	if (!date) {
-		return;
-	}
-	document->date = date;
-	document->setMimeString(mime);
-	document->updateThumbnails(
-		inlineThumbnail,
-		thumbnail,
-		videoThumbnail,
-		isPremiumSticker);
-	document->size = size;
-	document->setattributes(attributes);
-
-	// Uses 'type' that is computed from attributes.
-	document->recountIsImage();
-	if (dc != 0 && access != 0) {
-		document->setRemoteLocation(dc, access, fileReference);
-	}
 }
 
 not_null<WebPageData*> Session::webpage(WebPageId id) {
@@ -5833,6 +5244,28 @@ not_null<const Dialogs::MainList*> Session::chatsList(
 	return folder ? folder->chatsList() : &_chatsList;
 }
 
+bool Session::contactRemovalPending(not_null<UserData*> user) const {
+	return _pendingContactRemovals.contains(user);
+}
+
+void Session::setContactRemovalPending(
+		const std::vector<not_null<UserData*>> &users,
+		bool pending) {
+	for (const auto &user : users) {
+		if (pending) {
+			_pendingContactRemovals.emplace(user);
+		} else {
+			_pendingContactRemovals.remove(user);
+		}
+	}
+	_contactRemovalChanges.fire_copy(users);
+}
+
+auto Session::contactRemovalChanges() const
+-> rpl::producer<std::vector<not_null<UserData*>>> {
+	return _contactRemovalChanges.events();
+}
+
 not_null<Dialogs::IndexedList*> Session::contactsList() {
 	return &_contactsList;
 }
@@ -5911,9 +5344,9 @@ void Session::refreshChatListEntry(Dialogs::Key key) {
 void Session::refreshChatListUnreadOnTop() {
 	auto entries = std::vector<not_null<Dialogs::Entry*>>();
 	const auto collect = [&](not_null<Dialogs::MainList*> list) {
-		for (const auto &row : list->indexed()->all()) {
+		list->indexed()->all().forEachRow([&](not_null<Dialogs::Row*> row) {
 			entries.push_back(row->entry());
-		}
+		});
 	};
 	collect(&_chatsList);
 	if (const auto folder = folderLoaded(Data::Folder::kId)) {
@@ -6066,6 +5499,7 @@ void Session::insertCheckedServiceNotification(
 				MTPMessageReplyHeader(),
 				MTP_int(date),
 				MTP_string(sending.text),
+				MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 				media,
 				MTPReplyMarkup(),
 				Api::EntitiesToMTP(&session(), sending.entities),

@@ -249,6 +249,9 @@ void HistoryWidget::showHistory(
 	if (startBot || _showAndMaybeSendStart) {
 		showAtMsgId = ShowAtTheEndMsgId;
 	}
+	const auto takeStartRequest = [&] {
+		return startBot || (!_history->isEmpty() && clearMaybeSendStart());
+	};
 
 	_highlighter.clear();
 	_topToast.hide(anim::type::instant);
@@ -347,13 +350,18 @@ void HistoryWidget::showHistory(
 
 			if (const auto user = _peer->asUser()) {
 				if (const auto &info = user->botInfo) {
-					if (startBot || clearMaybeSendStart()) {
+					if (takeStartRequest()) {
 						if (startBot && wasState.key) {
 							info->setInlineReturnTo(wasState);
 						}
-						sendBotStartCommand();
-						_history->clearLocalDraft(MsgId(), PeerId());
-						applyDraft();
+						sendBotStartCommand(startBot);
+						if (startBot
+							&& (_inlineBot == user)
+							&& (params.way
+								== Window::SectionShow::Way::ClearStack)) {
+							_history->clearLocalDraft(MsgId(), PeerId());
+							applyDraft();
+						}
 						_send->finishAnimating();
 					}
 				}
@@ -373,6 +381,11 @@ void HistoryWidget::showHistory(
 		session().sendProgressManager().cancelTyping(_history);
 	}
 
+	// 重新挂载包含顶部栏重建和草稿重排，整个阶段都要保持阅读锚点。
+	const auto preserveScrollTop = std::exchange(_preserveScrollTop, true);
+	const auto restoreScrollTop = gsl::finally([&] {
+		_preserveScrollTop = preserveScrollTop;
+	});
 	_cornerButtons.clearReplyReturns();
 	if (_history) {
 		_aiRewrite->cancel();
@@ -404,6 +417,7 @@ void HistoryWidget::showHistory(
 		_peer = nullptr;
 		_suggestOptions = nullptr;
 		_sendPayment.clear();
+		invalidate_weak_ptrs(&_textSendGuard);
 		_topicsRequested.clear();
 		_canSendMessages = false;
 		_canSendTexts = false;
@@ -626,12 +640,11 @@ void HistoryWidget::showHistory(
 
 		if (const auto user = _peer->asUser()) {
 			if (const auto &info = user->botInfo) {
-				if (startBot
-					|| (!_history->isEmpty() && clearMaybeSendStart())) {
+				if (takeStartRequest()) {
 					if (startBot && wasState.key) {
 						info->setInlineReturnTo(wasState);
 					}
-					sendBotStartCommand();
+					sendBotStartCommand(startBot);
 				}
 			} else {
 				Info::Profile::BirthdayValue(
@@ -734,6 +747,7 @@ void HistoryWidget::setHistory(History *history) {
 		untrackThreadFieldVisibility();
 		unregisterDraftSources();
 		_draftHeldByRecording = false;
+		_draftHeldWithoutField = false;
 		clearAllLoadRequests();
 		clearSupportPreloadRequest();
 		_historySponsoredPreloading.destroy();
@@ -802,7 +816,7 @@ void HistoryWidget::injectSponsoredMessages() const {
 
 void HistoryWidget::refreshAttachBotsMenu() {
 	const auto previous = std::move(_attachBotsMenu);
-	if (!_history) {
+	if (!_history || _editMsgId) {
 		return;
 	}
 
@@ -893,6 +907,7 @@ void HistoryWidget::registerDraftSource() {
 	auto draftSource = Storage::MessageDraftSource{
 		.draft = draft,
 		.cursor = [=] { return MessageCursor(_field); },
+		.owner = this,
 	};
 	session().local().registerDraftSource(
 		_history,
@@ -933,7 +948,11 @@ void HistoryWidget::trackThreadFieldVisibility() {
 
 void HistoryWidget::setEditMsgId(MsgId msgId) {
 	unregisterDraftSources();
+	const auto wasEditing = bool(_editMsgId);
 	_editMsgId = msgId;
+	if (wasEditing != bool(msgId)) {
+		refreshAttachBotsMenu();
+	}
 	refreshAttachBotsMenu();
 	if (!msgId) {
 		_mediaEditManager.cancel();
@@ -1261,12 +1280,12 @@ bool HistoryWidget::contentOverlapped(const QRect &globalRect) {
 		|| (_inlineResults && _inlineResults->overlaps(globalRect));
 }
 
-bool HistoryWidget::canWriteMessage() const {
+bool HistoryWidget::canWriteMessage(bool ignoreSearch) const {
 	return _history
 		&& _canSendMessages
 		&& !isBlocked()
 		&& !isJoinChannel()
 		&& !isMuteUnmute()
 		&& !isBotStart()
-		&& !isSearching();
+		&& (ignoreSearch || !isSearching());
 }

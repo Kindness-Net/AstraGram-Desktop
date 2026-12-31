@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/qt/qt_common_adapters.h"
 #include "base/event_filter.h"
+#include "base/qt_signal_producer.h"
 #include "base/qthelp_url.h"
 #include "base/random.h"
 #include "base/weak_qptr.h"
@@ -55,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
+#include "ui/controls/undo_shortcut.h"
 #include "ui/image/image.h"
 #include "ui/image/image_location.h"
 #include "ui/layers/generic_box.h"
@@ -94,6 +96,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QTextLayout>
 #include <QtGui/QTextCursor>
 #include <QtGui/QTextDocument>
+#include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
@@ -107,6 +110,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Iv::Editor {
 using namespace WidgetDetails;
+namespace {
+
+class ApplicationEventFilter final : public QObject {
+public:
+	using Callback = Fn<base::EventFilterResult(
+		not_null<QObject*> object,
+		not_null<QEvent*> e)>;
+
+	ApplicationEventFilter(not_null<QObject*> parent, Callback callback);
+
+private:
+	bool eventFilter(QObject *object, QEvent *e) override;
+
+	Callback _callback;
+
+};
+
+ApplicationEventFilter::ApplicationEventFilter(
+	not_null<QObject*> parent,
+	Callback callback)
+: QObject(parent)
+, _callback(std::move(callback)) {
+	qApp->installEventFilter(this);
+}
+
+bool ApplicationEventFilter::eventFilter(QObject *object, QEvent *e) {
+	return (_callback(object, e) == base::EventFilterResult::Cancel);
+}
+
+} // namespace
 
 Widget::Widget(
 	QWidget *parent,
@@ -137,6 +170,7 @@ Widget::Widget(
 , _article(std::make_shared<Markdown::MarkdownArticle>(*_articleStyle))
 , _theme(Markdown::CreateStandaloneChatTheme())
 , _style(std::make_unique<Ui::ChatStyle>(style::main_palette::get())) {
+	Ui::ReserveUndoShortcut(this);
 	_style->apply(_theme.get());
 	_highlightColors = Markdown::HighlightColors(_style.get());
 
@@ -222,7 +256,19 @@ Widget::Widget(
 	_history.push_back(captureHistoryEntry());
 	_historyIndex = 0;
 
-	base::install_event_filter(this, qApp, [=](not_null<QEvent*> e) {
+	Ui::CreateChild<ApplicationEventFilter>(this, [=](
+			not_null<QObject*> object,
+			not_null<QEvent*> e) {
+		// 其他窗口的按键可能先于焦点变更到达。
+		if (e->type() == QEvent::KeyPress && keyboardGrabber() == this) {
+			const auto target = qobject_cast<QWindow*>(object.get());
+			if (target
+				&& target->isTopLevel()
+				&& (target->type() != Qt::Popup)
+				&& (target != window()->windowHandle())) {
+				releaseKeyboard();
+			}
+		}
 		if (e->type() != QEvent::ShortcutOverride) {
 			return base::EventFilterResult::Continue;
 		}
@@ -235,7 +281,7 @@ Widget::Widget(
 			return base::EventFilterResult::Continue;
 		} else if ((event->modifiers() & Qt::ControlModifier)
 			&& (event->key() == Qt::Key_F)
-			&& !searchBlockedByLayer()) {
+			&& !isLayerShown()) {
 			event->accept();
 			toggleSearch();
 			return base::EventFilterResult::Cancel;
@@ -246,12 +292,27 @@ Widget::Widget(
 		}
 		return base::EventFilterResult::Continue;
 	});
+
+	base::qt_signal_producer(
+		qApp,
+		&QGuiApplication::focusWindowChanged
+	) | rpl::on_next([=] {
+		updateKeyboardGrab();
+	}, lifetime());
+
+	if (const auto editorWindow = dynamic_cast<Window*>(window())) {
+		editorWindow->layerShownValue() | rpl::on_next([=](bool shown) {
+			_layerStackActive = shown;
+			if (!shown && hasKeyboardBlockSelection()) {
+				setFocus();
+			}
+			updateKeyboardGrab();
+		}, lifetime());
+	}
 }
 
 Widget::~Widget() {
-	if (_keyboardStructuralSelectionActive) {
-		releaseKeyboard();
-	}
+	releaseKeyboard();
 	if (_article) {
 		_article->setTextRepaintCallbacks(nullptr, nullptr);
 		_article->setMediaBlockHost(nullptr);
@@ -319,11 +380,15 @@ bool Widget::replayImeIntoField(QInputMethodEvent *e) {
 }
 
 ApplyResult Widget::commitInlineField() {
-	const auto result = applyFieldTextToState();
+	const auto result = applyFieldTextToState(*_state);
 	if (result == ApplyResult::Changed) {
 		_preparedContentStaleAfterCommit = true;
+		_fieldEdit.unrecordedCommit |= _fieldEdit.pending;
 	}
 	if (result != ApplyResult::Failed) {
+		if (inlineFieldHasPendingEdit()) {
+			_fieldEdit.pending = false;
+		}
 		return result;
 	}
 	revertInlineFieldToState();
@@ -333,8 +398,13 @@ ApplyResult Widget::commitInlineField() {
 
 ApplyResult Widget::commitInlineFieldForClose() {
 	const auto result = recordMutationTransaction([&] {
-		return applyFieldTextToState();
-	});
+		const auto applied = applyFieldTextToState(*_state);
+		if (inlineFieldHasPendingEdit() && (applied != ApplyResult::Failed)) {
+			_fieldEdit.pending = false;
+			_fieldEdit.unrecordedCommit |= (applied == ApplyResult::Changed);
+		}
+		return applied;
+	}, AutosaveEventType::FieldCommit);
 	if (result == ApplyResult::Failed) {
 		showLastLimitToast();
 	} else if (result == ApplyResult::Changed) {
@@ -358,7 +428,7 @@ void Widget::hideInlineFieldAndRefresh() {
 		hideInlineField();
 		clearInlineFieldEditSession();
 		return committed;
-	});
+	}, AutosaveEventType::FieldCommit);
 	refreshAfterInlineFieldCommit(committed);
 }
 
@@ -382,7 +452,7 @@ bool Widget::commitAndActivateTextOrdinal(
 				clearInlineFieldEditSession();
 			}
 			return committed;
-		});
+		}, AutosaveEventType::FieldCommit);
 		if (committed == ApplyResult::Failed) {
 			endArticleRelayoutDeferral();
 			return false;

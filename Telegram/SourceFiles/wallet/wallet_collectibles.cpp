@@ -54,6 +54,11 @@ QImage CollectibleActionButton::prepareRippleMask() const {
 		st::walletCollectibleActionRadius);
 }
 
+[[nodiscard]] bool IsUsername(const Gram::NftItem &item) {
+	return (item.kind == Gram::NftKind::TelegramUsername)
+		&& !item.key.isEmpty();
+}
+
 [[nodiscard]] QString CollectibleFragmentUrl(const Gram::NftItem &item) {
 	if (item.key.isEmpty()) {
 		return QString();
@@ -73,16 +78,10 @@ QImage CollectibleActionButton::prepareRippleMask() const {
 
 [[nodiscard]] rpl::producer<QString> CollectibleAboutText(
 		const Gram::NftItem &item) {
-	if (!item.key.isEmpty()) {
-		if (item.kind == Gram::NftKind::TelegramUsername) {
-			return tr::lng_wallet_collectible_username_about(
-				lt_username,
-				rpl::single('@' + item.key));
-		} else if (item.kind == Gram::NftKind::TelegramNumber) {
-			return tr::lng_wallet_collectible_number_about(
-				lt_number,
-				rpl::single(Ui::FormatPhone(item.key)));
-		}
+	if (!item.key.isEmpty() && item.kind == Gram::NftKind::TelegramNumber) {
+		return tr::lng_wallet_collectible_number_about(
+			lt_number,
+			rpl::single(Ui::FormatPhone(item.key)));
 	}
 	return tr::lng_wallet_collectible_nft_about();
 }
@@ -523,6 +522,15 @@ void CollectiblesGrid::visibleTopBottomUpdated(
 	}
 }
 
+void CollectiblesGrid::contextMenuEvent(QContextMenuEvent *e) {
+	if (e->reason() != QContextMenuEvent::Mouse) {
+		RpWidget::contextMenuEvent(e);
+		return;
+	}
+	const auto global = e->globalPos();
+	showSquareMenu(squareAt(mapFromGlobal(global)), global);
+}
+
 bool CollectiblesGrid::eventHook(QEvent *e) {
 	const auto touch = TouchScreenEvent(e);
 	if (touch
@@ -822,17 +830,71 @@ void CollectiblesGrid::applySquare(
 
 void CollectiblesGrid::activate(const QString &address) {
 	const auto index = indexOf(address);
-	if (index >= 0) {
-		const auto record = _records[index];
-		const auto weak = base::make_weak(this);
-		const auto extra = [=](not_null<Ui::GenericBox*> box) {
-			const auto strong = weak.get();
-			return strong
-				? strong->coverActions(box, address)
-				: std::vector<Ui::UniqueGiftCoverAction>();
-		};
-		Activate(_show, _media, record, extra);
+	if (index < 0) {
+		return;
 	}
+	const auto record = _records[index];
+	const auto username = IsUsername(record);
+	if (username && _usernameKey == record.key) {
+		return;
+	}
+	_usernameKey = QString();
+	_show->session().api().request(base::take(_usernameRequestId)).cancel();
+	_usernameTargets = nullptr;
+	if (username) {
+		showUsername(address, record.key);
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	const auto extra = [=](not_null<Ui::GenericBox*> box) {
+		const auto strong = weak.get();
+		return strong
+			? strong->coverActions(box, address)
+			: std::vector<Ui::UniqueGiftCoverAction>();
+	};
+	Activate(_show, _media, record, extra);
+}
+
+void CollectiblesGrid::showUsername(
+		const QString &address,
+		const QString &key,
+		bool link) {
+	_usernameKey = key;
+	_usernameRequestId = _show->session().api().request(
+		MTPfragment_GetCollectibleInfo(
+			MTP_inputCollectibleUsername(MTP_string(key)))
+	).done(crl::guard(this, [=](const MTPfragment_CollectibleInfo &result) {
+		_usernameRequestId = 0;
+		_usernameKey = QString();
+		const auto index = indexOf(address);
+		if (index < 0) {
+			return;
+		}
+		const auto &record = _records[index];
+		if (record.kind != Gram::NftKind::TelegramUsername
+			|| record.key != key) {
+			return;
+		} else if (link) {
+			_usernameTargets = base::make_unique_q<QObject>();
+			ShowCollectibleUsernameTargets(
+				_usernameTargets.get(),
+				_show,
+				record,
+				result);
+			return;
+		}
+		_show->showBox(Box(
+			CollectibleUsernameBox,
+			_show,
+			_media,
+			record,
+			CollectibleFragmentUrl(record),
+			result));
+	})).fail(crl::guard(this, [=](const MTP::Error &error) {
+		_usernameRequestId = 0;
+		_usernameKey = QString();
+		MTP::ShowErrorFallback(_show, error);
+	})).handleAllErrors().send();
 }
 
 std::optional<CoverCardState> CollectiblesGrid::coverState(
@@ -1001,16 +1063,40 @@ void CollectiblesGrid::closeCoverThen(
 	base::call_delayed(st::boxDuration, weak, std::move(action));
 }
 
-void CollectiblesGrid::showCardMenu(const QString &address, QPoint point) {
-	const auto index = indexOf(address);
+void CollectiblesGrid::showSquareMenu(int index, QPoint point) {
 	if (_menu
 		|| index < 0
-		|| !_records[index].gift
-		|| _leaving == address
 		|| !_press.address.isEmpty()
 		|| dragFollowing()) {
 		return;
 	}
+	const auto &record = _records[index];
+	if (_leaving == record.address
+		|| (!record.gift && !IsUsername(record))) {
+		return;
+	}
+	_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+	if (record.gift) {
+		fillCardMenu(index);
+	} else {
+		const auto address = record.address;
+		const auto key = record.key;
+		_usernameKey = QString();
+		_show->session().api().request(
+			base::take(_usernameRequestId)).cancel();
+		_usernameTargets = nullptr;
+		FillCollectibleUsernameMenu(_menu.get(), _show, _media, record, [=] {
+			if (!_usernameRequestId && !_usernameTargets) {
+				showUsername(address, key, true);
+			}
+		});
+	}
+	const auto scope = WindowPaletteScope(_menu.get());
+	_menu->popup(point);
+}
+
+void CollectiblesGrid::fillCardMenu(int index) {
+	const auto address = _records[index].address;
 	const auto add = !ownCard().contains(address);
 	const auto apply = !colorSource(address);
 	const auto collections = CardColorCollections(&_show->session());
@@ -1018,7 +1104,6 @@ void CollectiblesGrid::showCardMenu(const QString &address, QPoint point) {
 	if (apply && allowed) {
 		prepareColor(index);
 	}
-	_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
 	if (!apply || allowed) {
 		_menu->addAction(
 			Ui::Text::FixAmpersandInAction(apply
@@ -1033,8 +1118,6 @@ void CollectiblesGrid::showCardMenu(const QString &address, QPoint point) {
 			: tr::lng_wallet_card_remove(tr::now)),
 		[=] { cardAction(address, add); },
 		&st::menuIconStickers);
-	const auto scope = WindowPaletteScope(_menu.get());
-	_menu->popup(point);
 }
 
 void CollectiblesGrid::prepareColor(int index) {
@@ -1450,7 +1533,7 @@ auto CollectiblesGrid::createGiftButton(const QString &address)
 	});
 	raw->contextMenuRequests(
 	) | rpl::on_next([=](QPoint point) {
-		showCardMenu(address, point);
+		showSquareMenu(indexOf(address), point);
 	}, raw->lifetime());
 	base::install_event_filter(raw, [=](not_null<QEvent*> e) {
 		if (e->type() != QEvent::ContextMenu) {
@@ -1460,12 +1543,8 @@ auto CollectiblesGrid::createGiftButton(const QString &address)
 		if (context->reason() != QContextMenuEvent::Mouse) {
 			return base::EventFilterResult::Continue;
 		}
-		// Shadow extends overlap neighbours, so the point picks the square.
-		const auto global = context->globalPos();
-		const auto index = squareAt(mapFromGlobal(global));
-		if (index >= 0) {
-			showCardMenu(_records[index].address, global);
-		}
+		// 阴影覆盖相邻格子，按事件位置选择实际目标。
+		contextMenuEvent(context);
 		return base::EventFilterResult::Cancel;
 	});
 	raw->mouseEvents(

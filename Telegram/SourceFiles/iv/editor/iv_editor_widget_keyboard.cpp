@@ -713,7 +713,7 @@ bool Widget::handleSubmitShortcut(QKeyEvent *e) {
 		& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
 	if (modifiers != Qt::ControlModifier
 		|| !_submit
-		|| searchBlockedByLayer()) {
+		|| isLayerShown()) {
 		return false;
 	}
 	e->accept();

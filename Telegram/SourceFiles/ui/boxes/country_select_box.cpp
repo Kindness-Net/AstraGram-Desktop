@@ -62,7 +62,10 @@ public:
 	int accessibilityChildColumnCount(int row) const override;
 	QAccessible::Role accessibilityChildSubItemRole() const override;
 	QString accessibilityChildSubItemName(int row, int column) const override;
-	QString accessibilityChildSubItemValue(
+	QString accessibilityChildSubItemDescription(
+		int row,
+		int column) const override;
+	QString accessibilityChildSubItemIdentifier(
 		int row,
 		int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
@@ -649,7 +652,7 @@ auto CountrySelectBox::Inner::accessibilityChildSubItemRole() const
 	return QAccessible::Cell;
 }
 
-QString CountrySelectBox::Inner::accessibilityChildSubItemName(
+QString CountrySelectBox::Inner::accessibilityChildSubItemDescription(
 		int row,
 		int column) const {
 	if (column == 0) {
@@ -660,7 +663,18 @@ QString CountrySelectBox::Inner::accessibilityChildSubItemName(
 	return {};
 }
 
-QString CountrySelectBox::Inner::accessibilityChildSubItemValue(
+QString CountrySelectBox::Inner::accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const {
+	if (column == 0) {
+		return u"name"_q;
+	} else if (column == 1 && _type == Type::Phones) {
+		return u"code"_q;
+	}
+	return {};
+}
+
+QString CountrySelectBox::Inner::accessibilityChildSubItemName(
 		int row,
 		int column) const {
 	const auto &list = current();

@@ -77,11 +77,13 @@ void InitFieldAutocomplete(
 		const auto byTab = (data.method == Method::ByTab);
 		const auto shortcut = data.user->isSelf();
 
-		// 按 Tab 只补全文本，其他选择沿用原来的发送流程。
+		// 按 Tab 只补全文本，发送失败时保留当前输入。
 		if (byTab && data.command.size() > 1) {
 			field->insertTag(data.command);
 		} else if (!shortcut) {
-			sendCommand(data.command);
+			if (!sendCommand(data.command)) {
+				return;
+			}
 			setText(
 				field->getTextWithTagsPart(field->textCursor().position()));
 		} else if (processShortcut) {
@@ -115,15 +117,7 @@ void InitFieldAutocomplete(
 
 	const auto check = [=] {
 		auto parsed = ParseMentionHashtagBotCommandQuery(field, features());
-		if (parsed.query.isEmpty()) {
-		} else if (parsed.query[0] == '#'
-			&& cRecentWriteHashtags().isEmpty()
-			&& cRecentSearchHashtags().isEmpty()) {
-			peer->session().local().readRecentHashtagsAndBots();
-		} else if (parsed.query[0] == '@'
-			&& peer->session().recentInlineBots().list().empty()) {
-			peer->session().local().readRecentHashtagsAndBots();
-		} else if (parsed.query[0] == '/'
+		if (parsed.query.startsWith('/')
 			&& peer->isUser()
 			&& !peer->asUser()->isBot()
 			&& (!shortcutMessages
@@ -131,7 +125,8 @@ void InitFieldAutocomplete(
 				|| peer->starsPerMessageChecked() != 0)) {
 			parsed = {};
 		}
-		if (!parsed.query.isEmpty() && parsed.query[0] == '@') {
+		if (parsed.query.startsWith('@')) {
+			peer->session().local().readRecentHashtagsAndBots();
 			peer->session().topGuestChatBots().reload();
 		}
 		raw->showFiltered(peer, parsed.query, parsed.fromStart);

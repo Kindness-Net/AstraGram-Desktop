@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_overlay_widget_internal.h"
 
+#include "api/api_updates.h"
+
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
 #include "core/application.h"
@@ -1030,7 +1032,9 @@ void OverlayWidget::switchToPip() {
 			_pip = nullptr;
 		}, _pip->lifetime);
 	}
-	Core::App().passcodeLockChanges(
+	rpl::merge(
+		Core::App().passcodeLockChanges(),
+		document->session().updates().simRestrictionChanges()
 	) | rpl::filter(
 		rpl::mappers::_1
 	) | rpl::on_next([=] {

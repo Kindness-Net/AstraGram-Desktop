@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "core/application.h"
+#include "core/launcher.h"
 #include "data/data_channel.h"
 #include "data/data_community.h"
 #include "data/data_forum.h"
@@ -36,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "settings.h"
 #include "storage/storage_account.h"
+#include "storage/storage_domain.h"
 #include "storage/storage_shared_media.h"
 #include "ui/layers/layer_widget.h"
 #include "ui/wrap/fade_wrap.h"
@@ -655,6 +657,11 @@ QByteArray SavedWindows::collect() const {
 	if (list.size() > kMaxSavedWindows) {
 		list.resize(kMaxSavedWindows);
 	}
+	if (_app->domain().local().hasLocalPasscode()) {
+		for (auto &window : list) {
+			window.title = QString();
+		}
+	}
 	return Serialize(list);
 }
 
@@ -814,8 +821,9 @@ void SavedWindows::startRestore() {
 		_restoreFinished = true;
 		return;
 	}
-	_deferUntilActivated = cStartInTray()
-		|| (cLaunchMode() == LaunchModeAutoStart && cStartMinimized());
+	const auto &options = Core::Launcher::Instance().launchRequest().options;
+	_deferUntilActivated = options.startInTray
+		|| (options.autoStart && cStartMinimized());
 	rpl::combine(
 		_app->domain().activeValue(),
 		_app->passcodeLockValue()
@@ -1085,21 +1093,23 @@ SavedWindows::Step *SavedWindows::stepById(int stepId) const {
 	return nullptr;
 }
 
-QString SavedWindows::shellTitle(const SavedWindow &data) const {
+rpl::producer<QString> SavedWindows::shellTitleValue(
+		const SavedWindow &data,
+		not_null<Main::Session*>) const {
 	if (data.type == SeparateType::SharedMedia
 		&& data.sharedMediaType >= 0
 		&& data.sharedMediaType < Storage::kSharedMediaTypeCount) {
-		return Info::Media::SharedMediaTitle(
-			Storage::SharedMediaType(data.sharedMediaType))(tr::now);
+		return rpl::single(Info::Media::SharedMediaTitle(
+			Storage::SharedMediaType(data.sharedMediaType))(tr::now));
 	}
-	return u"AstraGram"_q;
+	return rpl::single(u"AstraGram"_q);
 }
 
 void SavedWindows::createShell(not_null<Step*> step) {
 	Expects(step->shell == nullptr);
 
 	step->shell = std::make_unique<RestoreShell>(
-		shellTitle(step->data),
+		shellTitleValue(step->data, step->session),
 		step->data.position);
 	const auto stepId = step->id;
 	step->shell->closeRequests(
@@ -1210,10 +1220,11 @@ void SavedWindows::markUnavailable(std::unique_ptr<Step> step) {
 	if (Core::Quitting()) {
 		return;
 	}
+	const auto weak = base::make_weak(step->session);
 	auto shell = step->shell
 		? std::move(step->shell)
 		: std::make_unique<RestoreShell>(
-			shellTitle(step->data),
+			shellTitleValue(step->data, step->session),
 			step->data.position);
 	pushClosed(std::move(step->data), shell.get());
 	const auto raw = shell.get();
@@ -1229,6 +1240,16 @@ void SavedWindows::markUnavailable(std::unique_ptr<Step> step) {
 				_deadShells.erase(i);
 			}
 		});
+	}, raw->lifetime());
+	const auto session = weak.get();
+	if (!session || session->account().maybeSession() != session) {
+		return;
+	}
+	session->account().sessionChanges(
+	) | rpl::on_next([=] {
+		if (Core::App().domain().started()) {
+			raw->close();
+		}
 	}, raw->lifetime());
 	_deadShells.push_back(std::move(shell));
 }

@@ -329,6 +329,7 @@
   "ViewerPictureInPicture": "Picture in picture",
   "ViewerPlaybackSettings": "Playback settings",
   "TranslationProvider": "Translation Provider",
+  "UseSystemTranslation": "Use System Translation",
   "TranslationPending": "Translating…",
   "TranslationUnsupported": "This translation service does not support rich messages.",
   "ResetSettings_PC": "Reset Settings",

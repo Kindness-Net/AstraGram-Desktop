@@ -57,10 +57,6 @@ Account::Account(not_null<Domain*> domain, const QString &dataName, int index)
 }
 
 Account::~Account() {
-	if (const auto session = maybeSession()) {
-		session->saveSettingsNowIfNeeded();
-		_local->writeSearchSuggestionsIfNeeded();
-	}
 	destroySession(DestroyReason::Quitting);
 }
 
@@ -208,6 +204,12 @@ void Account::createSession(
 }
 
 void Account::destroySession(DestroyReason reason) {
+	if (reason == DestroyReason::Quitting) {
+		if (const auto session = maybeSession()) {
+			session->saveSettingsNowIfNeeded();
+			_local->writeSearchSuggestionsIfNeeded();
+		}
+	}
 	_storedSessionSettings.reset();
 	_sessionUserId = 0;
 	_sessionUserSerialized = {};

@@ -309,14 +309,11 @@ void HistoryWidget::setupTranslateBar() {
 		});
 	}, _translateBar->lifetime());
 
-	_translateBarHeight = 0;
+	// 顶部栏的滚动补偿由实际重叠几何处理，避免重复叠加高度通知。
 	_translateBar->heightValue(
-	) | rpl::on_next([=](int height) {
-		_topDelta = _preserveScrollTop ? 0 : (height - _translateBarHeight);
-		_translateBarHeight = height;
+	) | rpl::on_next([=] {
 		updateHistoryGeometry();
 		updateControlsGeometry();
-		_topDelta = 0;
 	}, _translateBar->lifetime());
 
 	orderWidgets();
@@ -347,7 +344,7 @@ void HistoryWidget::checkPinnedBarState() {
 		: (_migrated && !peerIsChannel(currentPinnedId.peer))
 		? (currentPinnedId.msg - ServerMaxMsgId)
 		: currentPinnedId.msg;
-	if (universalPinnedId == hiddenId) {
+	if (_history->unpinningAll() || universalPinnedId == hiddenId) {
 		_pinnedTracker->reset();
 		_list->setShownPinned(nullptr);
 		if (_pinnedBar) {
@@ -499,11 +496,9 @@ void HistoryWidget::checkPinnedBarState() {
 	_pinnedBarHeight = 0;
 	_pinnedBar->heightValue(
 	) | rpl::on_next([=](int height) {
-		_topDelta = _preserveScrollTop ? 0 : (height - _pinnedBarHeight);
 		_pinnedBarHeight = height;
 		updateHistoryGeometry();
 		updateControlsGeometry();
-		_topDelta = 0;
 	}, _pinnedBar->lifetime());
 
 	orderWidgets();
@@ -664,14 +659,10 @@ void HistoryWidget::setupGroupCallBar() {
 		}
 	}, _groupCallBar->lifetime());
 
-	_groupCallBarHeight = 0;
 	_groupCallBar->heightValue(
-	) | rpl::on_next([=](int height) {
-		_topDelta = _preserveScrollTop ? 0 : (height - _groupCallBarHeight);
-		_groupCallBarHeight = height;
+	) | rpl::on_next([=] {
 		updateHistoryGeometry();
 		updateControlsGeometry();
-		_topDelta = 0;
 	}, _groupCallBar->lifetime());
 
 	orderWidgets();
@@ -707,28 +698,23 @@ void HistoryWidget::setupRequestsBar() {
 		RequestsBoxController::Start(controller(), _peer);
 	}, _requestsBar->lifetime());
 
-	_requestsBarHeight = 0;
 	_requestsBar->heightValue(
-	) | rpl::on_next([=](int height) {
-		_topDelta = _preserveScrollTop ? 0 : (height - _requestsBarHeight);
-		_requestsBarHeight = height;
+	) | rpl::on_next([=] {
 		updateHistoryGeometry();
 		updateControlsGeometry();
-		_topDelta = 0;
 	}, _requestsBar->lifetime());
 
 	orderWidgets();
 }
 
-void HistoryWidget::requestMessageData(MsgId msgId) {
-	if (!_peer) {
-		return;
-	}
-	const auto peer = _peer;
-	const auto callback = crl::guard(this, [=] {
-		messageDataReceived(peer, msgId);
+void HistoryWidget::requestMessageData(FullMsgId id) {
+	const auto callback = crl::guard(_list, [=] {
+		messageDataReceived(id);
 	});
-	session().api().requestMessageData(_peer, msgId, callback);
+	session().api().requestMessageData(
+		session().data().peer(id.peer),
+		id.msg,
+		callback);
 }
 
 bool HistoryWidget::checkSponsoredMessageBarVisibility() const {

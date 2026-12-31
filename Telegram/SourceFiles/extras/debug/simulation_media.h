@@ -7,7 +7,7 @@ class Session;
 
 namespace ExtrasDebug::Commands {
 
-enum class SimulationMedia { Photo, File, Contact, Poll, Sticker, Emoji };
+enum class SimulationMedia { Photo, File, Contact, Poll, Sticker, Emoji, BurntPhoto };
 [[nodiscard]] MTPMessageMedia simulationMedia(
 	not_null<Main::Session*> session, SimulationMedia kind, int id, uint64 setId = 0);
 [[nodiscard]] std::optional<MTPMessageMedia> simulationPhotoMedia(

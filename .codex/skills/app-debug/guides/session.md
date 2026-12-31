@@ -6,9 +6,11 @@
 
 - `cache.state [peerId]`：查询恢复的会话数、缓存命中次数、当前分组、连接状态；指定会话时附带已显示消息范围。
 - 其中 `history` 还返回 `inboxReadTillKnown`、`inboxReadTillId`、`outboxReadTillId`、`unreadCountKnown` 和 `unreadCount`。已读编号表示本地已知的接收/发送阅读进度；接收进度和未读数需结合对应的 `Known` 字段判断。
-- `cache.layout <peerId>`：只查询旧、新聊天视图的可见消息编号、纵坐标、尺寸、媒体尺寸、气泡区域 `bubble`（消息内 x、y、宽、高）、出现透明度 `opacity`（0 至 1）、入场进度 `revealProgress`、位移 `revealShift`、实际纵坐标 `visualY`、贴纸当前帧及总帧数 `stickerFrame` / `stickerFrames`（未加载为 -1）、滚动位置、首屏及缓存刷新覆盖动画；采样只读取已排版内容。时间为进程单调毫秒，纵坐标相对滚动区，底部可能被悬浮输入区遮挡；统计只含可见的相册子项。
+- `cache.layout <peerId>`：只查询旧、新聊天视图的可见消息编号、纵坐标、尺寸、媒体尺寸、气泡区域 `bubble`（消息内 x、y、宽、高）、出现透明度 `opacity`（0 至 1）、入场进度 `revealProgress`、位移 `revealShift`、实际纵坐标 `visualY`（含折叠和动画位移）、无气泡状态 `bubbleless`、姓名行 `plainNameLine`、消息内头像矩形 `plainUserpic`（无姓名行时为空）、删除／烧毁状态 `deleted` / `burnt`、连缀项的独立标记矩形 `plainMark` 和中心命中 `plainMarkHit`（消息内区域与列表归属均命中；实际悬停另验）、按视觉中心查询的 `visualHitId`（未命中为 0，不代表实际点击）、贴纸当前帧及总帧数 `stickerFrame` / `stickerFrames`（未加载为 -1）、滚动位置、首屏及缓存刷新覆盖动画；采样只读取已排版内容。时间为进程单调毫秒，纵坐标相对滚动区，底部可能被悬浮输入区遮挡；统计只含可见的相册子项。
+- `plainMarkDateHover` 在未横移的标记区域内，比较列表当前指针位置和正式日期提示内容，不返回提示文本。用 `control.pointer` 移入、移出对照，单独核对提示窗口是否显示。切换 `replaceBottomInfoWithIcons`、`deletedMark` 或 `editedMark` 后先检查当前列表重绘和正文位置，再复挂对照。
 - 每行的 `date` 与 `viewDate` 分别为消息模型和当前视图的 Unix 日期；`dateBadge` 为日期分隔文本，无分隔时为空，`attachedToPrevious` 表示与前一气泡连缀。用于核对发送确认后已有气泡的时间与跨日分隔是否同步。已存在的加密会话也支持按内部 `peerId` 查询，服务器 peer 资料未加载时同样可用。
-- 新列表另返回纯换位偏移 `reorderShift`，它已计入 `revealShift` 和 `visualY`；`visualHitId` 是气泡中心按实际绘制位置命中的消息编号，无气泡时用整行中心。交叉遮挡时可能命中后绘制的另一条消息，旧视图为 0。
+- 阅读位置验收分别覆盖旧、新列表的顶端、中段和底端：原样设置返回比较滚动位置、最大值、视口及可见消息的编号、`visualY`、高度；热切 Plain / Bubbles 与宽窄往返按消息锚点比较，底端另核吸附。页面返回后等待布局稳定再采样，顶部栏初始高度通知不能重复补偿已处理的几何。
+- 新列表另返回纯换位偏移 `reorderShift`，它已计入 `revealShift` 和 `visualY`；`visualHitId` 是气泡中心按实际绘制位置命中的消息编号，无气泡时用整行中心。交叉遮挡时可能命中后绘制的另一条消息。
 - 新列表的 `animationEvents` 保留最近 256 个切片、滚动、入场启动、取消与缓存淡出事件，包含进程单调时间和滚动区域；只用于定位动画状态变化。
 - `senderId`、`outLayout`、`rightLayout` 分别返回发送者及实际气泡方向；新列表的 `highlightOpacity` 和 `highlightRange` 返回当前定位高亮透明度与文字范围。
 - `messageDataHits` 表示引用原文等单条消息从缓存恢复的次数；`rendered` 记录会话列表首次与最近一次实际绘制的标签和行数。

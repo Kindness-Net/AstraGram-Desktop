@@ -171,6 +171,11 @@ public:
 	void setLocalRules(FilterId id, ChatFilterLocalRules rules);
 	[[nodiscard]] ChatFilterLocalRules localRules(FilterId id) const;
 	void remove(FilterId id);
+	[[nodiscard]] std::weak_ptr<const ChatFilter> removeTemporarily(
+		FilterId id);
+	void finishRemoval(
+		const std::weak_ptr<const ChatFilter> &removed,
+		std::optional<int> restoreAt = std::nullopt);
 	void moveAllToFront();
 	[[nodiscard]] const std::vector<ChatFilter> &list() const;
 	[[nodiscard]] rpl::producer<> changed() const;
@@ -253,6 +258,7 @@ private:
 
 	std::vector<ChatFilter> _list;
 	ExtrasChatFilters::RulesById _localRules;
+	base::flat_map<FilterId, std::shared_ptr<const ChatFilter>> _removed;
 	base::flat_map<FilterId, std::unique_ptr<Dialogs::MainList>> _chatsLists;
 	rpl::event_stream<> _listChanged;
 	rpl::event_stream<FilterId> _isChatlistChanged;

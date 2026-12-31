@@ -72,9 +72,9 @@ void StandaloneShow::showOrHideBoxOrLayer(
 
 not_null<QWidget*> StandaloneShow::toastParent() const {
 	const auto stack = _stack.get();
-	const auto parent = stack ? stack->currentPanel() : nullptr;
-	Ensures(parent != nullptr);
-	return parent;
+
+	Ensures(stack != nullptr);
+	return stack->toastParent();
 }
 
 bool StandaloneShow::valid() const {
@@ -87,7 +87,11 @@ StandaloneShow::operator bool() const {
 
 } // namespace
 
-StandaloneLayerStack::StandaloneLayerStack(uint64 userId) : _userId(userId) {
+StandaloneLayerStack::StandaloneLayerStack(
+	uint64 userId,
+	not_null<QWidget*> fallbackToastParent)
+: _fallbackToastParent(fallbackToastParent)
+, _userId(userId) {
 }
 
 StandaloneLayerStack::~StandaloneLayerStack() {
@@ -210,8 +214,10 @@ std::optional<QSize> StandaloneLayerStack::layerOuterSize() {
 	return std::nullopt;
 }
 
-QWidget *StandaloneLayerStack::currentPanel() const {
-	return _entries.empty() ? nullptr : _entries.back().panel.get();
+not_null<QWidget*> StandaloneLayerStack::toastParent() const {
+	return _entries.empty()
+		? _fallbackToastParent.get()
+		: _entries.back().panel.get();
 }
 
 void StandaloneLayerStack::closeEntry(SeparatePanel *panel) {

@@ -314,6 +314,8 @@ void HistoryWidget::showFinished() {
 }
 
 void HistoryWidget::doneShow() {
+	// 顶部栏初始化也会重入布局，恢复锚点前就要禁止滚动补偿。
+	const auto preserveScrollTop = std::exchange(_preserveScrollTop, true);
 	_topBar->setAnimatingMode(false);
 	updateCanSendMessage();
 	updateBotKeyboard();
@@ -323,9 +325,6 @@ void HistoryWidget::doneShow() {
 	} else {
 		handlePendingHistoryUpdate();
 	}
-	// If we show pinned bar here, we don't want it to change the
-	// calculated and prepared scrollTop of the messages history.
-	_preserveScrollTop = true;
 	preloadHistoryIfNeeded();
 	updatePinnedViewer();
 	if (_pinnedBar) {
@@ -346,7 +345,7 @@ void HistoryWidget::doneShow() {
 	}
 	checkActivation();
 	controller()->widget()->setInnerFocus();
-	_preserveScrollTop = false;
+	_preserveScrollTop = preserveScrollTop;
 	checkSuggestToGigagroup();
 
 	if (_history) {
@@ -459,6 +458,7 @@ void HistoryWidget::clearOverStates() {
 
 bool HistoryWidget::canEditMediaPreview() const {
 	return _editMsgId
+		&& !_mediaEditManager.hasReplacementGif()
 		&& (_photoEditMedia
 			|| FindEditableMessageVideo(_replyEditMsg));
 }
@@ -506,6 +506,9 @@ void HistoryWidget::sendBotCommand(
 	}
 	if (!ephemeral) {
 		const auto withPaymentApproved = [=](int approved) {
+			if (!Bot::CanRetryPaidCommand(request, toSend)) {
+				return;
+			}
 			auto copy = options;
 			copy.starsApproved = approved;
 			sendBotCommand(request, copy);
@@ -627,7 +630,8 @@ bool HistoryWidget::insertBotCommand(const QString &cmd) {
 }
 
 bool HistoryWidget::insertTextAtCursor(const QString &text) {
-	if (shouldShowRichDraftPreview()) {
+	if (shouldShowRichDraftPreview()
+		|| (_draftHeldWithoutField && !_editMsgId)) {
 		return false;
 	} else if (_canSendTexts) {
 		Menu::InsertTextAtCursor(_field, text);
@@ -786,6 +790,26 @@ SendMenu::Details HistoryWidget::sendButtonMenuDetails() const {
 		return {};
 	}
 	return sendButtonDefaultDetails();
+}
+
+void HistoryWidget::closeModesHidingComposer() {
+	if (_composeSearch) {
+		_composeSearch->hideAnimated();
+	}
+	toggleChooseChatTheme(_peer, false);
+	setChooseReportMessagesDetails({}, nullptr);
+}
+
+bool HistoryWidget::closeModesHidingReply() {
+	const auto hidden = isSearching()
+		|| isChoosingTheme()
+		|| isReportMessages();
+	if (!hidden || !_replyTo.replying()) {
+		return false;
+	}
+	_sendPayment.clearRetry();
+	closeModesHidingComposer();
+	return true;
 }
 
 bool HistoryWidget::showRecordButton() const {
@@ -1190,8 +1214,7 @@ bool HistoryWidget::replyToPreviousMessage() {
 	const auto skipLocal = [](HistoryView::Element *from) {
 		auto view = from;
 		while (view
-			&& view->data()->isLocal()
-			&& !CanReplyToEphemeral(view->data())) {
+			&& !CanReplyToItem(view->data())) {
 			view = view->previousDisplayedInBlocks();
 		}
 		return view;
@@ -1236,8 +1259,7 @@ bool HistoryWidget::replyToNextMessage() {
 		if (const auto view = item->mainView()) {
 			auto next = view->nextDisplayedInBlocks();
 			while (next
-				&& next->data()->isLocal()
-				&& !CanReplyToEphemeral(next->data())) {
+				&& !CanReplyToItem(next->data())) {
 				next = next->nextDisplayedInBlocks();
 			}
 			if (next) {
@@ -1362,6 +1384,8 @@ void HistoryWidget::escape() {
 		controller()->clearChooseReportMessages();
 	} else if (_nonEmptySelection && _list) {
 		clearSelected();
+	} else if (!_botStart->isHidden()) {
+		_cancelRequests.fire({});
 	} else if (_isInlineBot) {
 		cancelInlineBot();
 	} else if (_editMsgId) {

@@ -429,7 +429,7 @@ void ChatTheme::adjustPalette(const ChatThemeDescriptor &descriptor) {
 	const auto &data = descriptor.backgroundData;
 	const auto &background = data.colors;
 	const auto useImage = !data.isPattern
-		&& (!data.path.isEmpty() || !data.bytes.isEmpty());
+		&& !_mutableBackground.prepared.isNull();
 	if (useImage || !background.empty()) {
 		const auto average = useImage
 			? Ui::CountAverageColor(_mutableBackground.prepared)
@@ -680,6 +680,7 @@ void ChatTheme::finishCreateOnMain() {
 	if (_bubblesBackgroundPattern) {
 		FinishBubblePatternOnMain(_bubblesBackgroundPattern.get());
 	}
+	_repaintBackgroundRequests.fire({});
 }
 
 ChatPaintContext ChatTheme::preparePaintContext(
@@ -708,7 +709,9 @@ ChatPaintContext ChatTheme::preparePaintContext(
 		.st = st,
 		.bubblesPattern = _bubblesBackgroundPattern.get(),
 		.bubblesPatternAverage = _bubblesBackgroundAverage,
-		.backgroundAverage = _backgroundAverage,
+		.backgroundAverage = (st->surface() == ChatSurface::Page)
+			? PageSurfaceColor(*st)
+			: _backgroundAverage,
 		.viewport = viewport,
 		.area = area,
 		.clip = clip,
@@ -921,7 +924,7 @@ void ChatTheme::cacheBubbles() {
 
 void ChatTheme::cacheBubblesNow() {
 	if (!_bubblesCachingRequest) {
-		if (const auto request = cacheBackgroundRequest(
+		if (const auto request = cacheBubblesRequest(
 				_cacheBubblesArea)) {
 			cacheBubblesAsync(request);
 		}
@@ -937,12 +940,12 @@ void ChatTheme::cacheBubblesAsync(
 			return;
 		}
 		crl::on_main(weak, [=, result = CacheBackground(request)]() mutable {
+			const auto was = base::take(_bubblesCachingRequest);
 			if (const auto request = cacheBubblesRequest(
 					_cacheBubblesArea)) {
-				if (_bubblesCachingRequest != request) {
+				if (was != request) {
 					cacheBubblesAsync(request);
 				} else {
-					_bubblesCachingRequest = {};
 					_bubblesBackground = std::move(result);
 					_bubblesBackgroundPattern->pixmap
 						= _bubblesBackground.pixmap;

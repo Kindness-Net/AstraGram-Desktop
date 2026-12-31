@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-namespace Core {
+namespace Ui {
 
-[[nodiscard]] QByteArray HandleExternalControl(const QString &command);
+[[nodiscard]] QRect RhiOverlayRect(QWidget *widget);
 
-} // namespace Core
+} // namespace Ui

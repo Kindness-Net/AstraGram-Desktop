@@ -107,6 +107,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Iv::Editor {
 using namespace WidgetDetails;
 
+void Widget::updateKeyboardGrab() {
+	const auto handle = window()->windowHandle();
+	const auto grab = hasKeyboardBlockSelection()
+		&& !_layerStackActive
+		&& isEnabled()
+		&& handle
+		&& (handle == QGuiApplication::focusWindow());
+	if (grab == (keyboardGrabber() == this)) {
+		return;
+	} else if (grab) {
+		grabKeyboard();
+	} else {
+		releaseKeyboard();
+	}
+}
+
 void Widget::setStructuralSelection(
 		Markdown::PreparedEditSelection selection,
 		std::optional<BoundarySelectionOrigin> origin) {
@@ -122,15 +138,7 @@ void Widget::setStructuralSelection(
 	}
 	_structuralSelection = std::move(selection);
 	_boundarySelectionOrigin = std::move(origin);
-	const auto keyboardSelection = !_structuralSelection.empty()
-		&& _boundarySelectionOrigin.has_value();
-	if (keyboardSelection && !_keyboardStructuralSelectionActive) {
-		grabKeyboard();
-		_keyboardStructuralSelectionActive = true;
-	} else if (!keyboardSelection && _keyboardStructuralSelectionActive) {
-		releaseKeyboard();
-		_keyboardStructuralSelectionActive = false;
-	}
+	updateKeyboardGrab();
 	notifyToolbarStateChanged();
 }
 
@@ -370,6 +378,10 @@ void Widget::clearStructuralSelection() {
 
 bool Widget::hasStructuralSelection() const {
 	return !_structuralSelection.empty();
+}
+
+bool Widget::hasKeyboardBlockSelection() const {
+	return hasStructuralSelection() && _boundarySelectionOrigin.has_value();
 }
 
 void Widget::startArticleSelection(
@@ -888,7 +900,7 @@ Ui::ElasticScroll *Widget::selectionScrollArea() const {
 	return nullptr;
 }
 
-bool Widget::searchBlockedByLayer() const {
+bool Widget::isLayerShown() const {
 	const auto editorWindow = dynamic_cast<Window*>(window());
 	return editorWindow && editorWindow->isLayerShown();
 }

@@ -1,5 +1,7 @@
 #include "platform/win/windows_notification_registration.h"
 
+#include "core/launcher.h"
+
 #include "platform/win/windows_app_user_model_id.h"
 #include "platform/win/windows_toast_activator.h"
 #include "extras/ui/extras_logo.h"
@@ -87,7 +89,7 @@ QString LaunchCommand() {
 		QDir::cleanPath(cWorkingDir()) + u"/."_q);
 	return '"' + QDir::toNativeSeparators(cExeDir() + cExeName())
 		+ u"\" -toastactivated -noupdate -workdir \""_q + directory
-		+ u"\" -key \""_q + cDataFile() + '"';
+		+ u"\" -key \""_q + Core::Launcher::Instance().dataFile() + '"';
 }
 
 bool Sync(QSettings &settings) {

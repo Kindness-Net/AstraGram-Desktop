@@ -118,6 +118,8 @@ PRIVATE
     iv/markdown/iv_markdown_common.h
     iv/markdown/iv_markdown_article.cpp
     iv/markdown/iv_markdown_article.h
+    iv/markdown/iv_markdown_article_geometry.cpp
+    iv/markdown/iv_markdown_article_geometry.h
     iv/markdown/iv_markdown_article_caption_hit.cpp
     iv/markdown/iv_markdown_article_caption_hit.h
     iv/markdown/iv_markdown_article_layout_blocks.cpp

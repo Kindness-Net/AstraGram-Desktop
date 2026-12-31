@@ -7,15 +7,31 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 using "dialogs/dialogs.style";
 
+dialogsSelectionButton: IconButton(dialogsMenuToggle) {
+	icon: menuToggleIcon;
+	iconOver: menuToggleIconOver;
+	width: 34px;
+	height: 34px;
+	rippleAreaSize: 34px;
+}
+
+dialogsSelectionCancel: IconButton(dialogsSelectionButton) {
+	icon: icon {{ "menu/cancel", menuIconFg }};
+	iconOver: icon {{ "menu/cancel", menuIconFgOver }};
+}
+
+dialogsLockRight: 2px;
 dialogsLock: IconButton {
-	width: 36px;
+	width: 32px;
 	height: 38px;
 
 	icon: icon {{ "dialogs/dialogs_lock_off", dialogsMenuIconFg }};
 	iconOver: icon {{ "dialogs/dialogs_lock_off", dialogsMenuIconFgOver }};
 	iconPosition: point(-1px, -1px);
 
-	ripple: emptyRippleAnimation;
+	rippleAreaPosition: point(3px, 6px);
+	rippleAreaSize: 26px;
+	ripple: defaultRippleAnimation;
 }
 dialogsDownloadsButton: IconButton(dialogsCalendar) {
 	icon: icon {{ "menu/download-24x24", dialogsMenuIconFg }};

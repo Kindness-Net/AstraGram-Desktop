@@ -48,7 +48,8 @@ MTPMessageMedia localMedia(not_null<Main::Session*> session,
 	if (video) {
 		attributes.push_back(MTP_documentAttributeVideo(
 			MTP_flags(MTPDdocumentAttributeVideo::Flag::f_supports_streaming),
-			MTP_double(3.), MTP_int(480), MTP_int(300), MTPint(), MTPdouble(), MTPstring()));
+			MTP_double(3.), MTP_int(480), MTP_int(300), MTPint(), MTPdouble(),
+			MTPstring(), MTPVideoMessageDisplayMetadata()));
 	} else {
 		using Flag = MTPDdocumentAttributeAudio::Flag;
 		attributes.push_back(MTP_documentAttributeAudio(

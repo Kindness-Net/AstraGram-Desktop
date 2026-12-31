@@ -233,8 +233,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 using namespace HistoryWidgetDetails;
 
 void HistoryWidget::initVoiceRecordBar() {
-	_voiceRecordBar->setStartRecordingFilter([=] {
+	_voiceRecordBar->setRecordingCallbacks([=] {
 		return _peer;
+	}, [=] {
+		return replyTo().messageId;
 	}, [=] {
 		return showSlowmodeError();
 	});
@@ -498,7 +500,7 @@ void HistoryWidget::showRichEditor() {
 				window,
 				item,
 				prepareSendAction({}),
-				_field->getTextWithAppliedMarkdown(),
+				_field->getTextWithAppliedMarkdown(item->originalText().text),
 				crl::guard(this, [=] {
 					cancelEdit();
 				}));
@@ -511,8 +513,14 @@ void HistoryWidget::showRichEditor() {
 	options.initialPaste = _pendingRichPaste;
 	if (support) {
 		options.scope = Options::Scope::Detached;
-		options.returnText = crl::guard(this, [=](TextWithTags text) {
-			setFieldText(text);
+		options.returnText = crl::guard(this, [=, history = _history](
+				TextWithTags text) {
+			if (_history != history || editingMessage()) {
+				return false;
+			}
+			const auto length = int(text.text.size());
+			restoreFieldText(text, length, length, QString());
+			return true;
 		});
 	}
 	Iv::Editor::ShowComposeBox(
@@ -555,21 +563,8 @@ void HistoryWidget::sendTextAsFile(
 		_peer,
 		Api::SendType::Normal,
 		sendMenuDetails());
-	box->setReplyTo(replyTo());
-	box->setConfirmedCallback(crl::guard(this, [=](
-			std::shared_ptr<Ui::PreparedBundle> bundle,
-			Api::SendOptions options,
-			FullReplyTo currentReplyTo) {
-		if (!currentReplyTo.messageId && replyTo().messageId) {
-			cancelReply();
-		}
-		sendingFilesConfirmed(std::move(bundle), options);
-	}));
-	box->setStashCallbacks(
-		crl::guard(this, [=] { return _stash->canTakeFromBox(); }),
-		crl::guard(this, [=](SendFilesStashed &&stashed) {
-			_stash->takeFromBox(std::move(stashed));
-		}));
+	setupSendFilesConfirmation(box.data());
+	_stash->setupBox(box.data());
 	box->setCancelledCallback(crl::guard(this, [=] {
 		restoreFieldText(restoreText, restoreAnchor, restorePosition, QString());
 	}));
@@ -765,12 +760,13 @@ void HistoryWidget::initFieldAutocomplete() {
 			auto result = ChatHelpers::ComposeFeatures();
 			if (_showAnimation
 				|| isChoosingTheme()
+				|| (isSearching() && !_editMsgId)
 				|| (_inlineBot && !_inlineLookingUpBot)) {
 				result.autocompleteMentions = false;
 				result.autocompleteHashtags = false;
 				result.autocompleteCommands = false;
 			}
-			if (_editMsgId) {
+			if (_editMsgId || isSearching()) {
 				result.autocompleteCommands = false;
 				result.suggestStickersByEmoji = false;
 			}
@@ -793,6 +789,7 @@ void HistoryWidget::initFieldAutocomplete() {
 				sendBotCommand({ _peer, command, FullMsgId(), replyTo() });
 				session().api().finishForwarding(prepareSendAction({}));
 			}
+			return true;
 		},
 		.processShortcut = processShortcut,
 		.moderateKeyActivateCallback = [=](int key) {
@@ -815,7 +812,7 @@ void HistoryWidget::initFieldAutocomplete() {
 }
 
 InlineBotQuery HistoryWidget::parseInlineBotQuery() const {
-	return (isChoosingTheme() || _editMsgId)
+	return (isChoosingTheme() || _editMsgId || isSearching())
 		? InlineBotQuery()
 		: ParseInlineBotQuery(&session(), _field);
 }
@@ -1011,7 +1008,7 @@ void HistoryWidget::toggleChooseChatTheme(
 	if (peer.get() != _peer) {
 		return;
 	} else if (_chooseTheme) {
-		if (isChoosingTheme() && !show.value_or(false)) {
+		if (show.has_value() ? !*show : isChoosingTheme()) {
 			const auto was = base::take(_chooseTheme);
 			if (Ui::InFocusChain(this)) {
 				setInnerFocus();

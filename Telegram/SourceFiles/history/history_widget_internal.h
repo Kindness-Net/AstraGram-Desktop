@@ -11,8 +11,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_compose_stash.h"
 #include "history/view/controls/history_view_compose_stash_hint.h"
 #include "data/data_compose_stash.h"
+#include "data/data_forum_topic.h"
+#include "data/data_peer.h"
 
 namespace HistoryWidgetDetails {
+
+[[nodiscard]] inline FullReplyTo EmptyReplyTo(PeerData *peer) {
+	return (peer && peer->forum() && !peer->isBot())
+		? FullReplyTo{ .topicRootId = Data::ForumTopic::kGeneralId }
+		: FullReplyTo();
+}
 
 constexpr auto kMessagesPerPageFirst = 30;
 

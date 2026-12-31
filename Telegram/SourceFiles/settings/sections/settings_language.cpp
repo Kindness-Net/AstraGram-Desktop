@@ -1,5 +1,6 @@
 #include "settings/sections/settings_language.h"
 
+#include "base/event_filter.h"
 #include "boxes/language_box.h"
 #include "boxes/translate_box.h"
 #include "core/application.h"
@@ -11,6 +12,8 @@
 #include "settings/settings_card_layout.h"
 #include "settings/settings_common_session.h"
 #include "spellcheck/spellcheck_types.h"
+#include "ui/search_field_controller.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/boxes/choose_language_box.h"
 #include "ui/boxes/dialog_layout.h"
 #include "ui/layers/box_content.h"
@@ -21,9 +24,12 @@
 #include "ui/wrap/vertical_layout.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
+#include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+
+#include <QtWidgets/QTextEdit>
 
 namespace Settings {
 namespace {
@@ -58,6 +64,9 @@ public:
 
 	void showFinished();
 	[[nodiscard]] bool handleNavigation(int key);
+	[[nodiscard]] base::weak_qptr<Ui::RpWidget> createSearchRow(
+		not_null<QWidget*> parent);
+	void focusSearch();
 
 protected:
 	void visibleTopBottomUpdated(int top, int bottom) override;
@@ -69,8 +78,10 @@ private:
 	const not_null<Ui::ScrollArea*> _scroll;
 	Ui::RpWidget *_body = nullptr;
 	Ui::VerticalLayout *_languages = nullptr;
-	QPointer<Ui::RpWidget> _list;
-	LanguageListContent _listContent;
+	QPointer<LanguageList> _list;
+	std::unique_ptr<Ui::SearchFieldController> _searchController;
+	base::unique_qptr<Ui::RpWidget> _searchRow;
+	QPointer<Ui::InputField> _searchField;
 	rpl::event_stream<> _showFinished;
 
 };
@@ -85,6 +96,9 @@ public:
 	[[nodiscard]] Type id() const override;
 	[[nodiscard]] rpl::producer<QString> title() override;
 	void showFinished() override;
+	void setInnerFocus() override;
+	[[nodiscard]] base::weak_qptr<Ui::RpWidget> createPinnedToTop(
+		not_null<QWidget*> parent) override;
 
 protected:
 	void keyPressEvent(QKeyEvent *e) override;
@@ -132,7 +146,8 @@ LanguageContent::LanguageContent(
 	not_null<Ui::ScrollArea*> scroll,
 	LanguageLayout layout)
 : RpWidget(parent)
-, _scroll(scroll) {
+, _scroll(scroll)
+, _searchController(std::make_unique<Ui::SearchFieldController>(QString())) {
 	const auto content = [&]() -> not_null<Ui::VerticalLayout*> {
 		if (layout == LanguageLayout::Page) {
 			const auto page = Ui::CreateChild<CardPage>(this);
@@ -144,11 +159,19 @@ LanguageContent::LanguageContent(
 		Ui::AddSkip(content, st::boxPadding.top());
 		return content;
 	}();
+	const auto translation = content->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			content,
+			object_ptr<Ui::VerticalLayout>(content)));
 	SetupTranslationControls(
-		content,
+		translation->entity(),
 		controller,
 		_showFinished.events(),
 		layout);
+	translation->toggleOn(_searchController->queryValue() | rpl::map([](
+			const QString &query) {
+		return query.isEmpty();
+	}), anim::type::instant);
 	if (layout == LanguageLayout::Page) {
 		AddCardTitle(content, tr::lng_languages());
 	} else {
@@ -184,29 +207,71 @@ void LanguageContent::visibleTopBottomUpdated(int top, int bottom) {
 
 void LanguageContent::rebuildLanguages() {
 	_languages->clear();
-	_listContent = CreateLanguageList(_languages, false);
-	_list = _languages->add(std::move(_listContent.widget));
+	_list = _languages->add(object_ptr<LanguageList>(_languages, false));
+	_list->filter(_searchController->query());
 	_list->setObjectName(u"settings-language-list"_q);
-	std::move(_listContent.scrollRequests
+	_list->mustScrollTo(
 	) | rpl::on_next([=](Ui::ScrollToRequest request) {
 		scrollToRequest(request);
 	}, _list->lifetime());
 }
 
 bool LanguageContent::handleNavigation(int key) {
-	const auto rows = std::max(_scroll->height() / _listContent.rowHeight, 1);
-	auto skip = 0;
 	switch (key) {
 	case Qt::Key_Return:
-	case Qt::Key_Enter: _listContent.submit(); return true;
-	case Qt::Key_Up: skip = -1; break;
-	case Qt::Key_Down: skip = 1; break;
-	case Qt::Key_PageUp: skip = -rows; break;
-	case Qt::Key_PageDown: skip = rows; break;
+	case Qt::Key_Enter: _list->activateBySubmit(); return true;
+	case Qt::Key_Up:
+	case Qt::Key_Down:
+	case Qt::Key_PageUp:
+	case Qt::Key_PageDown:
+		scrollToRequest(_list->navigate(key, _scroll->height()));
+		return true;
 	default: return false;
 	}
-	scrollToRequest(_listContent.jump(skip));
-	return true;
+}
+
+base::weak_qptr<Ui::RpWidget> LanguageContent::createSearchRow(
+		not_null<QWidget*> parent) {
+	Expects(!_searchRow);
+
+	auto row = _searchController->createRowView(parent, st::infoLayerMediaSearch);
+	_searchRow = std::move(row.wrap);
+	_searchField = row.field;
+	_searchRow->setObjectName(u"settings-language-search-row"_q);
+	const auto field = _searchField.data();
+	field->setObjectName(u"settings-language-search"_q);
+	field->customUpDown(true);
+	_searchController->queryValue() | rpl::on_next([=](const QString &query) {
+		_list->filter(query);
+		_scroll->scrollToY(0);
+	}, lifetime());
+	field->submits() | rpl::on_next([=] {
+		_list->activateBySubmit();
+	}, lifetime());
+	base::install_event_filter(this, field->rawTextEdit(), [=](
+			not_null<QEvent*> event) {
+		if (event->type() != QEvent::KeyPress) {
+			return base::EventFilterResult::Continue;
+		}
+		const auto key = static_cast<QKeyEvent*>(event.get())->key();
+		if (key == Qt::Key_Escape && !field->empty()) {
+			field->clear();
+			return base::EventFilterResult::Cancel;
+		}
+		if ((key == Qt::Key_Up || key == Qt::Key_Down
+			|| key == Qt::Key_PageUp || key == Qt::Key_PageDown)
+			&& handleNavigation(key)) {
+			return base::EventFilterResult::Cancel;
+		}
+		return base::EventFilterResult::Continue;
+	});
+	return _searchRow.get();
+}
+
+void LanguageContent::focusSearch() {
+	if (_searchField) {
+		_searchField->setFocusFast();
+	}
 }
 
 void LanguageContent::scrollToRequest(Ui::ScrollToRequest request) {
@@ -244,6 +309,15 @@ void Language::showFinished() {
 	_content->showFinished();
 }
 
+void Language::setInnerFocus() {
+	_content->focusSearch();
+}
+
+base::weak_qptr<Ui::RpWidget> Language::createPinnedToTop(
+		not_null<QWidget*> parent) {
+	return _content->createSearchRow(parent);
+}
+
 void Language::visibleTopBottomUpdated(int top, int bottom) {
 	setChildVisibleTopBottom(_content, top, bottom);
 }
@@ -271,12 +345,23 @@ void LanguageSettingsBox::prepare() {
 		_controller,
 		_scroll.data(),
 		LanguageLayout::Dialog));
+	const auto search = _content->createSearchRow(this).get();
+	search->resizeToWidth(st::boxWideWidth);
+	search->show();
 	_content->resizeToWidth(st::boxWideWidth);
-	_content->heightValue() | rpl::on_next([=](int height) {
-		setDimensions(st::boxWideWidth, std::min(height, st::boxMaxListHeight));
+	// 过滤收起翻译组时保持弹窗高度，避免搜索框随居中布局跳动。
+	const auto maxHeight = _content->lifetime().make_state<int>(0);
+	rpl::combine(
+		_content->heightValue(),
+		search->heightValue()
+	) | rpl::on_next([=](int height, int top) {
+		accumulate_max(*maxHeight, height + top);
+		setDimensions(st::boxWideWidth, std::min(*maxHeight, st::boxMaxListHeight));
 	}, _content->lifetime());
 	sizeValue() | rpl::on_next([=](QSize size) {
-		_scroll->resize(size);
+		search->resizeToWidth(size.width());
+		_scroll->setGeometry(0, search->height(), size.width(),
+			std::max(size.height() - search->height(), 0));
 		_content->resizeToWidth(size.width());
 	}, _content->lifetime());
 	rpl::combine(
@@ -293,7 +378,7 @@ void LanguageSettingsBox::showFinished() {
 }
 
 void LanguageSettingsBox::setInnerFocus() {
-	setFocus();
+	_content->focusSearch();
 }
 
 void LanguageSettingsBox::keyPressEvent(QKeyEvent *e) {
@@ -365,13 +450,13 @@ void SetupTranslationControls(
 		group,
 		tr::lng_translate_settings_show(),
 		buttonStyle)->toggleOn(
-				rpl::single(Core::App().settings().translateButtonEnabled()));
+				rpl::single(Ui::TranslateButtonEnabled(&controller->session())));
 	translateEnabled->setObjectName(u"settings-language-show-button"_q);
-	translateEnabled->toggledValue(
-	) | rpl::filter([](bool checked) {
-		return checked != Core::App().settings().translateButtonEnabled();
-	}) | rpl::on_next([=](bool checked) {
-		Core::App().settings().setTranslateButtonEnabled(checked);
+	translateEnabled->toggledChanges(
+	) | rpl::on_next([=](bool checked) {
+		auto &settings = Core::App().settings();
+		settings.setTranslateButtonEnabled(checked);
+		settings.writePref<bool>(Core::kTranslateButtonChosenKey, true);
 		Core::App().saveSettingsDelayed();
 	}, translateEnabled->lifetime());
 

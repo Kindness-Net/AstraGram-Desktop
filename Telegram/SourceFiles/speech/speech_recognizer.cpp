@@ -131,12 +131,17 @@ struct Recognizer::Shared {
 	bool broken = false;
 	bool decided = false;
 	bool closed = false;
+	bool overflowed = false;
 };
 
 void Recognizer::Shared::append(gsl::span<const int16> data) {
 	const auto lock = std::lock_guard(mutex);
-	if (!closed && !ended && swr && int(samples.size()) < kMaxSamples) {
+	if (closed || ended || !swr) {
+		return;
+	} else if (int(samples.size()) < kMaxSamples) {
 		convert(data.data(), int(data.size()));
+	} else if (!data.empty()) {
+		overflowed = true;
 	}
 }
 
@@ -162,7 +167,11 @@ void Recognizer::Shared::convert(const int16 *data, int count) {
 		upper,
 		data ? &in : nullptr,
 		count);
-	samples.resize(size + std::clamp(converted, 0, kMaxSamples - size));
+	const auto room = kMaxSamples - size;
+	if (converted > room) {
+		overflowed = true;
+	}
+	samples.resize(size + std::clamp(converted, 0, room));
 	if (converted < 0) {
 		swr = nullptr;
 		broken = true;
@@ -280,6 +289,7 @@ void Recognizer::stop() {
 		return;
 	}
 	_stopped = true;
+	_stoppedAt = crl::now();
 	_checkTimer.cancel();
 	{
 		const auto lock = std::lock_guard(_shared->mutex);
@@ -291,6 +301,7 @@ void Recognizer::stop() {
 		finalize();
 	} else {
 		_finished = true;
+		_finishedAt = _stoppedAt;
 		_notify.call();
 	}
 }
@@ -315,6 +326,7 @@ float64 Recognizer::resume() {
 			_from = int(_shared->samples.size());
 		}
 		_stopped = _finished = _checking = false;
+		_stoppedAt = _finishedAt = 0;
 		startRoute(*_route, _shown);
 		acquire();
 		if (_automatic) {
@@ -427,6 +439,23 @@ QString Recognizer::variant() const {
 
 bool Recognizer::finished() const {
 	return _finished;
+}
+
+bool Recognizer::succeeded() const {
+	return _finished && (_state == State::Listening);
+}
+
+bool Recognizer::overflowed() const {
+	const auto lock = std::lock_guard(_shared->mutex);
+	return _shared->overflowed;
+}
+
+crl::time Recognizer::stoppedAt() const {
+	return _stoppedAt;
+}
+
+crl::time Recognizer::finishedAt() const {
+	return _finishedAt;
 }
 
 void Recognizer::startRoute(Route route, QString shown) {
@@ -876,6 +905,7 @@ void Recognizer::completed(uint64 generation) {
 		return;
 	}
 	_finished = true;
+	_finishedAt = crl::now();
 	_notify.call();
 }
 

@@ -618,6 +618,16 @@ int main(int argc, char *argv[]) {
 		}
 	}
 
+#ifdef Q_OS_MACOS
+	const auto executable = V2Channel
+		? files.indexOf(
+			QFileInfo(remove + "Telegram.app/Contents/MacOS/Telegram"))
+		: -1;
+	if (targetarmac && executable >= 0) {
+		// This path aligns ARM64 code to 4 bytes when packed first.
+		files.move(executable, 0);
+	}
+#endif
 	QByteArray result;
 	{
 		QBuffer buffer(&result);
@@ -715,20 +725,36 @@ int main(int argc, char *argv[]) {
 	lzma_stream stream = LZMA_STREAM_INIT;
 
 	lzma_mt mt = {};
-	mt.flags = 0;
-	mt.block_size = 0;
-	mt.timeout = 0;
-	// 优先使用多线程 XZ 预设 6，保持标准 .xz 格式并大幅缩短打包耗时。
 	mt.preset = 6;
-	mt.filters = nullptr;
 	mt.check = LZMA_CHECK_CRC64;
 	mt.threads = lzma_cputhreads();
-	if (mt.threads == 0) {
+	if (!mt.threads) {
 		mt.threads = 1;
 	}
-	lzma_ret ret = lzma_stream_encoder_mt(&stream, &mt);
+#ifdef Q_OS_MACOS
+	auto options = lzma_options_lzma();
+	const auto filter = targetarmac ? LZMA_FILTER_ARM64 : LZMA_FILTER_X86;
+	lzma_filter filters[] = {
+		{ filter, nullptr },
+		{ LZMA_FILTER_LZMA2, &options },
+		{ LZMA_VLI_UNKNOWN, nullptr },
+	};
+	if (executable >= 0) {
+		if (lzma_lzma_preset(&options, mt.preset)) {
+			return -1;
+		}
+		if (targetarmac) {
+			options.lc = 2;
+			options.lp = 2;
+		}
+		mt.filters = filters;
+	}
+#endif // Q_OS_MACOS
+	auto ret = lzma_stream_encoder_mt(&stream, &mt);
 	if (ret == LZMA_UNSUPPORTED_CHECK || ret == LZMA_OPTIONS_ERROR) {
-		ret = lzma_easy_encoder(&stream, mt.preset, LZMA_CHECK_CRC64);
+		ret = mt.filters
+			? lzma_stream_encoder(&stream, mt.filters, mt.check)
+			: lzma_easy_encoder(&stream, mt.preset, mt.check);
 	}
 	if (ret != LZMA_OK) {
 		const char *msg;

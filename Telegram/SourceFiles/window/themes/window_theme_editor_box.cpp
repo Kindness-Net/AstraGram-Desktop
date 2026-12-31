@@ -765,7 +765,7 @@ void CreateForExistingBox(
 		if (event->type() == QEvent::KeyPress) {
 			const auto key = static_cast<QKeyEvent*>(event.get())->key();
 			if (key == Qt::Key_Enter || key == Qt::Key_Return) {
-				done();
+				box->triggerButton(0);
 				return base::EventFilterResult::Cancel;
 			}
 		}
@@ -786,16 +786,19 @@ void SaveTheme(
 
 	using Data::CloudTheme;
 
-	const auto save = [=](const CloudTheme &fields) {
+	const auto session = &window->account().session();
+	const auto save = crl::guard(window, [=](const CloudTheme &fields) {
 		if (!active()) {
 			return;
 		}
 		unlock();
-		window->show(Box(SaveThemeBox, window, fields, palette, done),
-			Ui::LayerOption::KeepOther);
-	};
+		if (window->maybeSession() == session) {
+			window->show(Box(SaveThemeBox, window, fields, palette, done),
+				Ui::LayerOption::KeepOther);
+		}
+	});
 	if (cloud.id) {
-		window->account().session().api().request(MTPaccount_GetTheme(
+		session->api().request(MTPaccount_GetTheme(
 			MTP_string(Data::CloudThemes::Format()),
 			MTP_inputTheme(MTP_long(cloud.id), MTP_long(cloud.accessHash))
 		)).done([=](const MTPTheme &result) {
@@ -803,7 +806,7 @@ void SaveTheme(
 				return;
 			}
 			result.match([&](const MTPDtheme &data) {
-				save(CloudTheme::Parse(&window->account().session(), data));
+				save(CloudTheme::Parse(session, data));
 			});
 		}).fail([=] {
 			save(CloudTheme());

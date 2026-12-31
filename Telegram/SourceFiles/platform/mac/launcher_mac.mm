@@ -35,108 +35,72 @@ bool Launcher::launchUpdater(UpdaterLaunch action) {
 	if (cExeName().isEmpty()) {
 		return false;
 	}
-	// WHY: every install path ends here after the app has quit, so the kept
-	// package is verified and unpacked only now, and a package that fails
-	// brings the current version back instead of leaving the user without it.
+	// 退出后的安装入口统一验证保留更新包，失败时重新启动现有版本。
 	if (action == UpdaterLaunch::PerformUpdate
 		&& Core::prepareReadyUpdate() != Core::ReadyUpdateInstall::Unpacked) {
 		action = UpdaterLaunch::JustRelaunch;
 	}
 	@autoreleasepool {
-
-	auto passWorkingDir = customWorkingDir();
-#ifdef _DEBUG
-	NSMutableArray *debugArguments = [NSMutableArray array];
-	if (cDebugProfile()) {
-		[debugArguments addObject:@"-debugprofile"];
-		passWorkingDir = true;
-	}
-	if (cDebugOffline()) {
-		[debugArguments addObject:@"-debugoffline"];
-	}
-	const auto noFocus = ExtrasDebug::WindowFocus::noFocus();
-	if (noFocus) {
-		[debugArguments addObject:@"--no-focus"];
-	}
-#endif
-
-	if (action == UpdaterLaunch::JustRelaunch) {
+		const auto relaunch = (action == UpdaterLaunch::JustRelaunch);
 #ifdef OS_MAC_STORE
 		const auto updaterDisabled = true;
 #else
 		const auto updaterDisabled = Core::UpdaterDisabled();
 #endif
-		if (updaterDisabled) {
+		const auto direct = relaunch && updaterDisabled;
+		const auto target = direct
+			? Core::Cli::RestartTarget::Application
+			: Core::Cli::RestartTarget::MacUpdater;
+		const auto args = [NSMutableArray array];
+		for (const auto &argument : restartArguments(target, relaunch)) {
+			[args addObject:Q2NSString(argument)];
+		}
+		if (direct) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-			NSMutableArray *args = [NSMutableArray array];
 			auto options = NSWorkspaceLaunchAsync | NSWorkspaceLaunchNewInstance;
 #ifdef _DEBUG
-			[args addObjectsFromArray:debugArguments];
-			if (cDebugProfile()) {
-				[args addObject:@"-workdir"];
-				[args addObject:Q2NSString(cWorkingDir())];
-			}
-			if (noFocus) {
+			if (ExtrasDebug::WindowFocus::noFocus()) {
 				options |= NSWorkspaceLaunchWithoutActivation;
 			}
 #endif
-			NSDictionary *conf = [NSDictionary
-				dictionaryWithObject:args
-				forKey:NSWorkspaceLaunchConfigurationArguments];
-			[[NSWorkspace sharedWorkspace]
+			NSDictionary *conf = @{
+				NSWorkspaceLaunchConfigurationArguments: args,
+			};
+			const auto launched = [[NSWorkspace sharedWorkspace]
 				launchApplicationAtURL:[NSURL fileURLWithPath:Q2NSString(cExeDir() + cExeName())]
 				options:options
 				configuration:conf
-				error:0];
+				error:nullptr];
 #pragma clang diagnostic pop
-			return true;
+			return launched != nil;
 		}
-	}
-
-	NSString *path = @"", *args = @"";
-	@try {
-		path = [[NSBundle mainBundle] bundlePath];
-		if (!path) {
-			LOG(("Could not get bundle path!!"));
+		NSString *path = @"";
+		@try {
+			path = [[NSBundle mainBundle] bundlePath];
+			if (!path) {
+				LOG(("Could not get bundle path."));
+				return false;
+			}
+			path = [path stringByAppendingString:@"/Contents/Frameworks/Updater"];
+			base::Platform::RemoveQuarantine(QFile::decodeName([path fileSystemRepresentation]));
+			[args addObject:@"-workpath"];
+			[args addObject:Q2NSString(cWorkingDir())];
+			[args addObject:@"-procid"];
+			[args addObject:[NSString stringWithFormat:@"%d",
+				[[NSProcessInfo processInfo] processIdentifier]]];
+			DEBUG_LOG(("Application Info: executing %1").arg(NS2QString(path)));
+			Logs::closeMain();
+			CrashReports::Finish();
+			if (![NSTask launchedTaskWithLaunchPath:path arguments:args]) {
+				DEBUG_LOG(("Task not launched: %1").arg(NS2QString(path)));
+				return false;
+			}
+		}
+		@catch (NSException *exception) {
+			LOG(("Exception caught while executing %1").arg(NS2QString(path)));
 			return false;
 		}
-		path = [path stringByAppendingString:@"/Contents/Frameworks/Updater"];
-		base::Platform::RemoveQuarantine(QFile::decodeName([path fileSystemRepresentation]));
-
-		NSMutableArray *args = [[NSMutableArray alloc] initWithObjects:@"-workpath", Q2NSString(cWorkingDir()), @"-procid", nil];
-		[args addObject:[NSString stringWithFormat:@"%d", [[NSProcessInfo processInfo] processIdentifier]]];
-		if (cRestartingToSettings()) [args addObject:@"-tosettings"];
-		if (action == UpdaterLaunch::JustRelaunch) [args addObject:@"-noupdate"];
-		if (cLaunchMode() == LaunchModeAutoStart) [args addObject:@"-autostart"];
-		if (Logs::DebugEnabled()) [args addObject:@"-debug"];
-#ifdef _DEBUG
-		[args addObjectsFromArray:debugArguments];
-#endif
-		if (cStartInTray()) [args addObject:@"-startintray"];
-		if (cDataFile() != u"data"_q) {
-			[args addObject:@"-key"];
-			[args addObject:Q2NSString(cDataFile())];
-		}
-		if (passWorkingDir) {
-			[args addObject:@"-workdir_custom"];
-		}
-
-		DEBUG_LOG(("Application Info: executing %1 %2").arg(NS2QString(path)).arg(NS2QString([args componentsJoinedByString:@" "])));
-		Logs::closeMain();
-		CrashReports::Finish();
-		if (![NSTask launchedTaskWithLaunchPath:path arguments:args]) {
-			DEBUG_LOG(("Task not launched while executing %1 %2").arg(NS2QString(path)).arg(NS2QString([args componentsJoinedByString:@" "])));
-			return false;
-		}
-	}
-	@catch (NSException *exception) {
-		LOG(("Exception caught while executing %1 %2").arg(NS2QString(path)).arg(NS2QString(args)));
-		return false;
-	}
-	@finally {
-	}
-
 	}
 	return true;
 }

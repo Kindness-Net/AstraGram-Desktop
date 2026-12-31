@@ -66,7 +66,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "inline_bots/inline_bot_layout_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
-#include "main/main_domain.h"
 #include "core/core_screenshot_protection.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
@@ -97,6 +96,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_slide_animation.h"
 #include "window/window_text_drop.h"
 #include "window/window_top_bar_wrap.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
@@ -280,6 +280,25 @@ rpl::producer<> StackItemSection::sectionRemoveRequests() const {
 	return _memento->removeRequests();
 }
 
+namespace {
+
+[[nodiscard]] HistoryView::ChatMemento *OrdinaryChatMemento(
+		not_null<StackItem*> item) {
+	if (item->type() != SectionStackItem) {
+		return nullptr;
+	}
+	const auto section = static_cast<StackItemSection*>(item.get());
+	const auto memento = dynamic_cast<HistoryView::ChatMemento*>(
+		section->memento());
+	return (memento
+		&& !memento->id().repliesRootId
+		&& !memento->id().sublist)
+		? memento
+		: nullptr;
+}
+
+} // namespace
+
 struct MainWidget::SettingBackground {
 	explicit SettingBackground(const Data::WallPaper &data);
 
@@ -307,6 +326,7 @@ MainWidget::MainWidget(
 		Dialogs::Widget::Layout::Main)
 	: nullptr)
 , _history(std::in_place, this, _controller)
+, _undoToast(std::make_unique<Window::UndoToast>(this, _dialogs.get()))
 , _sideShadow(_dialogs
 	? base::make_unique_q<Ui::PlainShadow>(this)
 	: nullptr)
@@ -454,6 +474,10 @@ MainWidget::MainWidget(
 		handleAdaptiveLayoutUpdate();
 	}, lifetime());
 
+	if (isPrimary()) {
+		_controller->setMainWidgetShownValue(shownValue());
+	}
+
 	if (_dialogs) {
 		_dialogs->show();
 	}
@@ -536,12 +560,7 @@ not_null<Ui::RpWidget*> MainWidget::floatPlayerWidget() {
 }
 
 void MainWidget::floatPlayerToggleGifsPaused(bool paused) {
-	constexpr auto kReason = Window::GifPauseReason::RoundPlaying;
-	if (paused) {
-		_controller->enableGifPauseReason(kReason);
-	} else {
-		_controller->disableGifPauseReason(kReason);
-	}
+	_controller->setRoundPlayingGifsPaused(paused);
 }
 
 auto MainWidget::floatPlayerGetSection(Window::Column column)
@@ -746,6 +765,10 @@ bool MainWidget::filesOrForwardDrop(
 		auto draft = Data::ForwardDraft{
 			.ids = session().data().takeMimeForwardIds(data),
 		};
+		if (draft.ids.empty()) {
+			dialogsCancelled();
+			return _controller->forwardDroppedPost(thread, data);
+		}
 		if (setForwardDraft(thread, std::move(draft))) {
 			return true;
 		}
@@ -893,19 +916,24 @@ void MainWidget::searchMessages(
 		return;
 	}
 	auto tags = Data::SearchTagsFromQuery(query);
-	if (!tags.empty() && !inChat.sublist()) {
-		inChat = session().data().history(session().user());
-	}
-	if (searchInChatEmbedded(query, inChat, searchFrom)) {
+	const auto key = (tags.empty() || inChat.sublist())
+		? inChat
+		: session().data().history(session().user());
+	const auto id = windowId();
+	const auto peer = key.peer();
+	const auto forum = peer ? peer->forum() : nullptr;
+	const auto matches = forum
+		&& (forum == id.forum()
+			|| forum == _controller->shownForum().current());
+	if (searchInChatEmbedded(query, key, searchFrom)) {
 		return;
 	}
-	const auto type = _controller->windowId().type;
-	const auto archiveWindow = (type == Window::SeparateType::Archive);
 	if (_dialogs
-		&& (type != Window::SeparateType::News)
-		&& (!archiveWindow || inChat.folder())) {
+		&& (id.type != Window::SeparateType::News)
+		&& (id.type != Window::SeparateType::Archive || key.folder())
+		&& (id.type != Window::SeparateType::Forum || matches)) {
 		auto state = Dialogs::SearchState{
-			.inChat = inChat,
+			.inChat = key,
 			.fromPeer = inChat ? searchFrom : nullptr,
 			.tags = tags,
 			.query = tags.empty() ? query : QString(),
@@ -915,21 +943,30 @@ void MainWidget::searchMessages(
 		_dialogs->searchMessages(std::move(state));
 		if (isOneColumn()) {
 			_controller->clearSectionStack();
-		} else {
-			_dialogs->setInnerFocus();
 		}
-		return;
-	}
-	const auto account = not_null(&session().account());
-	if (const auto window = Core::App().windowFor(account)) {
-		if (const auto controller = window->sessionController()) {
-			if (controller->content().get() != this) {
-				controller->widget()->activate();
-				controller->content()->searchMessages(
-					query,
-					inChat,
-					searchFrom);
+	} else {
+		if (const auto sublist = key.sublist()) {
+			using namespace HistoryView;
+			controller()->showSection(
+				std::make_shared<ChatMemento>(ChatViewId{
+					.history = sublist->owningHistory(),
+					.sublist = sublist,
+				}));
+		}
+		if ((!_mainSection
+			|| !_mainSection->searchInChatEmbedded(query, key, searchFrom))
+			&& !_history->searchInChatEmbedded(query, key, searchFrom)
+			&& !isPrimary()) {
+			const auto account = &session().account();
+			const auto primary = Window::EnsurePrimaryWindowFor(account);
+			primary->hideSettingsAndLayer();
+			const auto target = primary->sessionController();
+			if (!key) {
+				target->closeForum();
+				target->closeFolder();
+				target->closeCommunity();
 			}
+			target->searchMessages(query, key, searchFrom);
 		}
 	}
 }
@@ -1413,19 +1450,12 @@ bool MainWidget::showHistoryInDifferentWindow(
 	} else if (params.preferCurrentWindow) {
 		return false;
 	}
-	const auto account = not_null(&session().account());
-	auto primary = Core::App().separateWindowFor(account);
-	if (!primary) {
-		Core::App().domain().activate(account);
-		primary = Core::App().separateWindowFor(account);
-	}
-	if (primary && &primary->account() == account) {
-		primary->sessionController()->showPeerHistory(
-			peerId,
-			params,
-			showAtMsgId);
-		primary->activate();
-	}
+	const auto account = &session().account();
+	const auto primary = Window::EnsurePrimaryWindowFor(account);
+	primary->sessionController()->showPeerHistory(
+		peerId,
+		params,
+		showAtMsgId);
 	return true;
 }
 
@@ -1465,6 +1495,9 @@ void MainWidget::showHistory(
 	if (peerId && EntersOnItsOwn(peerId, params)) {
 		session().api().newsVisit().channelEntered(
 			session().data().peer(peerId));
+		if (const auto history = session().data().historyLoaded(peerId)) {
+			history->finishNewsTranslation();
+		}
 	}
 	if ((IsServerMsgId(showAtMsgId) || Data::IsScheduledMsgId(showAtMsgId))
 		&& !params.fromNews
@@ -1482,7 +1515,14 @@ void MainWidget::showHistory(
 
 	if (peerId && params.activation != anim::activation::background) {
 		Core::App().hideMediaView();
-		_controller->window().activate();
+		// firstShow() lays out the new chat window before the message jump.
+		const auto jumpOnFirstShow = !_controller->widget()->positionInited()
+			&& windowId().chat()
+			&& OptionUseNewChatView.value()
+			&& (IsServerMsgId(showAtMsgId) || IsServerMsgId(-showAtMsgId));
+		if (!jumpOnFirstShow) {
+			_controller->window().activate();
+		}
 	}
 
 	if (peerId && (OptionUseNewChatView.value() || params.fromNews)) {
@@ -1511,27 +1551,16 @@ void MainWidget::showHistory(
 			const auto sameHistoryChat = [&](StackItem *item) {
 				if (item->type() == HistoryStackItem) {
 					return (item->peer()->id == peerId);
-				} else if (item->type() == SectionStackItem) {
-					const auto section
-						= static_cast<StackItemSection*>(item);
-					const auto memento = dynamic_cast<ChatMemento*>(
-						section->memento());
-					return memento
-						&& (memento->id().history->peer->id == peerId)
-						&& !memento->id().repliesRootId
-						&& !memento->id().sublist;
 				}
-				return false;
+				const auto memento = OrdinaryChatMemento(item);
+				return memento
+					&& (memento->id().history->peer->id == peerId);
 			};
 			for (auto i = 0, s = int(_stack.size()); i != s; ++i) {
 				if (sameHistoryChat(_stack.at(i).get())) {
-					if (_stack.at(i)->type() == SectionStackItem) {
-						const auto section = static_cast<StackItemSection*>(
-							_stack.at(i).get());
-						if (const auto memento = dynamic_cast<ChatMemento*>(
-								section->memento())) {
-							replyReturns = memento->replyReturns();
-						}
+					if (const auto memento = OrdinaryChatMemento(
+							_stack.at(i).get())) {
+						replyReturns = memento->replyReturns();
 					}
 					while (int(_stack.size()) > i) {
 						ClearBotStartToken(_stack.back()->peer());
@@ -1794,6 +1823,9 @@ void MainWidget::showMessage(
 	const auto itemId = item->id;
 	if (!v::is_null(params.origin)) {
 		if (_mainSection) {
+			if (EntersOnItsOwn(peerId, params)) {
+				item->history()->finishNewsTranslation();
+			}
 			if (_mainSection->showMessage(peerId, params, itemId)) {
 				if (EntersOnItsOwn(peerId, params)) {
 					session().api().newsVisit().channelEntered(
@@ -2473,6 +2505,10 @@ bool MainWidget::isThirdSectionShown() const {
 	return _thirdSection != nullptr;
 }
 
+bool MainWidget::chatsSearchOpened() const {
+	return _dialogs && _dialogs->searchOpened();
+}
+
 Dialogs::RowDescriptor MainWidget::resolveChatNext(
 		Dialogs::RowDescriptor from) const {
 	return _dialogs ? _dialogs->resolveChatNext(from) : Dialogs::RowDescriptor();
@@ -2600,6 +2636,14 @@ bool MainWidget::preventsCloseSection(
 		&& preventsCloseSection(std::move(callback));
 }
 
+bool MainWidget::preventsLock(Fn<void()> callback) const {
+	const auto chat = dynamic_cast<HistoryView::ChatWidget*>(
+		_mainSection.data());
+	return chat
+		? chat->preventsLock(std::move(callback))
+		: preventsCloseSection(std::move(callback));
+}
+
 void MainWidget::showNonPremiumLimitToast(bool download) {
 	const auto parent = _mainSection
 		? ((QWidget*)_mainSection.data())
@@ -2661,6 +2705,42 @@ bool MainWidget::showBackFromStack(const SectionShow &params) {
 	if (preventsCloseSection([=] { showBackFromStack(params); }, params)) {
 		return false;
 	}
+
+	auto ownWindow = base::weak_ptr<Window::Controller>();
+	if (_dialogs
+		&& OptionUseNewChatView.value()
+		&& params.activation != anim::activation::background) {
+		while (!_stack.empty()) {
+			const auto memento = OrdinaryChatMemento(_stack.back().get());
+			if (!memento) {
+				break;
+			}
+			const auto id = memento->id();
+			const auto peer = id.history->peer;
+			if (id.history->asForum() || peer->monoforum()) {
+				break;
+			}
+			const auto window = Core::App().separateWindowFor(peer);
+			const auto content = window
+				? window->widget()->sessionContent()
+				: nullptr;
+			const auto chat = content
+				? dynamic_cast<HistoryView::ChatWidget*>(
+					content->_mainSection.data())
+				: nullptr;
+			if (!chat || chat->id() != id) {
+				break;
+			} else if (!ownWindow) {
+				ownWindow = window;
+			}
+			_stack.pop_back();
+		}
+	}
+	const auto activateOwnWindow = gsl::finally([&] {
+		if (const auto window = ownWindow.get()) {
+			window->activate();
+		}
+	});
 
 	if (_stack.empty()) {
 		if (_dialogs) {
@@ -2742,6 +2822,7 @@ void MainWidget::orderWidgets() {
 	if (_cardOverlay) {
 		_cardOverlay->raise();
 	}
+	_undoToast->raise();
 }
 
 QPixmap MainWidget::grabForShowAnimation(const Window::SectionSlideParams &params) {
@@ -3349,6 +3430,13 @@ void MainWidget::updateDialogsWidthAnimated() {
 			anim::easeOutCirc);
 		updateControlsGeometry();
 	}
+}
+
+Window::AbstractSectionWidget *MainWidget::chatColumn() const {
+	if (_mainSection) {
+		return _mainSection.data();
+	}
+	return _history->peer() ? _history.get() : nullptr;
 }
 
 Window::AbstractSectionWidget *MainWidget::firstColumn() const {

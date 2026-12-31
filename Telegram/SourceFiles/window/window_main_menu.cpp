@@ -731,34 +731,46 @@ void MainMenu::setupMenu() {
 		}
 		return button;
 	};
-	const auto addBadgedAction = [&](
+	const auto addToggledAction = [&](
 			rpl::producer<QString> text,
 			IconDescriptor &&descriptor,
 			rpl::producer<bool> shown,
-			QDate firstPublicReleaseDateWithBadge,
-			QString name,
-			int badgeExtraDays = 0) {
+			QString name = {}) {
 		const auto result = _menu->add(
 			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 				_menu,
 				CreateButtonWithIcon(
 					_menu,
-					rpl::duplicate(text),
+					std::move(text),
 					st::mainMenuButton,
 					{})));
 		ExtrasUi::addDrawerIcon(result->entity(), descriptor.icon);
 		ExtrasFeatures::WindowMaterial::watchSurface(result->entity());
-		result->setProperty("drawerItem", name);
-		result->entity()->setObjectName(u"menu."_q + name);
-		Ui::NewBadge::AddAfterButtonText(
-			result->entity(),
-			std::move(text),
-			st::mainMenuButton,
-			firstPublicReleaseDateWithBadge,
-			badgeExtraDays);
+		if (!name.isEmpty()) {
+			result->setProperty("drawerItem", name);
+			result->entity()->setObjectName(u"menu."_q + name);
+		}
 		result->toggleOn(std::move(shown));
 		result->finishAnimating();
 		return result->entity();
+	};
+	const auto addBadgedAction = [&](
+			rpl::producer<QString> text,
+			IconDescriptor &&descriptor,
+			rpl::producer<bool> shown,
+			QDate firstPublicReleaseDateWithBadge,
+			const QString &name = QString()) {
+		const auto result = addToggledAction(
+			rpl::duplicate(text),
+			std::move(descriptor),
+			std::move(shown),
+			name);
+		Ui::NewBadge::AddAfterButtonText(
+			result,
+			std::move(text),
+			st::mainMenuButton,
+			firstPublicReleaseDateWithBadge);
+		return result;
 	};
 	if (!_controller->session().supportMode()) {
 		if (settings.showMyProfileInDrawer()) {
@@ -824,16 +836,14 @@ void MainMenu::setupMenu() {
 		});
 
 		const auto session = &controller->session();
-		addBadgedAction(
+		addToggledAction(
 			tr::lng_wallet_menu(),
 			{ &st::walletMenuIcon },
 			session->appConfig().value(
 			) | rpl::map([=] {
 				return session->appConfig().walletAvailable();
 			}) | rpl::distinct_until_changed(),
-			QDate(2026, 10, 9),
-			u"wallet"_q,
-			14
+			u"wallet"_q
 		)->setClickedCallback([=] {
 			controller->window().hideSettingsAndLayer();
 			Wallet::ShowWallet(session);

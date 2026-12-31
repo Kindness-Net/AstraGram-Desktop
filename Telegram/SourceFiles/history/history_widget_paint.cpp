@@ -538,7 +538,7 @@ void HistoryWidget::paintContent(QPaintEvent *e) {
 
 	// 未打开聊天时空白区与会话列表同色，系统材质生效时同样透出材质；打开后才画聊天背景。
 	if (_history) {
-		Window::PaintSectionBackground(
+		Window::PaintChatBackground(
 			this,
 			controller()->currentChatTheme(),
 			_content.data(),

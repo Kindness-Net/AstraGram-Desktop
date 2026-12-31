@@ -116,10 +116,13 @@ Show::operator bool() const {
 Controller::Controller() : Controller(CreateArgs{ nullptr }) {
 }
 
-Controller::Controller(SeparateId id, MsgId showAtMsgId)
+Controller::Controller(
+	SeparateId id,
+	MsgId showAtMsgId,
+	const MessageHighlightId &highlight)
 : Controller(CreateArgs{ id }) {
 	if (id) {
-		showAccount(id.account, showAtMsgId);
+		showAccount(id.account, showAtMsgId, highlight);
 	}
 }
 
@@ -156,12 +159,13 @@ Main::Account &Controller::account() const {
 }
 
 void Controller::showAccount(not_null<Main::Account*> account) {
-	showAccount(account, ShowAtUnreadMsgId);
+	showAccount(account, ShowAtUnreadMsgId, {});
 }
 
 void Controller::showAccount(
 		not_null<Main::Account*> account,
-		MsgId singlePeerShowAtMsgId) {
+		MsgId singlePeerShowAtMsgId,
+		const MessageHighlightId &highlight) {
 	Expects(isPrimary() || _id.account == account);
 
 	const auto prevAccount = _id.account;
@@ -218,8 +222,17 @@ void Controller::showAccount(
 			setupSideBar();
 			setupMain(
 				singlePeerShowAtMsgId,
+				highlight,
 				std::move(oldContentCache),
 				protectScreenshot);
+
+			_widget.setSimLock(session->updates().simRestricted());
+			session->updates().simRestrictionChanges(
+			) | rpl::on_next([=](bool restricted) {
+				_widget.setSimLock(restricted);
+				checkLockByTerms();
+				_widget.updateGlobalMenu();
+			}, _sessionController->lifetime());
 
 			session->updates().isIdleValue(
 			) | rpl::filter([=](bool idle) {
@@ -290,6 +303,8 @@ void Controller::checkLockByTerms() {
 			_termsBox->closeBox();
 		}
 		return;
+	} else if (Core::App().passcodeLocked() || _widget.simLocked()) {
+		return;
 	}
 	hideSettingsAndLayer(anim::type::instant);
 	Wallet::CloseWallet(&account().session());
@@ -309,6 +324,7 @@ void Controller::checkLockByTerms() {
 		if (const auto session = account().maybeSession()) {
 			session->api().acceptTerms(id);
 			session->unlockTerms();
+			Core::App().checkStartSettings();
 			if (!mention.isEmpty()) {
 				MentionClickHandler(mention).onClick({});
 			}
@@ -321,7 +337,11 @@ void Controller::checkLockByTerms() {
 	}, box->lifetime());
 
 	QObject::connect(box.get(), &QObject::destroyed, [=] {
-		crl::on_main(widget(), [=] { checkLockByTerms(); });
+		crl::on_main(widget(), [=] {
+			if (!_termsBox) {
+				checkLockByTerms();
+			}
+		});
 	});
 
 	_termsBox = box;
@@ -389,7 +409,8 @@ auto Controller::sessionControllerValue() const
 }
 
 bool Controller::locked() const {
-	if (Core::App().passcodeLocked()/* || Core::App().setupEmailLocked()*/) {
+	if (Core::App().passcodeLocked()/* || Core::App().setupEmailLocked()*/
+		|| _widget.simLocked()) {
 		return true;
 	} else if (const auto controller = sessionController()) {
 		return controller->session().termsLocked().has_value();
@@ -410,6 +431,7 @@ void Controller::clearPasscodeLock() {
 		showAccount(&Core::App().activeAccount());
 	} else {
 		_widget.clearPasscodeLock();
+		checkLockByTerms();
 	}
 }
 
@@ -439,12 +461,14 @@ void Controller::setupIntro(
 
 void Controller::setupMain(
 		MsgId singlePeerShowAtMsgId,
+		const MessageHighlightId &highlight,
 		QPixmap oldContentCache,
 		bool protectScreenshot) {
 	Expects(_sessionController != nullptr);
 
 	_widget.setupMain(
 		singlePeerShowAtMsgId,
+		highlight,
 		std::move(oldContentCache),
 		protectScreenshot);
 
@@ -799,6 +823,15 @@ void Controller::checkHighlightControl(const QString &id, QWidget *widget) {
 
 rpl::lifetime &Controller::lifetime() {
 	return _lifetime;
+}
+
+not_null<Controller*> EnsurePrimaryWindowFor(
+		not_null<Main::Account*> account) {
+	auto &app = Core::App();
+	if (!app.separateWindowFor(account)) {
+		app.domain().activate(account);
+	}
+	return app.ensureSeparateWindowFor(account);
 }
 
 } // namespace Window

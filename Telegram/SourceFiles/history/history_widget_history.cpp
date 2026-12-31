@@ -1239,6 +1239,10 @@ void HistoryWidget::itemRemoved(not_null<const HistoryItem*> item) {
 
 void HistoryWidget::itemEdited(not_null<HistoryItem*> item) {
 	if (item.get() == _replyEditMsg) {
+		if (_replyTo && !_editMsgId && IsAnchoredEphemeral(item)) {
+			cancelReply();
+			return;
+		}
 		updateReplyEditTexts(true);
 	}
 }
@@ -1248,9 +1252,7 @@ FullReplyTo HistoryWidget::replyTo() const {
 		? _replyTo
 		: _kbReplyTo
 		? FullReplyTo{ _kbReplyTo->fullId() }
-		: (_peer && _peer->forum() && !_peer->isBot())
-		? FullReplyTo{ .topicRootId = Data::ForumTopic::kGeneralId }
-		: FullReplyTo();
+		: EmptyReplyTo(_peer);
 }
 
 SuggestOptions HistoryWidget::suggestOptions(
@@ -1389,10 +1391,14 @@ Data::SendError HistoryWidget::computeSendRestriction() const {
 
 void HistoryWidget::updateSendRestriction() {
 	const auto restriction = computeSendRestriction();
-	if (_sendRestrictionKey == restriction.text) {
+	auto key = restriction.text;
+	if (const auto lifting = restriction.boostsToLift) {
+		key += u":%1:%2"_q.arg(_peer->id.value).arg(lifting);
+	}
+	if (_sendRestrictionKey == key) {
 		return;
 	}
-	_sendRestrictionKey = restriction.text;
+	_sendRestrictionKey = key;
 	if (ExtrasForward::isForwarding(_peer->id)) {
 		_sendRestriction = ExtrasForwardWriteRestriction(this, _peer->id, session());
 	} else if (!restriction) {
@@ -1463,11 +1469,12 @@ void HistoryWidget::updateHistoryGeometry(
 	auto composeHeight = 0;
 	if (isChoosingTheme()) {
 		newScrollHeight -= _chooseTheme->height();
+	} else if (isBotStart()) {
+		composeHeight = _unblock->height() + 2 * margin;
 	} else if (!editingMessage() && isSearching()) {
 		composeHeight = _composeSearch->height() + 2 * margin;
 	} else if (!editingMessage()
 		&& (isBlocked()
-			|| isBotStart()
 			|| isJoinChannel()
 			|| isMuteUnmute()
 			|| isReportMessages())) {
