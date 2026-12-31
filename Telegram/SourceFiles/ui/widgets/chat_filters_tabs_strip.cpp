@@ -16,10 +16,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/ui_integration.h"
 #include "data/data_chat_filters.h"
 #include "data/data_peer_values.h" // Data::AmPremiumValue.
-#include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_unread_value.h"
-#include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_mark_as_read.h"
@@ -154,10 +152,7 @@ void ShowFiltersListMenu(
 		parent,
 		st::popupMenuWithIcons);
 
-	const auto reorderAll = session->user()->isPremium();
-	const auto maxLimit = (reorderAll ? 1 : 0)
-		+ Data::PremiumLimits(session).dialogFiltersCurrent();
-	const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
+	const auto premiumFrom = session->data().chatsFilters().unlockedLimit();
 
 	for (auto i = 0; i < list.size(); ++i) {
 		const auto title = list[i].title();
@@ -396,10 +391,7 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		if ((list.size() <= 1 && !slider->width()) || state->ignoreRefresh) {
 			return;
 		}
-		const auto reorderAll = session->user()->isPremium();
-		if (!reorderAll) {
-			session->data().chatsFilters().moveAllToFront();
-		}
+		const auto pinAll = session->data().chatsFilters().pinAllToFront();
 		const auto context = Core::TextContext({ .session = session });
 		const auto paused = [=] {
 			return On(PowerSaving::kEmojiChat)
@@ -455,20 +447,18 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				context,
 				paused);
 		slider->setSectionIcons(std::move(icons));
-		const auto maxLimit = (reorderAll ? 1 : 0)
-			+ Data::PremiumLimits(session).dialogFiltersCurrent();
-		const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
+		const auto premiumFrom = session->data().chatsFilters().unlockedLimit();
 		slider->setLockedFrom((premiumFrom >= list.size())
 			? 0
 			: premiumFrom);
 		if (state->reorder) {
 			state->reorder->clearPinnedIntervals();
-			if (!reorderAll) {
+			if (pinAll) {
 				state->reorder->addPinnedInterval(0, 1);
 			}
 			state->reorder->addPinnedInterval(
 				premiumFrom,
-				std::max(1, int(list.size()) - maxLimit));
+				std::max(1, int(list.size()) - premiumFrom));
 		}
 		const auto orderChanged = [=](
 				const std::vector<Data::ChatFilter> &list) {

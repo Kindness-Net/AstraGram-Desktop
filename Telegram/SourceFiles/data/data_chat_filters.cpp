@@ -16,10 +16,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_folder.h"
 #include "data/data_histories.h"
 #include "data/data_peer.h"
+#include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_main_list.h"
-#include "history/history.h"
 #include "history/history.h"
 #include "history/history_unread_things.h"
 #include "main/main_session_settings.h"
@@ -445,24 +445,9 @@ ChatFilters::ChatFilters(not_null<Session*> owner)
 	}, _lifetime);
 
 	ExtrasSettings::getInstance().hideAllChatsFolderChanges()
-	| rpl::on_next([=](bool hide) {
-		if (!_loaded) {
-			return;
-		}
-		if (hide) {
-			if (_list.size() <= 1) {
-				return;
-			}
-			const auto it = ranges::find(_list, FilterId(0), &ChatFilter::id);
-			if (it != end(_list)) {
-				_list.erase(it);
-				_listChanged.fire({});
-			}
-		} else {
-			if (!ranges::contains(_list, FilterId(0), &ChatFilter::id)) {
-				_list.insert(begin(_list), ChatFilter());
-				_listChanged.fire({});
-			}
+	| rpl::on_next([=] {
+		if (_loaded && syncAllChatsVisibility()) {
+			_listChanged.fire({});
 		}
 	}, _lifetime);
 }
@@ -615,10 +600,7 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 		applyRemove(position);
 		changed = true;
 	}
-	if (!settings.hideAllChatsFolder() && !ranges::contains(begin(_list), end(_list), 0, &ChatFilter::id)) {
-		_list.insert(begin(_list), ChatFilter());
-	}
-	if (changed || !_loaded || _reloading) {
+	if (syncAllChatsVisibility() || changed || !_loaded || _reloading) {
 		_loaded = true;
 		_reloading = false;
 		_listChanged.fire({});
@@ -774,6 +756,7 @@ void ChatFilters::set(ChatFilter filter) {
 	const auto i = ranges::find(_list, filter.id(), &ChatFilter::id);
 	if (i == end(_list)) {
 		applyInsert(std::move(filter), _list.size());
+		syncAllChatsVisibility();
 		_listChanged.fire({});
 	} else if (applyChange(*i, std::move(filter))) {
 		_listChanged.fire({});
@@ -824,6 +807,7 @@ void ChatFilters::remove(FilterId id) {
 		return;
 	}
 	applyRemove(i - begin(_list));
+	syncAllChatsVisibility();
 	_listChanged.fire({});
 }
 
@@ -835,6 +819,7 @@ std::weak_ptr<const ChatFilter> ChatFilters::removeTemporarily(FilterId id) {
 	const auto removed = std::make_shared<ChatFilter>(*i);
 	_removed.emplace(id, removed);
 	applyRemove(i - begin(_list));
+	syncAllChatsVisibility();
 	_listChanged.fire({});
 	return removed;
 }
@@ -846,19 +831,47 @@ void ChatFilters::finishRemoval(
 		_removed.remove(filter->id());
 		if (restoreAt) {
 			applyInsert(*filter, std::min(*restoreAt, int(_list.size())));
+			syncAllChatsVisibility();
 			_listChanged.fire({});
 		}
 	}
 }
 
-void ChatFilters::moveAllToFront() {
+bool ChatFilters::syncAllChatsVisibility() {
 	const auto i = ranges::find(_list, FilterId(), &ChatFilter::id);
-	if (!_list.empty() && i == begin(_list)) {
-		return;
-	} else if (i != end(_list)) {
+	const auto visible = (i != end(_list));
+	// 至少有一个自定义文件夹时才能隐藏全部聊天。
+	const auto show = !ExtrasSettings::getInstance().hideAllChatsFolder()
+		|| _list.empty()
+		|| (visible && _list.size() == 1);
+	if (visible == show) {
+		return false;
+	}
+	if (show) {
+		_list.emplace(begin(_list));
+	} else {
 		_list.erase(i);
 	}
-	_list.insert(begin(_list), ChatFilter());
+	return true;
+}
+
+bool ChatFilters::pinAllToFront() {
+	if (_owner->session().user()->isPremium()) {
+		return false;
+	}
+	const auto i = ranges::find(_list, FilterId(), &ChatFilter::id);
+	if (i == end(_list)) {
+		return false;
+	}
+	if (i != begin(_list)) {
+		std::rotate(begin(_list), i, i + 1);
+	}
+	return true;
+}
+
+int ChatFilters::unlockedLimit() const {
+	return PremiumLimits(&_owner->session()).dialogFiltersCurrent()
+		+ (ranges::contains(_list, FilterId(), &ChatFilter::id) ? 1 : 0);
 }
 
 void ChatFilters::applyRemove(int position) {

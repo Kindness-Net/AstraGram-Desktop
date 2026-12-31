@@ -2917,9 +2917,16 @@ void Widget::switchToChatsFilter(FilterId id) {
 	const auto &filters = session().data().chatsFilters();
 	_chatsFilterInitialized = filters.loaded()
 		&& (initialized || id == filters.defaultId());
+	const auto &list = filters.list();
+	const auto indexOf = [&](FilterId filterId) {
+		return ranges::find(list, filterId, &Data::ChatFilter::id);
+	};
+	const auto previous = indexOf(was);
+	// 刚隐藏的列表不能再出现在过渡帧里。
 	const auto animated = initialized
 		&& _chatsFilterInitialized
 		&& changed
+		&& previous != end(list)
 		&& !isHidden()
 		&& !_showAnimation;
 	if (!animated) {
@@ -2927,12 +2934,7 @@ void Widget::switchToChatsFilter(FilterId id) {
 		_inner->switchToFilter(id);
 		return;
 	}
-	const auto &list = session().data().chatsFilters().list();
-	const auto indexOf = [&](FilterId filterId) {
-		return int(ranges::find(list, filterId, &Data::ChatFilter::id)
-			- begin(list));
-	};
-	const auto slideLeft = (indexOf(id) < indexOf(was));
+	const auto slideLeft = (indexOf(id) < previous);
 	_chatsFilterSlideCanvas = nullptr;
 	_innerList->resizeToWidth(_scroll->width());
 	auto wasCache = grabForChatsFilterSlide();

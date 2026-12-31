@@ -176,7 +176,8 @@ public:
 	void finishRemoval(
 		const std::weak_ptr<const ChatFilter> &removed,
 		std::optional<int> restoreAt = std::nullopt);
-	void moveAllToFront();
+	[[nodiscard]] bool pinAllToFront();
+	[[nodiscard]] int unlockedLimit() const;
 	[[nodiscard]] const std::vector<ChatFilter> &list() const;
 	[[nodiscard]] rpl::producer<> changed() const;
 	[[nodiscard]] rpl::producer<FilterId> isChatlistChanged() const;
@@ -245,6 +246,7 @@ private:
 
 	void load(bool force);
 	void received(const QVector<MTPDialogFilter> &list);
+	bool syncAllChatsVisibility();
 	bool applyOrder(const QVector<MTPint> &order);
 	bool applyChange(ChatFilter &filter, ChatFilter &&updated);
 	void applyInsert(ChatFilter filter, int position);

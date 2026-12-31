@@ -81,7 +81,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_group_call.h"
 #include "data/data_peer_values.h"
 #include "data/data_photo_media.h"
-#include "data/data_premium_limits.h"
 #include "data/data_replies_list.h"
 #include "data/data_report.h"
 #include "data/data_saved_messages.h"
@@ -4734,8 +4733,8 @@ bool CheckAndJumpToNearChatsFilter(
 		bool isNext,
 		bool jump) {
 	const auto id = controller->activeChatsFilterCurrent();
-	const auto session = &controller->session();
-	const auto list = &session->data().chatsFilters().list();
+	const auto &filters = controller->session().data().chatsFilters();
+	const auto list = &filters.list();
 	const auto index = int(ranges::find(
 		*list,
 		id,
@@ -4748,7 +4747,7 @@ bool CheckAndJumpToNearChatsFilter(
 	if (changed >= int(list->size()) || changed < 0) {
 		return false;
 	}
-	if (changed > Data::PremiumLimits(session).dialogFiltersCurrent()) {
+	if (changed >= filters.unlockedLimit()) {
 		return false;
 	}
 	if (jump) {

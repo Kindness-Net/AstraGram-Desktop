@@ -282,9 +282,9 @@ void AddCreateFilterAction(
 	const auto weak = base::make_weak(controller);
 	const auto &list = controller->session().data().chatsFilters().list();
 	const auto limit = [session = &controller->session()] {
-		return Data::PremiumLimits(session).dialogFiltersCurrent();
+		return session->data().chatsFilters().unlockedLimit();
 	};
-	if ((list.size() - 1) < limit()) {
+	if (list.size() < limit()) {
 		const auto create = [=] {
 			const auto strong = weak.get();
 			if (!strong) {
@@ -292,7 +292,7 @@ void AddCreateFilterAction(
 			}
 			const auto session = &strong->session();
 			const auto &list = session->data().chatsFilters().list();
-			if ((list.size() - 1) >= limit()) {
+			if (list.size() >= limit()) {
 				return;
 			}
 			const auto chooseNextId = [&] {
@@ -374,8 +374,7 @@ bool ChangeSelectedChats(
 	if (!id || i == end(list)) {
 		return false;
 	}
-	const auto limits = Data::PremiumLimits(session);
-	if (i - list.begin() > limits.dialogFiltersCurrent()) {
+	if (i - list.begin() >= session->data().chatsFilters().unlockedLimit()) {
 		controller->show(Box(FiltersLimitBox, session, std::nullopt));
 		return false;
 	}

@@ -23,10 +23,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/ui_integration.h"
 #include "data/data_chat_filters.h"
 #include "data/data_peer_values.h"
-#include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_unread_value.h"
-#include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
@@ -361,18 +359,12 @@ bool FiltersMenu::listFocused() const {
 }
 
 void FiltersMenu::refresh() {
-	// 隐藏全部聊天时不保留对应入口。
-	const auto &settings = ExtrasSettings::getInstance();
-
 	const auto filters = &_session->session().data().chatsFilters();
 	if (!filters->has() || _ignoreRefresh) {
 		return;
 	}
 	const auto oldTop = _scroll.scrollTop();
-	const auto reorderAll = premium();
-	if (!reorderAll) {
-		filters->moveAllToFront();
-	}
+	const auto pinAll = filters->pinAllToFront();
 	if (!_list) {
 		setupList();
 	}
@@ -380,15 +372,13 @@ void FiltersMenu::refresh() {
 	_reorder->finishReordering();
 
 	_reorder->clearPinnedIntervals();
-	const auto maxLimit = (reorderAll ? 1 : 0)
-		+ Data::PremiumLimits(&_session->session()).dialogFiltersCurrent();
-	const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
-	if (!reorderAll && !settings.hideAllChatsFolder()) {
+	const auto premiumFrom = filters->unlockedLimit();
+	if (pinAll) {
 		_reorder->addPinnedInterval(0, 1);
 	}
 	_reorder->addPinnedInterval(
 		premiumFrom,
-		std::max(1, int(filters->list().size()) - maxLimit));
+		std::max(1, int(filters->list().size()) - premiumFrom));
 
 	// 重建前保留焦点所在文件夹，便于恢复唯一焦点入口。
 	auto focusedId = std::optional<FilterId>();
@@ -407,7 +397,7 @@ void FiltersMenu::refresh() {
 	for (const auto &filter : filters->list()) {
 		const auto nextIsLocked = (now.size() >= premiumFrom);
 		if (nextIsLocked && (currentFilter == filter.id())) {
-			_session->setActiveChatsFilter(FilterId(0));
+			_session->setActiveChatsFilter(filters->defaultId());
 		}
 		const auto title = filter.title();
 		const auto titleIcon = (withIcons && filter.id())
@@ -548,10 +538,6 @@ void FiltersMenu::destroyFavorite() {
 			_favorite = nullptr;
 		}
 	});
-}
-
-bool FiltersMenu::premium() const {
-	return _session->session().user()->isPremium();
 }
 
 Ui::ChatsFiltersTabsMode FiltersMenu::tabsMode() const {

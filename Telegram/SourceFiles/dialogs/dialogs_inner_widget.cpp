@@ -47,7 +47,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_media_types.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer_values.h"
-#include "data/data_premium_limits.h"
 #include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_send_action.h"
@@ -5283,8 +5282,7 @@ void InnerWidget::setupShortcuts() {
 						id,
 						&Data::ChatFilter::id
 					) - begin(list));
-					const auto limits = Data::PremiumLimits(&session());
-					if (!id || position <= limits.dialogFiltersCurrent()) {
+					if (!id || position < filters->unlockedLimit()) {
 						_controller->setActiveChatsFilter(id);
 					}
 					return true;
